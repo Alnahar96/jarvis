@@ -11,7 +11,7 @@ from typing import Any
 from ..util import iso, parse_iso
 from .embeddings import HASHING_MODEL, cosine, decode, encode, hashing_embed
 from .sensitivity import classify
-from .text import content_hash, fold, tokens
+from .text import content_hash, fold, light_stem, tokens
 
 CATEGORIES = ("conversation", "preference", "semantic", "episodic", "project", "task")
 USER_CATEGORIES = ("preference", "semantic", "project", "task")
@@ -19,8 +19,6 @@ PROVENANCES = ("user_explicit", "user_confirmed", "conversation_summary", "syste
                "migrated_note")
 NEAR_DUPLICATE_THRESHOLD = 0.93
 
-_AR_PREFIX = re.compile(r"^(?:وال|بال|كال|فال|لل|ال)")
-_AR_SUFFIX = re.compile(r"(?:ها|ات|ون|ين|يه|ه)$")
 _PREFERENCE_HINT = re.compile(
     r"(?i)\b(prefer\w*|i like|i love|i hate|favou?rite|bevorzug\w*|ich mag|lieblings\w*|mag ich)\b|"
     r"(?:أفضل|افضل|أحب|احب|أكره|اكره|المفضل)"
@@ -33,12 +31,7 @@ class MemoryRefused(Exception):
         self.code = code
 
 
-def _ar_stem(token: str) -> str:
-    if not ("ء" <= token[:1] <= "ي"):
-        return token
-    stem = _AR_PREFIX.sub("", token) if len(token) > 4 else token
-    stem = _AR_SUFFIX.sub("", stem) if len(stem) > 4 else stem
-    return stem
+_ar_stem = light_stem
 
 
 def search_text(content: str) -> str:

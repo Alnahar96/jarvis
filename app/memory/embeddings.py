@@ -16,9 +16,9 @@ import json
 import math
 from typing import Any
 
-from .text import fold
+from .text import STOPWORDS, fold, light_stem
 
-HASHING_MODEL = "hashing-v1"
+HASHING_MODEL = "hashing-v2"
 DIMENSIONS = 2048
 
 
@@ -29,7 +29,7 @@ def _bucket(feature: str) -> tuple[int, float]:
 
 
 def hashing_embed(text: str) -> dict[int, float]:
-    words = [w for w in fold(text).split() if w]
+    words = [light_stem(w) for w in fold(text).split() if w and w not in STOPWORDS]
     vector: dict[int, float] = {}
     for word in words:
         index, sign = _bucket("w:" + word)

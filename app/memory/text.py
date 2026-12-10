@@ -30,6 +30,19 @@ def fold(text: str) -> str:
     return _NON_WORD.sub(" ", s).strip()
 
 
+_AR_PREFIX = re.compile(r"^(?:وال|بال|كال|فال|لل|ال)")
+_AR_SUFFIX = re.compile(r"(?:ها|ات|ون|ين|يه|ه)$")
+
+
+def light_stem(token: str) -> str:
+    """Strip common Arabic article/conjunction prefixes and plural/feminine suffixes (folded forms)."""
+    if not ("\u0621" <= token[:1] <= "\u064a"):
+        return token
+    stem = _AR_PREFIX.sub("", token) if len(token) > 4 else token
+    stem = _AR_SUFFIX.sub("", stem) if len(stem) > 4 else stem
+    return stem
+
+
 def tokens(text: str) -> list[str]:
     return [tok for tok in fold(text).split() if len(tok) >= 2 and tok not in STOPWORDS]
 

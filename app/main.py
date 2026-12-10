@@ -402,6 +402,30 @@ def create_app(
             s.store.set(key, value)
         return get_runtime_settings(request)
 
+    # ---------------------------------------------------------------- agents
+    @app.get("/api/agents")
+    def get_agents(request: Request) -> dict[str, Any]:
+        from .agents.definitions import AGENTS
+
+        s = _services(request)
+        with s.db.read() as conn:
+            rows = conn.execute(
+                "SELECT request_id, event_type, agent, tool, status, error_code, item_count, timestamp"
+                " FROM audit_events WHERE agent IS NOT NULL AND event_type IN ('agent_route', 'agent_run')"
+                " ORDER BY id DESC LIMIT 50").fetchall()
+        return {
+            "agents": [spec.public() for spec in AGENTS.values()],
+            "limits": {
+                "router": s.settings.router,
+                "max_delegations": s.settings.agents_max_delegations,
+                "max_provider_calls_per_turn": s.settings.agents_max_provider_calls,
+                "max_tool_rounds_per_agent": s.settings.max_tool_rounds,
+                "parallel_execution": False,
+                "recursion": False,
+            },
+            "recent_runs": [dict(r) for r in rows],
+        }
+
     # ---------------------------------------------------------------- memory
     @app.get("/api/memories")
     def list_memories(

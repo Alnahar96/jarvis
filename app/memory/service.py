@@ -40,6 +40,18 @@ class MemoryService:
         self.clock = clock
         with db.read() as conn:
             self.fts = fts_available(conn)
+        self._reembed_stale()
+
+    def _reembed_stale(self) -> None:
+        """Recompute local embeddings written by an older embedder version (cheap, local, no network)."""
+        from .embeddings import HASHING_MODEL, encode, hashing_embed
+
+        with self.db.transaction() as conn:
+            rows = conn.execute("SELECT id, content FROM memories WHERE embedding_model IS NOT ?",
+                                (HASHING_MODEL,)).fetchall()
+            for row in rows:
+                conn.execute("UPDATE memories SET embedding = ?, embedding_model = ? WHERE id = ?",
+                             (encode(hashing_embed(row["content"])), HASHING_MODEL, row["id"]))
 
     # ------------------------------------------------------------------ CRUD (UI / API)
     def browse(self, *, query: str | None = None, category: str | None = None, limit: int = 50,
@@ -159,6 +171,11 @@ class MemoryService:
         with self.db.read() as conn:
             found = search_memories(conn, query, now=now, k=k * 2, external_only=external,
                                     categories=tuple(c for c in CATEGORIES if c != "conversation"))
+            pref_filter = " AND allow_external = 1 AND sensitive = 0" if external else ""
+            preference_rows = conn.execute(
+                "SELECT * FROM memories WHERE category = 'preference' AND (expires_at IS NULL OR expires_at > ?)"
+                + pref_filter + " ORDER BY importance DESC, updated_at DESC LIMIT ?",
+                (iso(now), self.settings.memory_context_preferences)).fetchall()
             summary_row = None
             if session_id:
                 summary_row = conn.execute(
@@ -174,8 +191,12 @@ class MemoryService:
             lines.append(f"[conversation summary so far] {text}")
             used_chars += len(text)
             used.append({"id": summary["id"], "category": "conversation", "snippet": text[:80]})
-        for item in found:
-            if len(used) >= k + (1 if summary_row is not None else 0):
+        standing = [row_to_public(r) for r in preference_rows]
+        found_ids = {item["id"] for item in found}
+        ordered = standing + [item for item in found if item["id"] not in {p["id"] for p in standing}]
+        limit = k + len(standing) + (1 if summary_row is not None else 0)
+        for item in ordered:
+            if len(used) >= limit:
                 break
             if looks_like_injection(item["content"]):
                 suspicious += 1
@@ -186,7 +207,8 @@ class MemoryService:
             lines.append(f"[#{item['id']} {item['category']} · {item['created_at'][:10]} · {item['provenance']}] {text}")
             used_chars += len(text)
             used.append({"id": item["id"], "category": item["category"], "snippet": text[:80],
-                         "score": item.get("score")})
+                         "score": item.get("score"),
+                         "reason": "query_match" if item["id"] in found_ids else "standing_preference"})
         if not lines:
             return MemoryContext(None, excluded_suspicious=suspicious)
         with self.db.transaction() as conn:

@@ -86,6 +86,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "reason_agent_not_permitted": "this agent is not allowed to use that tool",
         "reason_consent_required": "consent is required first",
         "what_memory": "Memory",
+        "agent_needs_real_provider": ("The {agent} needs a real AI provider (Gemini or OpenAI). Offline fake mode "
+                                      "only understands fixed commands - type \"help\"."),
+        "agent_failed": "The {agent} could not finish ({code}).",
+        "agent_skipped": "The {agent} was not run again (limit per request).",
         "reason_unknown_tool": "this tool is not available",
         "reason_invalid_arguments": "invalid arguments",
         "reason_too_many_calls": "too many actions in one step",
@@ -169,6 +173,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "reason_agent_not_permitted": "dieser Agent darf das Werkzeug nicht verwenden",
         "reason_consent_required": "zuerst ist eine Einwilligung nötig",
         "what_memory": "Erinnerung",
+        "agent_needs_real_provider": ("Der {agent} braucht einen echten KI-Anbieter (Gemini oder OpenAI). Im "
+                                      "Offline-Fake-Modus gibt es nur feste Befehle - schreibe „hilfe“."),
+        "agent_failed": "Der {agent} konnte nicht abschließen ({code}).",
+        "agent_skipped": "Der {agent} wurde nicht erneut ausgeführt (Limit pro Anfrage).",
         "reason_unknown_tool": "dieses Werkzeug ist nicht verfügbar",
         "reason_invalid_arguments": "ungültige Argumente",
         "reason_too_many_calls": "zu viele Aktionen in einem Schritt",
@@ -250,6 +258,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "reason_agent_not_permitted": "هذا الوكيل غير مسموح له باستخدام هذه الأداة",
         "reason_consent_required": "الموافقة مطلوبة أولًا",
         "what_memory": "الذكرى",
+        "agent_needs_real_provider": ("{agent} يحتاج إلى مزوّد ذكاء اصطناعي حقيقي (Gemini أو OpenAI). في الوضع "
+                                      "التجريبي دون اتصال تعمل الأوامر المحددة فقط - اكتب «مساعدة»."),
+        "agent_failed": "تعذّر على {agent} الإكمال ({code}).",
+        "agent_skipped": "لم يتم تشغيل {agent} مرة أخرى (الحد لكل طلب).",
         "reason_unknown_tool": "هذه الأداة غير متاحة",
         "reason_invalid_arguments": "معطيات غير صالحة",
         "reason_too_many_calls": "عدد كبير جدًا من الإجراءات في خطوة واحدة",

@@ -68,6 +68,8 @@ class Settings(BaseSettings):
     memory_share_default: bool = False
     memory_context_k: int = Field(default=5, ge=0, le=10)
     memory_context_max_chars: int = Field(default=1200, ge=200, le=6000)
+    # Preferences (e.g. "short answers in Arabic") apply to every request, so the top ones are always included.
+    memory_context_preferences: int = Field(default=3, ge=0, le=5)
     memory_record_actions: bool = True
     summarizer: Literal["extractive", "provider"] = "extractive"
     summary_trigger_messages: int = Field(default=30, ge=13, le=500)
@@ -78,6 +80,12 @@ class Settings(BaseSettings):
     retention_audit_days: int = Field(default=365, ge=0)
     retention_usage_days: int = Field(default=400, ge=0)
     retention_idempotency_days: int = Field(default=7, ge=0)
+
+    # --- Agents (Phase 4). Sequential delegation only; agents cannot call agents.
+    router: Literal["rules", "hybrid", "llm"] = "rules"  # rules = no extra model call
+    router_confidence_threshold: float = Field(default=0.6, ge=0.0, le=1.0)
+    agents_max_delegations: int = Field(default=3, ge=1, le=3)
+    agents_max_provider_calls: int = Field(default=12, ge=2, le=20)  # per user turn, all agents together
 
     # Agent loop (blueprint section 05). Hard caps are enforced by the validators' bounds.
     max_tool_rounds: int = Field(default=4, ge=1, le=4)

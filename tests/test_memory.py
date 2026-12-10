@@ -299,3 +299,10 @@ def test_upgrade_migrates_existing_notes(tmp_path: Path) -> None:
     memory = b.get("/api/memories").json()["memories"][0]
     assert memory["content"] == "Prefer Arabic" and memory["provenance"] == "migrated_note"
     assert memory["allow_external"] is False and memory["note_id"] == 1
+
+
+def test_arabic_articles_do_not_create_false_similarity() -> None:
+    """Regression: shared 'ال' prefixes made unrelated Arabic sentences look similar (found in acceptance test)."""
+    query = hashing_embed("ذكرني بمراجعة مادة التكامل غدا الساعة العاشرة")
+    assert cosine(query, hashing_embed("أفضّل الردود القصيرة باللغة العربية")) < 0.05
+    assert cosine(query, hashing_embed("ملخص مادة التكامل")) > 0.3
