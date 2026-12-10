@@ -14,7 +14,13 @@
   <a class="skip-link" href="#message" data-i18n="skip">Skip to message input</a>
 
   <header class="topbar">
-    <div class="brand">JARVIS <span class="version">0.2</span></div>
+    <div class="brand">JARVIS <span class="version">0.3</span></div>
+    <button id="stop-all" class="btn btn-stop" type="button" data-i18n-label="stop_all_label"><span aria-hidden="true">■</span> <span data-i18n="stop">STOP</span></button>
+    <nav class="workspace-nav" aria-label="Workspace">
+      <button id="open-files" class="btn" type="button" aria-haspopup="dialog" data-i18n="files">Files</button>
+      <button id="open-control" class="btn" type="button" aria-haspopup="dialog" data-i18n="control">Computer</button>
+      <button id="open-permissions" class="btn" type="button" aria-haspopup="dialog" data-i18n="permissions">Permissions</button>
+    </nav>
     <button id="provider-badge" class="mode-badge" type="button" aria-haspopup="dialog">…</button>
     <div class="top-actions">
       <label for="ui-lang" class="visually-hidden" data-i18n="ui_language">Interface language</label>
@@ -30,6 +36,13 @@
   <div id="banner" class="banner" role="alert" hidden>
     <span id="banner-text"></span>
     <button id="banner-reload" class="btn" type="button" data-i18n="reload">Reload page</button>
+  </div>
+
+  <div id="control-banner" class="control-banner" role="status" aria-live="assertive" hidden>
+    <span class="pulse" aria-hidden="true"></span>
+    <span id="control-text"></span>
+    <button id="control-stop" class="btn btn-stop" type="button" data-i18n="stop">STOP</button>
+    <button id="control-rearm" class="btn" type="button" hidden data-i18n="rearm">Re-arm automation</button>
   </div>
 
   <main class="layout">
@@ -72,6 +85,7 @@
     <aside class="side" aria-label="Activity">
       <div class="tabs" role="tablist">
         <button id="tab-activity" class="tab" role="tab" type="button" aria-selected="true" aria-controls="panel-activity" data-i18n="tab_activity">Activity</button>
+        <button id="tab-timeline" class="tab" role="tab" type="button" aria-selected="false" aria-controls="panel-timeline" tabindex="-1" data-i18n="tab_timeline">Timeline</button>
         <button id="tab-usage" class="tab" role="tab" type="button" aria-selected="false" aria-controls="panel-usage" tabindex="-1" data-i18n="tab_usage">Usage</button>
         <button id="tab-audit" class="tab" role="tab" type="button" aria-selected="false" aria-controls="panel-audit" tabindex="-1" data-i18n="tab_audit">Audit</button>
       </div>
@@ -81,6 +95,10 @@
         <h2 data-i18n="tool_activity">Tool activity</h2>
         <ol id="activity-list" class="activity-list"></ol>
         <p id="activity-empty" class="muted" data-i18n="no_actions">No activity yet.</p>
+      </section>
+      <section id="panel-timeline" class="panel" role="tabpanel" aria-labelledby="tab-timeline" hidden>
+        <h2 data-i18n="execution_timeline">Execution timeline</h2>
+        <div id="timeline" class="timeline"></div>
       </section>
       <section id="panel-usage" class="panel" role="tabpanel" aria-labelledby="tab-usage" hidden>
         <div id="usage"></div>
@@ -111,6 +129,24 @@
     <div class="dialog-head"><h2 id="dlg-tasks-title" data-i18n="tasks">Tasks</h2>
       <button class="btn btn-quiet" type="button" data-close data-i18n="close">Close</button></div>
     <ul id="task-list" class="item-list"></ul>
+  </dialog>
+
+  <dialog id="dlg-files" class="dialog xwide" aria-labelledby="dlg-files-title">
+    <div class="dialog-head"><h2 id="dlg-files-title" data-i18n="files">Files</h2>
+      <button class="btn btn-quiet" type="button" data-close data-i18n="close">Close</button></div>
+    <div id="files-body"></div>
+  </dialog>
+
+  <dialog id="dlg-control" class="dialog xwide" aria-labelledby="dlg-control-title">
+    <div class="dialog-head"><h2 id="dlg-control-title" data-i18n="control">Computer</h2>
+      <button class="btn btn-quiet" type="button" data-close data-i18n="close">Close</button></div>
+    <div id="control-body"></div>
+  </dialog>
+
+  <dialog id="dlg-permissions" class="dialog wide" aria-labelledby="dlg-permissions-title">
+    <div class="dialog-head"><h2 id="dlg-permissions-title" data-i18n="permissions">Permissions</h2>
+      <button class="btn btn-quiet" type="button" data-close data-i18n="close">Close</button></div>
+    <div id="permissions-body"></div>
   </dialog>
 
   <dialog id="dlg-confirm" class="dialog" aria-labelledby="confirm-title">

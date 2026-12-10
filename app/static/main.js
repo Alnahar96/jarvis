@@ -1,6 +1,7 @@
 // JARVIS UI. All user/model content is inserted with textContent (never innerHTML).
 import { api, newKey, setSessionEndedHandler } from "./api.js";
 import { language, setLanguage, t } from "./i18n.js";
+import { initDashboard, refreshRun, renderFiles, renderControl, renderPermissions, renderPreview, setSessionForRuns, stopWatching, watchActiveRun } from "./dashboard.js";
 import { VoiceInput, browserRecognitionAvailable, installOnDevice, onDeviceStatus, recordingAvailable, speak, stopSpeaking, voicesFor, listVoices } from "./voice.js";
 
 const $ = (id) => document.getElementById(id);
@@ -101,6 +102,8 @@ function addMessage({ role, content, source, provider, requestId, actions, agent
 function approvalCard(approval) {
   const box = el("div", { className: "approval", attrs: { role: "group", "aria-label": t("confirm") } });
   box.appendChild(el("p", { text: approval.summary, dir: "auto" }));
+  const preview = renderPreview(approval.preview);
+  if (preview) box.appendChild(preview);
   box.appendChild(el("p", { className: "muted", text: `${t("one_time")} ${new Date(approval.expires_at).toLocaleTimeString()}` }));
   const confirmBtn = el("button", { className: "btn btn-danger", text: t("confirm"), attrs: { type: "button" } });
   const cancelBtn = el("button", { className: "btn", text: t("cancel"), attrs: { type: "button" } });
@@ -116,6 +119,7 @@ function approvalCard(approval) {
       addMessage({ role: "assistant", content: res.reply, source: "system", requestId: res.request_id });
       maybeSpeak(res.reply);
       setState("idle");
+      if (state.lastRunId) refreshRun(state.lastRunId);
     } catch (err) {
       row.replaceWith(el("p", { className: "muted", text: `${t("not_executed")}: ${err.message}` }));
       setState("error");
@@ -178,9 +182,14 @@ async function sendMessage(text, voice = null) {
   }
   const prefLang = state.voicePrefs && state.voicePrefs.language;
   if (prefLang && prefLang !== "auto") body.language = prefLang;
+  watchActiveRun(state.sessionId);
   try {
     const res = await api("POST", "/api/chat", body, { idempotencyKey: newKey() });
+    stopWatching();
     setSession(res.session_id);
+    setSessionForRuns(res.session_id);
+    state.lastRunId = res.run_id;
+    refreshRun(res.run_id);
     addMessage({ role: "assistant", content: res.reply, source: res.reply_source === "system" ? "system" : "provider",
       provider: res.provider, requestId: res.request_id, actions: res.actions, agents: res.agents });
     logActivity(res.request_id, res.actions);
@@ -195,6 +204,7 @@ async function sendMessage(text, voice = null) {
     $("exec-status").textContent = "";
     setState("error");
   } finally {
+    stopWatching();
     clearInterval(state.timer);
     state.busy = false; $("send").disabled = false;
     refreshSide();
@@ -365,6 +375,7 @@ function selectTab(tab) {
   tab.focus();
   if (tab.id === "tab-usage") refreshUsage();
   if (tab.id === "tab-audit") refreshAudit();
+  if (tab.id === "tab-timeline" && state.lastRunId) refreshRun(state.lastRunId);
 }
 
 async function refreshUsage() {
@@ -669,6 +680,15 @@ function memoryItem(m, rerender) {
 
 // ------------------------------------------------------------------ tasks
 $("open-tasks").addEventListener("click", () => openDialog("dlg-tasks", renderTasks));
+$("open-files").addEventListener("click", () => openDialog("dlg-files", () => renderFiles($("files-body"))));
+$("open-control").addEventListener("click", () => openDialog("dlg-control", () => renderControl($("control-body"))));
+$("open-permissions").addEventListener("click", () => openDialog("dlg-permissions", () => renderPermissions($("permissions-body"))));
+document.addEventListener("jarvis:batch-decided", (event) => {
+  for (const r of event.detail.results) {
+    if (r.reply) addMessage({ role: "assistant", content: r.reply, source: "system" });
+  }
+  refreshSide();
+});
 async function renderTasks() {
   const list = $("task-list");
   try {
@@ -700,6 +720,8 @@ async function init() {
   $("ui-lang").value = setLanguage(lang || "en");
   setState("idle");
   setRecording(false);
+  initDashboard();
+  setSessionForRuns(state.sessionId);
   if (window.speechSynthesis) window.speechSynthesis.onvoiceschanged = () => listVoices();
   await Promise.all([refreshProviderBadge(), loadVoiceConfig()]);
   if (state.sessionId) {

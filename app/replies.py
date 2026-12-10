@@ -12,7 +12,8 @@ def format_tool_result(lang: str, result: ToolResult) -> str:
         return t(lang, "pending", summary=summary)
     if result.status == "denied":
         code = result.error_code or "denied"
-        return t(lang, "denied", reason=t(lang, f"reason_{code}", default=code))
+        base, _, detail = code.partition(":")
+        return t(lang, "denied", reason=t(lang, f"reason_{base}", default=code, scope=detail))
     if result.status == "error":
         if result.error_code == "not_found":
             args = result.arguments or {}
