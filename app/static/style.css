@@ -168,3 +168,79 @@ body {
 @media (forced-colors: active) {
   .orb, .bubble, .btn, .panel { border: 1px solid CanvasText; }
 }
+
+/* ---------------------------------------------------------------- 0.2 additions */
+.top-actions { display: flex; gap: 8px; align-items: center; }
+.mode-badge { cursor: pointer; background: transparent; font: inherit; font-size: .8rem; }
+.select-compact, select, input[type="search"], textarea {
+  font: inherit; color: var(--text); background: var(--panel);
+  border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px;
+}
+.exec-status { margin: 2px 0 0; font-size: .78rem; color: var(--muted); min-height: 1.2em; text-align: center; }
+.orb[data-state="listening"] { border-color: var(--err); animation: pulse 1s ease-in-out infinite; }
+.orb[data-state="listening"] .orb-inner { border-color: var(--err); }
+.orb[data-state="speaking"] { border-color: var(--ok); animation: pulse 1.6s ease-in-out infinite; }
+.orb[data-state="speaking"] .orb-inner { border-color: var(--ok); }
+
+.btn-mic { font-size: 1.1rem; min-width: 46px; }
+.btn-mic.recording { background: var(--err); border-color: var(--err); color: #1a0000; }
+.rec-indicator {
+  display: flex; gap: 10px; align-items: center; margin-top: 8px; padding: 6px 10px;
+  border: 1px solid var(--err); border-radius: var(--radius); background: rgba(248, 113, 113, .08);
+}
+.rec-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--err); animation: pulse 1s ease-in-out infinite; }
+
+.tabs { display: flex; gap: 4px; }
+.tab {
+  font: inherit; color: var(--muted); background: transparent; border: 1px solid var(--line);
+  border-block-end: 0; border-radius: 8px 8px 0 0; padding: 6px 12px; cursor: pointer;
+}
+.tab[aria-selected="true"] { color: var(--cyan); background: rgba(15, 34, 56, .55); }
+.side .panel { border-start-start-radius: 0; }
+.panel h3, .dialog h3 { font-size: .9rem; margin: 12px 0 6px; color: var(--cyan); }
+
+.agent-card { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; margin: 6px 0; display: grid; gap: 2px; }
+.agent-card strong { margin-inline-end: 6px; }
+.agent-card .tag { justify-self: start; }
+.agent-task { font-size: .78rem; color: var(--muted); overflow-wrap: anywhere; }
+.agent-limited, .agent-skipped { border-style: dashed; }
+.agent-error { border-color: var(--err); }
+.tag-agent { border-color: var(--cyan-dim); color: var(--cyan); }
+.tag-limited, .tag-skipped, .tag-partial { border-color: var(--warn); color: var(--warn); }
+.item-list.compact li { font-size: .78rem; padding: 3px 0; }
+
+.stats { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: .85rem; }
+.stats dt { color: var(--muted); }
+.stats dd { margin: 0; }
+.usage-table { width: 100%; border-collapse: collapse; font-size: .75rem; margin-top: 10px; }
+.usage-table th, .usage-table td { text-align: start; padding: 3px 4px; border-block-end: 1px solid var(--line); }
+
+.dialog {
+  color: var(--text); background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 14px 16px; max-width: min(560px, 94vw); width: 100%; max-height: 88vh;
+}
+.dialog.wide { max-width: min(860px, 96vw); }
+.dialog::backdrop { background: rgba(0, 0, 0, .6); }
+.dialog-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.dialog h2 { margin: 0; font-size: 1.05rem; color: var(--cyan); }
+.dialog .actions, .approval .actions { display: flex; gap: 8px; margin-top: 8px; }
+.actions.wrap { flex-wrap: wrap; }
+.settings-section { border-block-start: 1px solid var(--line); padding-block: 6px 10px; }
+.field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
+.field label { min-width: 170px; color: var(--muted); font-size: .85rem; }
+.field select { flex: 1; min-width: 180px; }
+.check { display: inline-flex; gap: 6px; align-items: center; font-size: .8rem; color: var(--muted); }
+
+.memory-toolbar, .memory-add { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+.memory-toolbar input { flex: 1; min-width: 200px; }
+.memory-add textarea { flex: 1 1 100%; }
+.memory-list { list-style: none; padding: 0; margin: 0; }
+.memory-item { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
+.memory-text { margin: 0 0 4px; white-space: pre-wrap; unicode-bidi: plaintext; }
+.btn-danger.btn-quiet { color: #ffb4b4; }
+
+@media (max-width: 700px) {
+  .topbar { flex-wrap: wrap; }
+  .top-actions { flex-wrap: wrap; }
+  .field label { min-width: 100%; }
+}

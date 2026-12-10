@@ -1,29 +1,35 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" dir="ltr">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{CSRF_TOKEN}}">
   <meta name="color-scheme" content="dark">
-  <title>JARVIS 0.1</title>
+  <title>JARVIS</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/static/style.css">
-  <script src="/static/app.js" defer></script>
+  <script type="module" src="/static/main.js"></script>
 </head>
 <body>
-  <a class="skip-link" href="#message">Skip to message input</a>
+  <a class="skip-link" href="#message" data-i18n="skip">Skip to message input</a>
 
   <header class="topbar">
-    <div class="brand" aria-label="JARVIS version 0.1">JARVIS <span class="version">0.1</span></div>
-    <div id="mode-badge" class="mode-badge" title="Which model provider answers">checking…</div>
-    <button id="drawer-toggle" class="btn" type="button" aria-expanded="false" aria-controls="drawer">
-      Tasks &amp; memory
-    </button>
+    <div class="brand">JARVIS <span class="version">0.2</span></div>
+    <button id="provider-badge" class="mode-badge" type="button" aria-haspopup="dialog">…</button>
+    <div class="top-actions">
+      <label for="ui-lang" class="visually-hidden" data-i18n="ui_language">Interface language</label>
+      <select id="ui-lang" class="select-compact">
+        <option value="en">EN</option><option value="de">DE</option><option value="ar">ع</option>
+      </select>
+      <button id="open-tasks" class="btn" type="button" aria-haspopup="dialog" data-i18n="tasks">Tasks</button>
+      <button id="open-memory" class="btn" type="button" aria-haspopup="dialog" data-i18n="memory">Memory</button>
+      <button id="open-settings" class="btn" type="button" aria-haspopup="dialog" data-i18n="settings">Settings</button>
+    </div>
   </header>
 
   <div id="banner" class="banner" role="alert" hidden>
     <span id="banner-text"></span>
-    <button id="banner-reload" class="btn" type="button">Reload page</button>
+    <button id="banner-reload" class="btn" type="button" data-i18n="reload">Reload page</button>
   </div>
 
   <main class="layout">
@@ -31,50 +37,89 @@
       <div class="core">
         <div id="orb" class="orb" data-state="idle" aria-hidden="true"><div class="orb-inner"></div></div>
         <p id="orb-label" class="orb-label" role="status" aria-live="polite">Idle</p>
+        <p id="exec-status" class="exec-status" aria-live="polite"></p>
       </div>
 
       <ol id="transcript" class="transcript" aria-label="Messages" aria-live="polite" aria-relevant="additions"></ol>
 
+      <div id="rec-indicator" class="rec-indicator" role="status" hidden>
+        <span class="rec-dot" aria-hidden="true"></span>
+        <span id="rec-text"></span>
+        <span id="rec-engine" class="muted"></span>
+        <button id="rec-cancel" class="btn btn-quiet" type="button" data-i18n="cancel_rec">Cancel recording</button>
+      </div>
+
       <form id="composer" class="composer" autocomplete="off">
-        <label for="message" class="visually-hidden">Message to JARVIS</label>
+        <label for="message" class="visually-hidden">Message</label>
         <textarea id="message" name="message" dir="auto" rows="2" maxlength="4000" required
-          placeholder="Type a command… (help · hilfe · مساعدة)" aria-describedby="composer-hint"></textarea>
-        <button id="send" class="btn btn-primary" type="submit">Send</button>
+          data-i18n-placeholder="placeholder" aria-describedby="composer-hint"></textarea>
+        <button id="mic" class="btn btn-mic" type="button" aria-pressed="false" data-i18n-label="mic_start">
+          <span aria-hidden="true">🎤</span>
+        </button>
+        <button id="stop-speech" class="btn" type="button" hidden data-i18n-label="stop_speech">
+          <span aria-hidden="true">■</span>
+        </button>
+        <button id="send" class="btn btn-primary" type="submit" data-i18n="send">Send</button>
       </form>
-      <p id="composer-hint" class="hint">Enter sends · Shift+Enter new line · Fake mode understands fixed commands only.</p>
+      <p id="composer-hint" class="hint" data-i18n="hint"></p>
 
       <div class="session-bar">
-        <span>Session: <code id="session-id">new</code></span>
-        <button id="clear-history" class="btn btn-quiet" type="button">Clear history</button>
+        <span><span data-i18n="session">Session</span>: <code id="session-id">new</code></span>
+        <button id="clear-history" class="btn btn-quiet" type="button" data-i18n="clear_history">Clear history</button>
       </div>
     </section>
 
     <aside class="side" aria-label="Activity">
-      <section aria-labelledby="activity-title" class="panel">
-        <h2 id="activity-title">Tool activity</h2>
+      <div class="tabs" role="tablist">
+        <button id="tab-activity" class="tab" role="tab" type="button" aria-selected="true" aria-controls="panel-activity" data-i18n="tab_activity">Activity</button>
+        <button id="tab-usage" class="tab" role="tab" type="button" aria-selected="false" aria-controls="panel-usage" tabindex="-1" data-i18n="tab_usage">Usage</button>
+        <button id="tab-audit" class="tab" role="tab" type="button" aria-selected="false" aria-controls="panel-audit" tabindex="-1" data-i18n="tab_audit">Audit</button>
+      </div>
+      <section id="panel-activity" class="panel" role="tabpanel" aria-labelledby="tab-activity">
+        <h2 data-i18n="agent_activity">Agent activity</h2>
+        <div id="agent-activity" class="agent-activity"></div>
+        <h2 data-i18n="tool_activity">Tool activity</h2>
         <ol id="activity-list" class="activity-list"></ol>
-        <p id="activity-empty" class="muted">No actions yet.</p>
+        <p id="activity-empty" class="muted" data-i18n="no_actions">No activity yet.</p>
       </section>
-      <section aria-labelledby="audit-title" class="panel">
+      <section id="panel-usage" class="panel" role="tabpanel" aria-labelledby="tab-usage" hidden>
+        <div id="usage"></div>
+      </section>
+      <section id="panel-audit" class="panel" role="tabpanel" aria-labelledby="tab-audit" hidden>
         <div class="panel-head">
-          <h2 id="audit-title">Audit</h2>
-          <button id="refresh-audit" class="btn btn-quiet" type="button">Refresh</button>
+          <p id="audit-summary" class="muted">—</p>
+          <button id="refresh-audit" class="btn btn-quiet" type="button" data-i18n="refresh">Refresh</button>
         </div>
-        <p id="audit-summary" class="muted">—</p>
         <ol id="audit-list" class="audit-list"></ol>
       </section>
     </aside>
   </main>
 
-  <aside id="drawer" class="drawer" aria-label="Tasks and memory" hidden>
-    <div class="panel-head">
-      <h2>Tasks</h2>
-      <button id="drawer-close" class="btn btn-quiet" type="button" aria-label="Close tasks and memory">Close</button>
-    </div>
+  <dialog id="dlg-settings" class="dialog wide" aria-labelledby="dlg-settings-title">
+    <div class="dialog-head"><h2 id="dlg-settings-title" data-i18n="settings">Settings</h2>
+      <button class="btn btn-quiet" type="button" data-close data-i18n="close">Close</button></div>
+    <div id="settings-body"></div>
+  </dialog>
+
+  <dialog id="dlg-memory" class="dialog wide" aria-labelledby="dlg-memory-title">
+    <div class="dialog-head"><h2 id="dlg-memory-title" data-i18n="memory">Memory</h2>
+      <button class="btn btn-quiet" type="button" data-close data-i18n="close">Close</button></div>
+    <div id="memory-body"></div>
+  </dialog>
+
+  <dialog id="dlg-tasks" class="dialog" aria-labelledby="dlg-tasks-title">
+    <div class="dialog-head"><h2 id="dlg-tasks-title" data-i18n="tasks">Tasks</h2>
+      <button class="btn btn-quiet" type="button" data-close data-i18n="close">Close</button></div>
     <ul id="task-list" class="item-list"></ul>
-    <h2>Memory (explicit notes)</h2>
-    <ul id="note-list" class="item-list"></ul>
-    <p class="muted">Change tasks and notes through chat commands. Deleting a note asks for confirmation.</p>
-  </aside>
+  </dialog>
+
+  <dialog id="dlg-confirm" class="dialog" aria-labelledby="confirm-title">
+    <h2 id="confirm-title"></h2>
+    <p id="confirm-text" dir="auto"></p>
+    <div class="actions">
+      <button id="confirm-yes" class="btn btn-danger" type="button"></button>
+      <button id="confirm-no" class="btn" type="button"></button>
+    </div>
+  </dialog>
 </body>
 </html>

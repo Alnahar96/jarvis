@@ -20,6 +20,7 @@ from .store import (
     search_text,
     touch,
 )
+from .embeddings import HASHING_MODEL
 from .text import content_hash, looks_like_injection
 
 RECORDED_ACTIONS = {"create_task", "complete_task", "clear_history"}
@@ -149,7 +150,7 @@ class MemoryService:
             "sensitive": sum(int(r["s"] or 0) for r in rows),
             "shared_with_cloud": sum(int(r["e"] or 0) for r in rows),
             "search": "fts5+hashing" if self.fts else "like+hashing",
-            "embedder": "hashing-v1 (local)",
+            "embedder": f"{HASHING_MODEL} (local)",
             "share_default": self.settings.memory_share_default,
         }
 
