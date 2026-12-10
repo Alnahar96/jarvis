@@ -15,6 +15,8 @@
 | `python scripts/demo.py` | **26/26** checks (live server process, restart, files, organize proposal unchanged on disk, run timeline, STOP/re-arm) |
 | UI check (headless Chrome 158, Playwright) | **18/18** (STOP, timeline, approval preview, files, computer, permissions, Arabic RTL, mobile width; no console errors) |
 | `ruff check --select F,E9,B006,B008 app tests scripts` | clean (includes the untested Windows modules) |
+| Clean install from `jarvis-0.3.0.zip` (fresh venv, `pip install -e ".[dev,browser]" -c constraints.txt`) | acceptance: AUTOMATED CRITERIA MET, 422 passed, 0 failed, 2 skipped |
+| Upgrade with real data | database created by the **0.2.0 release code** (schema 3: a task, notes, memories) opened by 0.3.0 → schema 4, all records present, new task created, managed folders added |
 | Cold start / memory | 0.58 s to `/health`, RSS 64 MB |
 | Fake-mode latency incl. HTTP (demo, n=15) | median 45 ms, p95 61 ms |
 
