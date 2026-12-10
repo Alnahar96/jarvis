@@ -282,7 +282,12 @@ export async function renderFiles(container) {
         await api("PATCH", `/api/folders/${f.id}`, { external_ai: ext.checked });
       });
       const lab = el("label", { className: "small" }, ext, document.createTextNode(` ${t("cloud_ai_allowed")}`));
-      li.append(lab, button(t("reindex"), "btn btn-quiet", async (e) => {
+      const watch = el("input", { attrs: { type: "checkbox", "aria-label": t("watch_folder") } });
+      watch.checked = !!f.watch;
+      watch.addEventListener("change", async () => { await api("PATCH", `/api/folders/${f.id}`, { watch: watch.checked }); });
+      const wlab = el("label", { className: "small", attrs: { title: t("watch_hint") } }, watch, document.createTextNode(` ${t("watch_folder")}`));
+      if (f.last_scan_at) wlab.append(el("span", { className: "muted small", dir: "ltr", text: ` · ${time(f.last_scan_at)}` }));
+      li.append(lab, wlab, button(t("reindex"), "btn btn-quiet", async (e) => {
         e.target.disabled = true;
         const r = await api("POST", `/api/folders/${f.id}/index`);
         e.target.disabled = false;

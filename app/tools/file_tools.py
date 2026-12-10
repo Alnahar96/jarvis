@@ -100,6 +100,9 @@ class SearchArgs(ToolArgs):
     extensions: list[str] = Field(default_factory=list, max_length=10)
     mode: Literal["auto", "name", "content", "semantic"] = "auto"
     limit: int = Field(default=10, ge=1, le=30)
+    also_queries: list[str] = Field(default_factory=list, max_length=3,
+                                    description="The same query translated into the other languages (Arabic, German, "
+                                                "English) for cross-language retrieval.")
 
 
 def _folders_for(ctx: ToolContext, folder: str | None) -> list[Any]:
@@ -123,6 +126,10 @@ def _refresh(ctx: ToolContext, folders: list[Any]) -> list[dict[str, Any]]:
     return reports
 
 
+def _variants(items: list[str]) -> list[str]:
+    return [q.strip()[:200] for q in items if isinstance(q, str) and q.strip()][:3]
+
+
 def search_files(ctx: ToolContext, args: SearchArgs) -> dict[str, Any]:
     h = hub(ctx)
     folders = _folders_for(ctx, args.folder)
@@ -130,7 +137,7 @@ def search_files(ctx: ToolContext, args: SearchArgs) -> dict[str, Any]:
         raise ToolError("no_authorized_folders")
     refreshed = _refresh(ctx, folders)
     hits = h.index.search(args.query, folder_ids=[f.id for f in folders], exts=args.extensions or None,
-                          mode=args.mode, limit=args.limit)
+                          mode=args.mode, limit=args.limit, variants=_variants(args.also_queries))
     if args.folder and "/" in args.folder.strip("/"):
         prefix = args.folder.strip("/") + "/"
         hits = [hit for hit in hits if hit["path"].startswith(prefix)]
@@ -141,7 +148,9 @@ def search_files(ctx: ToolContext, args: SearchArgs) -> dict[str, Any]:
         elif hit.get("snippet"):
             hit["snippet"] = wrap("document", hit["snippet"], ref=hit["path"])
     return {"query": args.query, "results": hits, "count": len(hits), "index_updates": refreshed,
-            "method": "index: names + full-text + local semantic vectors"}
+            "method": "hybrid: names + full-text (BM25) + local vectors"
+                      + (" + multilingual embeddings" if h.index.dense is not None else "")
+                      + " (reciprocal rank fusion)"}
 
 
 class IndexArgs(ToolArgs):
@@ -212,6 +221,9 @@ class AskArgs(ToolArgs):
     question: str = Field(min_length=2, max_length=500)
     paths: list[str] = Field(default_factory=list, max_length=8)
     folder: str | None = Field(default=None, max_length=1024)
+    also_queries: list[str] = Field(default_factory=list, max_length=3,
+                                    description="The same query translated into the other languages (Arabic, German, "
+                                                "English) for cross-language retrieval.")
 
 
 def ask_documents(ctx: ToolContext, args: AskArgs) -> dict[str, Any]:
@@ -229,7 +241,8 @@ def ask_documents(ctx: ToolContext, args: AskArgs) -> dict[str, Any]:
     else:
         folders = _folders_for(ctx, args.folder)
         _refresh(ctx, folders)
-        for hit in h.index.search(args.question, folder_ids=[f.id for f in folders], limit=5):
+        for hit in h.index.search(args.question, folder_ids=[f.id for f in folders], limit=5,
+                                  variants=_variants(args.also_queries)):
             resolved = h.guard.resolve(hit["path"], kind="file")
             if content_allowed(ctx, resolved.folder):
                 docs.append(h.index.ensure(resolved))
@@ -240,7 +253,8 @@ def ask_documents(ctx: ToolContext, args: AskArgs) -> dict[str, Any]:
         return {"question": args.question, "excerpts": [], "withheld": withheld,
                 "answerable": False, "note": "no readable documents" if not withheld else WITHHELD["reason"]}
     chunks = h.index.relevant_chunks([d["id"] for d in docs], args.question,
-                                     max_chars=ctx.settings.doc_context_max_chars)
+                                     max_chars=ctx.settings.doc_context_max_chars,
+                                     variants=_variants(args.also_queries))
     by_id = {d["id"]: d for d in docs}
     excerpts = [{"ref": f"{by_id[c['document_id']]['path']}" + (f" ({by_id[c['document_id']]['unit']} {c['page']})"
                                                                if c["page"] is not None else ""),

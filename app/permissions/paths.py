@@ -88,11 +88,13 @@ class Folder:
     index_enabled: bool
     managed: bool
     last_indexed_at: str | None = None
+    watch: bool = False            # 0.4: background re-indexing of changed files
+    last_scan_at: str | None = None
 
     def public(self) -> dict[str, Any]:
         return {"id": self.id, "label": self.label, "path": self.path, "access": self.access,
                 "external_ai": self.external_ai, "index_enabled": self.index_enabled, "managed": self.managed,
-                "last_indexed_at": self.last_indexed_at}
+                "last_indexed_at": self.last_indexed_at, "watch": self.watch, "last_scan_at": self.last_scan_at}
 
 
 @dataclass(frozen=True)
@@ -122,7 +124,9 @@ class FolderStore:
     def _row(row: Any) -> Folder:
         return Folder(id=row["id"], label=row["label"], path=row["path"], access=row["access"],
                       external_ai=bool(row["external_ai"]), index_enabled=bool(row["index_enabled"]),
-                      managed=bool(row["managed"]), last_indexed_at=row["last_indexed_at"])
+                      managed=bool(row["managed"]), last_indexed_at=row["last_indexed_at"],
+                      watch=bool(row["watch"]) if "watch" in row.keys() else False,
+                      last_scan_at=row["last_scan_at"] if "last_scan_at" in row.keys() else None)
 
     def list(self) -> list[Folder]:
         with self._db.read() as conn:
@@ -196,7 +200,7 @@ class FolderStore:
         return folder
 
     def update(self, folder_id: int, **changes: Any) -> Folder:
-        allowed = {"access", "external_ai", "index_enabled"}
+        allowed = {"access", "external_ai", "index_enabled", "watch"}
         fields = {k: v for k, v in changes.items() if k in allowed and v is not None}
         if "access" in fields and fields["access"] not in ("read", "readwrite"):
             raise FolderError("invalid_access")
@@ -218,6 +222,10 @@ class FolderStore:
         with self._db.transaction() as conn:
             cur = conn.execute("DELETE FROM authorized_folders WHERE id = ? AND managed = 0", (folder_id,))
         return cur.rowcount == 1
+
+    def mark_scanned(self, folder_id: int) -> None:
+        with self._db.transaction() as conn:
+            conn.execute("UPDATE authorized_folders SET last_scan_at = ? WHERE id = ?", (iso(self._clock()), folder_id))
 
     def mark_indexed(self, folder_id: int) -> None:
         with self._db.transaction() as conn:

@@ -54,6 +54,10 @@ _RULES.update({
         (re.compile(r"(ملف|ملفات|مجلد|مستند|مستندات|مكرر|نظم|رتب|انقل|انسخ|ارشيف)"), 2.0),
         (re.compile(r"\b(duplicates?|duplikat\w*|organi[sz]e (my |the )?(files|folder|documents)|ordnerstruktur)\b|(مكرره|الملفات المكرره)"), 3.0),
         (re.compile(r"\b(pdf|docx|xlsx|pptx|txt|md|csv|json|xml|ya?ml|html?|zip|png|jpe?g)\b"), 2.0),
+        # 0.4: an explicit request to search files beats date/exam/search words of other agents
+        (re.compile(r"\b(find|search|locate) (my |the |all )?(files|documents|pdfs|folders?)\b|"
+                    r"\b(dateien|dokumente) (suchen|finden)\b|\bsuche? (nach )?(dateien|dokumenten)\b|"
+                    r"(ابحث|فتش|جد) (عن|في) (ملف|ملفات|مستند|مستندات|المجلد|مجلد)"), 2.0),
     ],
     "computer_control": [
         (re.compile(r"\b(open|launch|start) (vs ?code|visual studio code|notepad|explorer|calculator|word|excel|"

@@ -113,6 +113,12 @@ class Settings(BaseSettings):
     index_time_budget_s: float = Field(default=120.0, ge=1.0, le=3600.0)
     upload_max_mb: int = Field(default=25, ge=1, le=200)
     doc_context_max_chars: int = Field(default=6000, ge=500, le=40_000)  # document text per model request
+    # 0.4: knowledge system
+    embeddings: Literal["none", "local"] = "none"  # local = multilingual ONNX model via fastembed (optional extra)
+    embedding_model: str = Field(default="sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2", max_length=200)
+    embedding_threads: int = Field(default=2, ge=1, le=16)
+    watch_interval_s: int = Field(default=300, ge=0, le=86_400)  # background re-indexing of watched folders; 0 = off
+    watch_pass_budget_s: float = Field(default=30.0, gt=0, le=600.0)
     ocr_engine: Literal["auto", "tesseract", "windows", "off"] = "auto"
     ocr_languages: str = Field(default="eng+deu+ara", pattern=r"^[a-z_]{3,8}(\+[a-z_]{3,8})*$")
     tesseract_cmd: str | None = None  # full path if tesseract.exe is not on PATH

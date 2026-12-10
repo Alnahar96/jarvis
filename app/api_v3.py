@@ -37,12 +37,14 @@ class FolderCreate(_Model):
     access: Literal["read", "readwrite"] = "read"
     external_ai: bool = False
     index_enabled: bool = True
+    watch: bool = False
 
 
 class FolderPatch(_Model):
     access: Literal["read", "readwrite"] | None = None
     external_ai: bool | None = None
     index_enabled: bool | None = None
+    watch: bool | None = None
 
 
 class ScopePatch(_Model):
@@ -252,6 +254,8 @@ def register_v3_routes(app: FastAPI, services: Callable[[Request], Any], rid: Ca
         try:
             folder = h.folders.add(path=payload.path, label=payload.label, access=payload.access,
                                    external_ai=payload.external_ai, index_enabled=payload.index_enabled)
+            if payload.watch:
+                folder = h.folders.update(folder.id, watch=True)
         except FolderError as exc:
             raise AppError(422, exc.code) from None
         h.audit.record(event_type="folder_authorized", status="ok", request_id=rid(request), tool=folder.label,

@@ -198,7 +198,24 @@ def create_app(
         hub=hub,
     )
 
-    app = FastAPI(title="JARVIS", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):  # type: ignore[no-untyped-def]
+        # 0.4: the only background job: re-indexing folders the owner marked "watch" (off when interval is 0)
+        watcher = hub.extras.get("watcher")
+        if watcher is not None:
+            watcher.start()
+        try:
+            yield
+        finally:
+            if watcher is not None:
+                watcher.stop()
+            if hub.browser is not None:
+                hub.browser.close()
+
+    app = FastAPI(title="JARVIS", version=__version__, docs_url=None, redoc_url=None, openapi_url=None,
+                  lifespan=lifespan)
     app.state.services = services
     index_template = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
 

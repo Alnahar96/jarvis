@@ -270,6 +270,8 @@ def _xvfb_chrome() -> tuple[subprocess.Popen[bytes], subprocess.Popen[bytes], st
                                "--disable-default-apps", "--no-default-browser-check", "--disable-domain-reliability",
                                "--disable-client-side-phishing-detection", "--metrics-recording-only",
                                "--disable-features=OptimizationHints,Translate,MediaRouter",
+                               # the page is a data: URL; this test browser gets no network at all
+                               "--host-resolver-rules=MAP * ~NOTFOUND", "--proxy-server=http://127.0.0.1:9",
                                f"--user-data-dir={Path(os.environ.get('TMPDIR', '/tmp')) / 'jarvis-xvfb-chrome'}",
                                "--window-position=0,0", "--window-size=1200,700", f"--app={page}"],
                               env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)

@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import json
 import os
 import re
@@ -29,6 +30,8 @@ from ..permissions.paths import Folder, FolderStore, PathGuard, Resolved, is_pro
 from ..tool_errors import ToolError
 from ..untrusted import injection_signals
 from ..util import Clock, iso
+
+log = logging.getLogger("jarvis.index")
 from .extract import Extracted, ExtractionError, extract, kind_for
 
 SKIP_DIRS = {".git", ".hg", ".svn", "node_modules", ".venv", "venv", "env", "__pycache__", ".mypy_cache",
@@ -51,6 +54,7 @@ class IndexReport:
     truncated: bool = False
     cancelled: bool = False
     seconds: float = 0.0
+    embedded: int = 0
     error_files: list[dict[str, str]] = field(default_factory=list)
 
     def public(self) -> dict[str, Any]:
@@ -106,6 +110,8 @@ class FileIndex:
         self.ocr = ocr
         self._vectors: dict[int, Any] = {}
         self._lock = threading.Lock()
+        self.dense: Any = None          # 0.4: optional multilingual embedder (app/files/embeddings.py)
+        self._dense_cache: dict[str, Any] = {}
 
     # ------------------------------------------------------------------ walking
     def walk(self, folder: Folder, *, cancel: Any = None, max_files: int | None = None,
@@ -197,6 +203,10 @@ class FileIndex:
             self.folders.mark_indexed(folder.id)
         with self._lock:
             self._vectors.clear()
+            self._dense_cache.clear()
+        if self.dense is not None and not report.cancelled:
+            remaining = max(0.0, budget - (time.monotonic() - started))
+            report.embedded = self.embed_pending(time_budget_s=min(remaining, budget), cancel=cancel)
         report.seconds = round(time.monotonic() - started, 2)
         return report
 
@@ -332,8 +342,15 @@ class FileIndex:
                     self._vectors[chunk_id] = vec
             return vec
 
+    RRF_K = 60
+    _WEIGHTS = {"name": 1.0, "extension": 1.0, "content": 1.0, "semantic": 0.7, "meaning": 1.1}
+
     def search(self, query: str, *, folder_ids: list[int] | None = None, exts: list[str] | None = None,
-               mode: str = "auto", limit: int = 10, doc_ids: list[int] | None = None) -> list[dict[str, Any]]:
+               mode: str = "auto", limit: int = 10, doc_ids: list[int] | None = None,
+               variants: list[str] | None = None) -> list[dict[str, Any]]:
+        """Hybrid search: file names, keywords (FTS5/BM25), local hashing similarity and - if enabled - multilingual
+        dense embeddings, fused with Reciprocal Rank Fusion. `variants` are the same query in other languages
+        (written by the model) for cross-language retrieval."""
         folders = {f.id: f for f in self.folders.list()}
         allowed = [fid for fid in (folder_ids or list(folders)) if fid in folders]
         if not allowed:
@@ -348,64 +365,80 @@ class FileIndex:
         if doc_ids:
             doc_sql = f" AND d.id IN ({','.join('?' * len(doc_ids))})"
             doc_params = list(doc_ids)
-        scores: dict[int, dict[str, Any]] = {}
-
-        def bump(doc_id: int, score: float, how: str, chunk: Any = None) -> None:
-            entry = scores.setdefault(doc_id, {"score": 0.0, "how": set(), "chunk": None, "chunk_score": -1.0})
-            entry["score"] = max(entry["score"], score) + (0.05 if how not in entry["how"] and entry["how"] else 0)
-            entry["how"].add(how)
-            if chunk is not None and score > entry["chunk_score"]:
-                entry["chunk"], entry["chunk_score"] = chunk, score
+        queries: list[str] = []
+        for q in [query, *(variants or [])][:4]:
+            if q and q.strip() and q.strip() not in queries:
+                queries.append(q.strip()[:300])
+        rankings: list[tuple[str, bool, list[tuple[int, Any]]]] = []  # (kind, from a variant, ranked hits)
+        filters = [*allowed, *ext_params, *doc_params]
 
         with self.db.read() as conn:
-            if mode in ("auto", "name") and query.strip():
-                words = [w for w in re.split(r"[\s_\-./]+", query.lower()) if len(w) >= 2][:6] or [query.lower()]
-                like = " AND ".join("lower(d.rel_path) LIKE ?" for _ in words)
-                rows = conn.execute(
-                    f"SELECT d.id FROM documents d WHERE d.folder_id IN ({marks}){ext_sql}{doc_sql} AND {like} LIMIT 200",
-                    [*allowed, *ext_params, *doc_params, *[f"%{w}%" for w in words]]).fetchall()
-                for r in rows:
-                    bump(r["id"], 0.9, "name")
-            if mode == "name" and not query.strip() and exts:
-                for r in conn.execute(f"SELECT d.id FROM documents d WHERE d.folder_id IN ({marks}){ext_sql} LIMIT 200",
-                                      [*allowed, *ext_params]):
-                    bump(r["id"], 0.5, "extension")
-            if mode in ("auto", "content", "semantic") and query.strip():
-                q = fts_query(query)
-                has_fts = conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'doc_chunks_fts'").fetchone()
-                if q and has_fts and mode != "semantic":
-                    try:
-                        rows = conn.execute(
-                            f"SELECT c.id, c.document_id, c.page, c.section, c.text FROM doc_chunks_fts f"
-                            f" JOIN doc_chunks c ON c.id = f.rowid JOIN documents d ON d.id = c.document_id"
-                            f" WHERE doc_chunks_fts MATCH ? AND d.folder_id IN ({marks}){ext_sql}{doc_sql}"
-                            f" ORDER BY bm25(doc_chunks_fts) LIMIT 300", [q, *allowed, *ext_params, *doc_params]).fetchall()
-                    except sqlite3.OperationalError:
-                        rows = []
-                    for rank, r in enumerate(rows):
-                        bump(r["document_id"], 0.75 / (1 + rank * 0.02), "content", r)
-                if mode in ("auto", "semantic", "content"):
-                    qvec = hashing_embed(query)
+            if mode in ("auto", "name"):
+                for qi, q in enumerate(queries):
+                    words = [w for w in re.split(r"[\s_\-./]+", q.lower()) if len(w) >= 2][:6] or [q.lower()]
+                    like = " AND ".join("lower(d.rel_path) LIKE ?" for _ in words)
                     rows = conn.execute(
-                        f"SELECT c.id, c.document_id, c.page, c.section, c.text, c.embedding FROM doc_chunks c"
-                        f" JOIN documents d ON d.id = c.document_id WHERE d.folder_id IN ({marks}){ext_sql}{doc_sql}"
-                        f" LIMIT 60000", [*allowed, *ext_params, *doc_params]).fetchall()
-                    best: list[tuple[float, Any]] = []
-                    for r in rows:
-                        sim = cosine(qvec, self._vector(r["id"], r["embedding"]))
-                        if sim >= 0.12:
-                            best.append((sim, r))
+                        f"SELECT d.id FROM documents d WHERE d.folder_id IN ({marks}){ext_sql}{doc_sql} AND {like}"
+                        f" LIMIT 200", [*filters, *[f"%{w}%" for w in words]]).fetchall()
+                    rankings.append(("name", qi > 0, [(r["id"], None) for r in rows]))
+            if mode == "name" and not query.strip() and exts:
+                rows = conn.execute(f"SELECT d.id FROM documents d WHERE d.folder_id IN ({marks}){ext_sql} LIMIT 200",
+                                    [*allowed, *ext_params]).fetchall()
+                rankings.append(("extension", False, [(r["id"], None) for r in rows]))
+            if mode in ("auto", "content", "semantic") and queries:
+                has_fts = conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'doc_chunks_fts'").fetchone()
+                if has_fts and mode != "semantic":
+                    for qi, q in enumerate(queries):
+                        fq = fts_query(q)
+                        if not fq:
+                            continue
+                        try:
+                            rows = conn.execute(
+                                f"SELECT c.id, c.document_id, c.page, c.section, c.text FROM doc_chunks_fts f"
+                                f" JOIN doc_chunks c ON c.id = f.rowid JOIN documents d ON d.id = c.document_id"
+                                f" WHERE doc_chunks_fts MATCH ? AND d.folder_id IN ({marks}){ext_sql}{doc_sql}"
+                                f" ORDER BY bm25(doc_chunks_fts) LIMIT 300", [fq, *filters]).fetchall()
+                        except sqlite3.OperationalError:
+                            rows = []
+                        rankings.append(("content", qi > 0, [(r["document_id"], r) for r in rows]))
+                chunk_rows = conn.execute(
+                    f"SELECT c.id, c.document_id, c.page, c.section, c.text, c.embedding FROM doc_chunks c"
+                    f" JOIN documents d ON d.id = c.document_id WHERE d.folder_id IN ({marks}){ext_sql}{doc_sql}"
+                    f" LIMIT 60000", filters).fetchall()
+                for qi, q in enumerate(queries):
+                    qvec = hashing_embed(q)
+                    best = [(sim, r) for r in chunk_rows
+                            if (sim := cosine(qvec, self._vector(r["id"], r["embedding"]))) >= 0.12]
                     best.sort(key=lambda x: x[0], reverse=True)
-                    for sim, r in best[:300]:
-                        bump(r["document_id"], min(1.0, 0.2 + sim), "semantic", r)
+                    rankings.append(("semantic", qi > 0, [(r["document_id"], r) for _, r in best[:300]]))
+                if self.dense is not None:
+                    for qi, ranked in enumerate(self._dense_rank(conn, queries, marks, ext_sql, doc_sql, filters)):
+                        rankings.append(("meaning", qi > 0, ranked))
+            scores: dict[int, dict[str, Any]] = {}
+            for kind, from_variant, ranked in rankings:
+                rank = 0
+                seen: set[int] = set()
+                for doc_id, chunk in ranked:
+                    if doc_id in seen:
+                        continue
+                    seen.add(doc_id)
+                    entry = scores.setdefault(doc_id, {"score": 0.0, "how": set(), "chunk": None, "chunk_rank": 1e9})
+                    entry["score"] += self._WEIGHTS[kind] / (self.RRF_K + rank)
+                    entry["how"].add(kind)
+                    if from_variant:
+                        entry["how"].add("cross_language")
+                    if chunk is not None and rank < entry["chunk_rank"]:
+                        entry["chunk"], entry["chunk_rank"] = chunk, rank
+                    rank += 1
             if not scores:
                 return []
             ids = list(scores)
             docs = {r["id"]: r for r in conn.execute(
                 f"SELECT * FROM documents WHERE id IN ({','.join('?' * len(ids))})", ids)}
-        ranked = sorted(scores.items(), key=lambda kv: kv[1]["score"], reverse=True)[:limit]
+        top = max(entry["score"] for entry in scores.values()) or 1.0
+        ranked_docs = sorted(scores.items(), key=lambda kv: kv[1]["score"], reverse=True)[:limit]
         hits = []
-        for doc_id, info in ranked:
+        for doc_id, info in ranked_docs:
             row = docs.get(doc_id)
             if row is None:
                 continue
@@ -413,7 +446,7 @@ class FileIndex:
             chunk = info["chunk"]
             hits.append({
                 "path": f"{folder.label}/{row['rel_path']}", "name": row["name"], "kind": row["kind"],
-                "score": round(info["score"], 3), "match": sorted(info["how"]), "title": row["title"],
+                "score": round(info["score"] / top, 3), "match": sorted(info["how"]), "title": row["title"],
                 "page": chunk["page"] if chunk is not None else None,
                 "section": chunk["section"] if chunk is not None else None,
                 "snippet": _snippet(chunk["text"], query) if chunk is not None else None,
@@ -422,30 +455,136 @@ class FileIndex:
             })
         return hits
 
-    def relevant_chunks(self, doc_ids: list[int], query: str, *, max_chars: int, per_doc_min: int = 1
-                        ) -> list[dict[str, Any]]:
+    # ------------------------------------------------------------------ 0.4: dense multilingual vectors
+    def _dense_matrix(self, conn: Any) -> tuple[list[int], list[int], Any]:
+        """(chunk ids, document ids, vectors) of the active dense model, cached until the index changes."""
+        name = self.dense.name
+        with self._lock:
+            cached = self._dense_cache.get(name)
+        if cached is not None:
+            return cached
+        rows = conn.execute("SELECT v.chunk_id, c.document_id, v.vector FROM doc_vectors v JOIN doc_chunks c ON"
+                            " c.id = v.chunk_id WHERE v.model = ?", (name,)).fetchall()
+        chunk_ids = [r["chunk_id"] for r in rows]
+        doc_ids = [r["document_id"] for r in rows]
+        try:
+            import numpy as np
+
+            matrix: Any = np.vstack([np.frombuffer(r["vector"], dtype=np.float32) for r in rows]) if rows else None
+        except ImportError:
+            from .embeddings import unpack
+
+            matrix = [unpack(r["vector"]) for r in rows]
+        result = (chunk_ids, doc_ids, matrix)
+        with self._lock:
+            self._dense_cache[name] = result
+        return result
+
+    def _dense_scores(self, conn: Any, queries: list[str]) -> list[dict[int, float]]:
+        """Per query: chunk id -> cosine similarity (only chunks of the active model)."""
+        from .embeddings import normalize, similarity
+
+        chunk_ids, _, matrix = self._dense_matrix(conn)
+        if not chunk_ids:
+            return [{} for _ in queries]
+        try:
+            qvecs = [normalize(v) for v in self.dense.embed(queries)]
+        except Exception as exc:  # noqa: BLE001 - model missing / download failed: keyword search still works
+            self.dense.error = type(exc).__name__
+            log.warning("dense embeddings unavailable: %s", type(exc).__name__)
+            return [{} for _ in queries]
+        out = []
+        for qv in qvecs:
+            try:
+                import numpy as np
+
+                sims = matrix @ np.asarray(qv, dtype=np.float32)
+                out.append({cid: float(sim) for cid, sim in zip(chunk_ids, sims)})
+            except ImportError:
+                out.append({cid: similarity(vec, qv) for cid, vec in zip(chunk_ids, matrix)})
+        return out
+
+    def _dense_rank(self, conn: Any, queries: list[str], marks: str, ext_sql: str, doc_sql: str,
+                    filters: list[Any]) -> list[list[tuple[int, Any]]]:
+        per_query = self._dense_scores(conn, queries)
+        rows = {r["id"]: r for r in conn.execute(
+            f"SELECT c.id, c.document_id, c.page, c.section, c.text FROM doc_chunks c JOIN documents d ON"
+            f" d.id = c.document_id JOIN doc_vectors v ON v.chunk_id = c.id WHERE d.folder_id IN ({marks})"
+            f"{ext_sql}{doc_sql}", filters)}
+        ranked_lists = []
+        for sims in per_query:
+            best = sorted(((sim, cid) for cid, sim in sims.items() if cid in rows and sim >= 0.3), reverse=True)
+            ranked_lists.append([(rows[cid]["document_id"], rows[cid]) for _, cid in best[:200]])
+        return ranked_lists
+
+    def embed_pending(self, *, time_budget_s: float = 30.0, batch: int = 32, cancel: Any = None) -> int:
+        """Compute dense vectors for chunks that have none yet (or one of another model). Returns how many."""
+        if self.dense is None:
+            return 0
+        from .embeddings import pack
+
+        name = self.dense.name
+        started, done = time.monotonic(), 0
+        while time.monotonic() - started < time_budget_s:
+            if cancel is not None and cancel.cancelled:
+                break
+            with self.db.read() as conn:
+                rows = conn.execute("SELECT c.id, c.text FROM doc_chunks c LEFT JOIN doc_vectors v ON v.chunk_id = c.id"
+                                    " AND v.model = ? WHERE v.chunk_id IS NULL ORDER BY c.id LIMIT ?",
+                                    (name, batch)).fetchall()
+            if not rows:
+                break
+            try:
+                vectors = self.dense.embed([r["text"] for r in rows])
+            except Exception as exc:  # noqa: BLE001
+                self.dense.error = type(exc).__name__
+                log.warning("embedding failed: %s", type(exc).__name__)
+                break
+            with self.db.transaction() as conn:
+                conn.executemany("INSERT OR REPLACE INTO doc_vectors (chunk_id, model, vector) VALUES (?, ?, ?)",
+                                 [(r["id"], name, pack(v)) for r, v in zip(rows, vectors)])
+            done += len(rows)
+        if done:
+            with self._lock:
+                self._dense_cache.clear()
+        return done
+
+    def relevant_chunks(self, doc_ids: list[int], query: str, *, max_chars: int, per_doc_min: int = 1,
+                        variants: list[str] | None = None) -> list[dict[str, Any]]:
         """Top chunks for a question across documents, within a character budget (never whole documents)."""
-        qvec = hashing_embed(query)
-        q = fts_query(query)
+        queries = [q for q in [query, *(variants or [])][:4] if q and q.strip()]
+        qvecs = [hashing_embed(q) for q in queries]
         with self.db.read() as conn:
             marks = ",".join("?" * len(doc_ids))
             rows = conn.execute(f"SELECT id, document_id, ord, page, section, kind, text, embedding FROM doc_chunks"
                                 f" WHERE document_id IN ({marks})", doc_ids).fetchall()
             lexical: dict[int, float] = {}
-            if q and conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'doc_chunks_fts'").fetchone():
-                try:
-                    for rank, r in enumerate(conn.execute(
-                            f"SELECT c.id FROM doc_chunks_fts f JOIN doc_chunks c ON c.id = f.rowid"
-                            f" WHERE doc_chunks_fts MATCH ? AND c.document_id IN ({marks})"
-                            f" ORDER BY bm25(doc_chunks_fts) LIMIT 100", [q, *doc_ids])):
-                        lexical[r["id"]] = 1.0 / (1 + rank * 0.1)
-                except sqlite3.OperationalError:
-                    pass
+            if conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'doc_chunks_fts'").fetchone():
+                for q in queries:
+                    fq = fts_query(q)
+                    if not fq:
+                        continue
+                    try:
+                        for rank, r in enumerate(conn.execute(
+                                f"SELECT c.id FROM doc_chunks_fts f JOIN doc_chunks c ON c.id = f.rowid"
+                                f" WHERE doc_chunks_fts MATCH ? AND c.document_id IN ({marks})"
+                                f" ORDER BY bm25(doc_chunks_fts) LIMIT 100", [fq, *doc_ids])):
+                            lexical[r["id"]] = max(lexical.get(r["id"], 0.0), 1.0 / (1 + rank * 0.1))
+                    except sqlite3.OperationalError:
+                        pass
+            dense: dict[int, float] = {}
+            if self.dense is not None:
+                for sims in self._dense_scores(conn, queries):
+                    for cid, sim in sims.items():
+                        dense[cid] = max(dense.get(cid, 0.0), sim)
         scored = []
         for r in rows:
-            sim = cosine(qvec, self._vector(r["id"], r["embedding"]))
-            score = 0.6 * sim + 0.4 * lexical.get(r["id"], 0.0) + (0.02 if r["ord"] == 0 else 0)
-            scored.append((score, r))
+            sim = max((cosine(qv, self._vector(r["id"], r["embedding"])) for qv in qvecs), default=0.0)
+            if dense:
+                score = 0.25 * sim + 0.45 * max(0.0, dense.get(r["id"], 0.0)) + 0.3 * lexical.get(r["id"], 0.0)
+            else:
+                score = 0.6 * sim + 0.4 * lexical.get(r["id"], 0.0)
+            scored.append((score + (0.02 if r["ord"] == 0 else 0), r))
         scored.sort(key=lambda x: x[0], reverse=True)
         chosen, total, per_doc = [], 0, {d: 0 for d in doc_ids}
         # Guarantee every document at least its best chunk, then fill by score.

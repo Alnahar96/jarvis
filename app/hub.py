@@ -61,7 +61,17 @@ class ServiceHub:
             "search": self.web.status() if self.web is not None else {"available": False},
             "sandbox": self.sandbox.status() if self.sandbox is not None else {"available": False},
             "vision": self.vision.status() if self.vision is not None else {"available": False},
+            "knowledge": self._knowledge_status(),
         }
+
+    def _knowledge_status(self) -> dict[str, Any]:
+        from .files.embeddings import status as embedding_status
+
+        watcher = self.extras.get("watcher")
+        return {"embeddings": embedding_status(self.settings, self.index.dense),
+                "watcher": watcher.status() if watcher is not None else None,
+                "search": "hybrid (names, BM25, local vectors" + (", multilingual embeddings" if self.index.dense
+                                                                 else "") + ", reciprocal rank fusion)"}
 
 
 def build_hub(settings: Settings, db: Database, clock: Clock, *, providers: Any = None, budget: Any = None,
@@ -81,6 +91,12 @@ def build_hub(settings: Settings, db: Database, clock: Clock, *, providers: Any 
     )
     _ensure_managed_folders(hub)
     hub.runs.fail_stale()
+    from .files.embeddings import build_dense
+    from .files.watcher import FolderWatcher
+
+    hub.index.dense = build_dense(settings)
+    hub.extras["watcher"] = FolderWatcher(hub, interval_s=settings.watch_interval_s,
+                                          pass_budget_s=settings.watch_pass_budget_s)
 
     from .desktop.engine import ComputerControl
     from .desktop.system import SystemMonitor

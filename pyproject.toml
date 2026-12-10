@@ -44,6 +44,10 @@ windows = [
     "pywinauto>=0.6.9; sys_platform == 'win32'",
     "pycaw>=20240316; sys_platform == 'win32'",
 ]
+# Multilingual document retrieval (Arabic/German/English) with a local ONNX model (downloaded on first use).
+embeddings = [
+    "fastembed>=0.9,<1",
+]
 dev = [
     "pytest>=8.0",
     "httpx2>=2.0",  # used by starlette.testclient (httpx is deprecated there)
