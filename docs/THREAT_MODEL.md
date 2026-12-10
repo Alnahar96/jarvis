@@ -1,8 +1,10 @@
-# Threat model — release 0.2 (real providers, voice, memory, agents)
+# Threat model — release 0.3 (files, computer control, screen, web, developer sandbox)
 
 No claim of production-grade security is made. This has not been independently reviewed.
 
 ## Assets
+0.3 adds: the owner's files in authorized folders, the desktop session (keyboard/mouse/clipboard), screen
+contents, JARVIS's browser profile, source code of analyzed projects.
 Tasks, notes, memories (incl. sensitive ones), conversation history (`data/jarvis.db`); the per-launch
 session and CSRF tokens; provider API keys (`.env`); the owner's voice (transient, never stored);
 provider budgets/money.
@@ -14,6 +16,10 @@ provider budgets/money.
 4. **Browser ↔ speech services**: browser cloud recognition (Google/Microsoft) or Gemini STT receive audio
    only after an explicit disclosure / opt-in; on-device and local Whisper keep audio local.
 3. **Backend ↔ SQLite file** on the local disk.
+5. **Backend ↔ file system** (0.3): only folders the owner authorized, through the path guard.
+6. **Backend ↔ desktop** (0.3): OS input/UI Automation into allowlisted apps; screen pixels are untrusted input.
+7. **Backend ↔ web** (0.3): public pages via the SSRF-safe fetcher or JARVIS's own browser profile.
+8. **Backend ↔ child processes** (0.3): fixed command templates in a disposable copy with limits.
 
 ## Threats and controls
 
@@ -48,7 +54,31 @@ provider budgets/money.
 | Fabricated capabilities | agents without real model or capability return honest limitations; research has no web tools | `test_fake_mode_agents_report_limitations_honestly`, `test_research_agent_cannot_fetch_urls` |
 | Runaway agents | no recursion, sequential delegation (≤3), per-agent timeout and invocation limit, per-turn call budget | `test_agents.py` limit tests |
 
-## Known limitations (accepted for 0.2)
+## Additional threats in 0.3
+
+| Threat | Control | Evidence |
+|---|---|---|
+| Model reads files outside what the owner allowed | explicit folder authorization; realpath containment; `..`, absolute, UNC, device names, `~` refused; most specific folder decides | `test_path_guard_blocks_traversal_absolute_and_unknown_folders`, `test_read_only_folder_refuses_writes_and_nested_folder_decides` |
+| Symlink / junction escape | resolved target must stay inside the folder; outside links hidden from listings | `test_symlink_leaving_the_folder_is_refused_and_hidden` |
+| Credential theft from files | protected names (`.env`, keys, browser profiles, password DBs, hives) refused even inside authorized folders; broad system roots cannot be authorized | `test_protected_names_are_refused_even_inside_authorized_folders`, `test_broad_system_and_data_folders_cannot_be_authorized` |
+| Destructive file operations | FILE_DELETE can never be "allow"; overwrite confirmation + backup; recycle bin; journal + undo; plan hash re-check | `test_overwrite_needs_confirmation_and_keeps_a_backup`, `test_organize_proposes_first_executes_only_after_approval_and_rejects_changed_plans` |
+| Zip-slip / zip bombs | member paths validated, size/count/ratio limits, extraction only into authorized folders | `test_archives_are_created_and_extracted_safely` |
+| Malformed/hostile documents | size limits, Pillow decompression-bomb guard, encrypted PDFs refused, per-format timeouts | `test_broken_encrypted_and_oversized_inputs_fail_cleanly` |
+| Indirect prompt injection (documents, pages, screen, clipboard) | `<data>` wrapping, signal detection, neutralization; untrusted content escalates intent tools to approval; URL provenance check | `test_scenario_h_malicious_pdf_cannot_override_policy`, `test_injected_page_cannot_make_jarvis_exfiltrate_or_read_unauthorized_files`, `test_screen_text_with_injection_is_flagged_and_locate_finds_buttons` |
+| Private documents/screens sent to the cloud | per-folder cloud flag (default off) → content withheld; screenshots only after EXTERNAL_DATA_TRANSFER approval, redacted; outbound secret redaction | `test_document_text_reaches_a_cloud_model_only_for_shared_folders`, `test_cloud_screenshot_analysis_needs_approval_and_sends_only_the_redacted_image`, scenario F |
+| Runaway desktop automation | DESKTOP_CONTROL off by default; every input asks; app allowlist; protected processes; blocked key combos; per-run/per-task budgets; repetition detection; timeouts; STOP + fail-safe corner | `test_action_budget_repetition_and_timeouts_stop_runaway_automation`, `test_emergency_stop_releases_input_and_cancels_running_runs` |
+| Automation bypassing OS security | no elevation, no login/UAC/credential windows, no `win+r`/`ctrl+alt+del` etc.; protected processes refused | `test_keyboard_input_only_into_allowlisted_non_protected_windows` |
+| False success claims | tools verify (window appeared, file hash, rendered output); runs complete only on tool results | `test_app_failure_is_reported_not_claimed`, `test_task_specific_batch_approval_and_completion_only_after_tool_results` |
+| SSRF / access to LAN or localhost via web tools | scheme/port/credential checks, DNS → public IPs only, pinned connection, redirects re-checked; browser routes intercepted | `test_private_and_loopback_addresses_are_blocked_for_real`, `test_redirects_are_followed_and_rechecked`, `test_real_browser_blocks_private_hosts_ai_sites_and_reports_captchas` |
+| Automatic form submission / external communication | fill refuses password/card/OTP fields; submit buttons refused by click; submit needs BROWSER_WRITE approval | `test_real_browser_reads_fills_refuses_secrets_and_submits_only_after_approval` |
+| CAPTCHA bypass / consumer-AI automation | challenge pages detected and reported as `captcha_detected` and never solved; chatgpt/gemini/claude web apps blocked | same browser tests |
+| Model-generated shell commands | no shell; fixed argv templates with validated arguments; approval per run | `test_only_fixed_command_templates_with_validated_arguments` |
+| Code execution damaging the host | disposable copy, scrubbed env, network namespace (Linux) / socket guard, CPU/memory/output/time limits, process-tree kill | `test_tests_run_in_an_isolated_copy_after_approval`, `test_sandbox_enforces_timeouts_output_and_memory_limits`, `test_sandbox_stop_kills_the_process_tree` |
+| Malicious repository config (git hooks, fsmonitor) | git invoked with safe `-c` overrides, no hooks, read-only commands only | `test_git_inspection_is_read_only_and_ignores_repository_hooks` |
+| Unapproved code changes / publishing | changes shown as diffs, applied only after approval with backup; no push/publish tool exists | `test_code_changes_are_proposed_as_diffs_and_applied_only_after_approval` |
+| Unexpected costs from search/vision | default search Wikipedia (free); Brave classified billable; grounding counted against the budget; vision calls approved | `test_search_services_respect_the_zero_euro_budget` |
+
+## Known limitations (accepted for 0.3)
 - Provider behaviour is verified with mocks only (no live API access during development).
 - Free-tier Gemini data may be used by Google to improve products (disclosed in the UI and docs).
 - **Same-user local processes are trusted.** Any program running under the owner's Windows account can
@@ -60,4 +90,10 @@ provider budgets/money.
 - No retention/cleanup yet for audit rows, idempotency keys and expired approvals (planned with backup/export).
 - Screen-reader testing has not been performed; only keyboard navigation and automated checks.
 - Sensitive-data detection is heuristic.
-- Tested on Linux (Python 3.12.3), **not yet on the owner's Windows laptop**.
+- Tested on Linux (Python 3.12.3), **not yet on the owner's Windows laptop**. The Windows desktop backend,
+  overlay, Windows OCR, Job Object limits and the Edge channel are implemented but untested.
+- On Windows the code sandbox blocks network only for Python code (socket guard); it is not a security boundary
+  against deliberately malicious code. Set `JARVIS_CODE_REQUIRE_NETWORK_ISOLATION=true` to refuse such runs.
+- Same-user malware could drive the desktop or read authorized folders itself; out of scope.
+- OCR-based screenshot redaction only removes text OCR recognized.
+- With a system HTTPS proxy, DNS pinning is done by the proxy, not by JARVIS (rebinding protection weaker).

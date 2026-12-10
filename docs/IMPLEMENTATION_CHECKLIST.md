@@ -54,4 +54,54 @@ Legend: [x] done and verified by executed tests/demo · [~] done, needs owner ve
 
 ## Later phases
 - [x] Milestone 0.2 (owner-approved scope: provider integration, voice, memory, agents) — see ACCEPTANCE.md
-- [ ] Not approved / not started: Gmail/Calendar, desktop/file access, scheduled automation, smart home, remote access
+- [x] Milestone 0.3 (owner-approved: computer intelligence and tool execution) — see below
+- [ ] Not approved / not started: Gmail/Calendar, scheduled/background automation, smart home, remote access,
+      continuation after approvals, persistent file watcher
+
+## Milestone 0.3 — checklist ([x] done and tested · [~] implemented, untested or partial · [ ] not done)
+### 1 Preservation
+- [x] 0.2 features, data and migrations preserved (migration v4 additive; 0.2 tests kept, limits updated deliberately)
+- [x] Incremental commits; lightweight (no Docker/vector DB/GPU)
+### 2 File intelligence
+- [x] 16 formats + code + images; OCR (Tesseract eng/deu/ara) — `test_every_supported_text_format_extracts`, `test_ocr_reads_arabic_german_and_scanned_pdfs`
+- [x] Search by name/extension/content/meaning — `test_search_by_name_content_and_meaning`, `test_search_by_extension_and_arabic_content`
+- [x] Summaries with page references, terms, deadlines, tables, compare, study overview — `test_local_summary_*`, `test_compare_tables_and_structured_info`
+- [x] Incremental index with change detection — `test_incremental_index_detects_new_changed_touched_and_deleted_files`
+- [x] Only relevant excerpts to the cloud, only for shared folders — `test_document_text_reaches_a_cloud_model_only_for_shared_folders`
+- [x] Embedded instructions treated as untrusted — scenario H
+- [~] Windows OCR engine (implemented, untested)
+### 3 File management
+- [x] Create/rename/copy/move/organize/duplicates, journal + undo, recycle bin, overwrite confirmation + backup
+- [x] PDF/DOCX/CSV/Markdown generation incl. Arabic; ZIP create/inspect/safe extract
+- [x] Authorized folders, read-only/read-write, path traversal/symlink/archive protections, protected files
+- [x] Previews for bulk operations (organize plan, approval previews with plan hash)
+### 4 Computer control
+- [x] Engine with allowlist, verification, budgets, timeouts, loop protection, STOP, indicator — simulated tests
+- [~] Windows backend (SendInput, EnumWindows, UIA via pywinauto, pycaw, clipboard) — untested
+- [~] Overlay STOP window (tkinter) — untested (no tkinter in the workspace)
+- [x] System resources (psutil, real measurement)
+### 5 Screen vision
+- [x] On-request capture, OCR, error detection, redaction, retention, indicator, cloud only after approval
+- [x] Real capture + OCR on X11 (Xvfb + Chrome)
+- [~] Real Gemini/OpenAI vision (documented request shape verified with mocks only)
+### 6 Browser and research
+- [x] SSRF-safe fetcher, Wikipedia/Gemini/SearXNG/Brave search, citations with URL + time + hash, downloads
+- [x] Controlled Playwright browser, separate profile, supervised forms, CAPTCHA detection, AI-site block
+- [~] Live internet search/fetch (blocked by the workspace proxy); Edge channel untested
+### 7 Developer agent
+- [x] Repository analysis, issues, docs gaps, logs, git read-only (no hooks), version compare, diffs + approval
+- [x] Sandbox: isolated copy, env scrub, network namespace, CPU/memory/output/time limits, STOP kill (Linux)
+- [~] Windows Job Object limits and socket guard — untested
+### 8 Pipeline / 9 Agents
+- [x] Run states, plan, approvals per task, verification, timeline, cancellation, action budget
+- [x] 11 agents with allow-lists, shared policy, audit, bounded execution
+### 10 Costs
+- [x] EUR 0 default, no auto-switch, grounding/vision counted against budgets, Brave classified billable
+### 11 Dashboard
+- [x] STOP, timeline, approval previews, files, computer/screen/system, permissions, action history, EN/DE/AR, mobile
+### 12 Security
+- [x] 11 scopes enforced in code, least privilege, confirmation expiry, task approvals, validation, injection
+      defences, rate limits, audit, emergency cancellation, secret redaction, loopback only
+### 13 Acceptance scenarios A–H
+- [x] Automated end to end (Gemini HTTP mocked, desktop simulated) — `tests/test_v3_acceptance.py`
+- [ ] Real Windows/Gemini run — owner (MAN-01 … MAN-12)

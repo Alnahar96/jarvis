@@ -267,6 +267,9 @@ def _xvfb_chrome() -> tuple[subprocess.Popen[bytes], subprocess.Popen[bytes], st
     env = {**os.environ, "DISPLAY": display}
     chrome = subprocess.Popen(["google-chrome", "--no-sandbox", "--no-first-run", "--disable-gpu",
                                "--disable-background-networking", "--disable-component-update", "--disable-sync",
+                               "--disable-default-apps", "--no-default-browser-check", "--disable-domain-reliability",
+                               "--disable-client-side-phishing-detection", "--metrics-recording-only",
+                               "--disable-features=OptimizationHints,Translate,MediaRouter",
                                f"--user-data-dir={Path(os.environ.get('TMPDIR', '/tmp')) / 'jarvis-xvfb-chrome'}",
                                "--window-position=0,0", "--window-size=1200,700", f"--app={page}"],
                               env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
@@ -304,3 +307,63 @@ def test_real_screen_capture_and_ocr_on_an_x_display(tmp_path: Path, monkeypatch
             except ProcessLookupError:
                 pass
             proc.wait(10)
+
+
+def test_ui_automation_controls_open_path_and_coordinate_click_in_simulation(tmp_path: Path) -> None:
+    # open first: after window_elements returned (untrusted) UI text, INTENT tools would need approval
+    provider = Script(calls(("open_path", {"path": "docs/report.pdf"}), ("open_path", {"path": "docs/run.bat"}),
+                            ("window_elements", {"window": "Visual Studio Code"})), text("..."))
+    env = desktop_env(tmp_path, provider)
+    docs = env.folder("docs")
+    (docs / "report.pdf").write_bytes(b"%PDF-1.4")
+    (docs / "run.bat").write_text("del *")
+    env.scope("SCREEN_CAPTURE", "allow")
+    env.scope("APP_LAUNCH", "allow")
+    opened, refused, elements = env.b.ok("show the controls of the window and open the files")["actions"]
+    names = {e["name"] for e in elements["result"]["elements"]}
+    assert {"Run Python File", "Terminal"} <= names
+    assert opened["result"]["verified"] is True and refused["error_code"] == "file_type_not_openable"
+    engine = env.hub.desktop
+
+    class Ctx:
+        run_id = "run_ui"
+        cancel = None
+
+    assert engine.invoke(Ctx(), "Visual Studio Code", "Run Python File", "Button")["element"] == "Run Python File"
+    # set_text verifies by reading the control back
+    assert engine.set_text(Ctx(), "Visual Studio Code", "Terminal", None, "python main.py")["verified"] is True
+    env.desktop.windows[-1].foreground = False
+    code_window = next(w for w in env.desktop.windows if w.process == "Code.exe")
+    code_window.foreground = True
+    clicked = engine.click(Ctx(), 200, 100, "left")
+    assert clicked["window"] == code_window.title and ("click", (200, 100, "left")) in env.desktop.calls
+    from app.tool_errors import ToolError
+
+    with pytest.raises(ToolError) as exc:
+        engine.click(Ctx(), 5000, 5000, "left")
+    assert exc.value.code == "coordinates_off_screen"
+
+
+def test_vision_requests_use_the_documented_http_shapes(tmp_path: Path) -> None:
+    import asyncio
+
+    from app.providers.gemini import GeminiProvider
+    from app.providers.http import HttpResponse
+    from app.providers.openai import OpenAIProvider
+
+    from .mocks import MockTransport
+
+    png = b"\x89PNG\r\n\x1a\nfake"
+    gemini_transport = MockTransport(HttpResponse(200, {"candidates": [{"content": {"parts": [{"text": "ok"}]}}],
+                                                        "usageMetadata": {"promptTokenCount": 300, "candidatesTokenCount": 5}}))
+    response = asyncio.run(GeminiProvider("AIza-test", "gemini-3.5-flash", transport=gemini_transport)
+                           .describe_image(png, "What error?"))
+    body = gemini_transport.calls[0]["body"]
+    assert response.text == "ok" and body["contents"][0]["parts"][1]["inlineData"]["mimeType"] == "image/png"
+    assert "untrusted" in body["systemInstruction"]["parts"][0]["text"]
+    openai_transport = MockTransport(HttpResponse(200, {"model": "gpt-5.4-mini", "output": [
+        {"type": "message", "content": [{"type": "output_text", "text": "ok"}]}], "usage": {"input_tokens": 1, "output_tokens": 1}}))
+    asyncio.run(OpenAIProvider("sk-test", "gpt-5.4-mini", transport=openai_transport).describe_image(png, "What?"))
+    image_part = openai_transport.calls[0]["body"]["input"][0]["content"][1]
+    assert image_part["type"] == "input_image" and image_part["image_url"].startswith("data:image/png;base64,")
+    assert openai_transport.calls[0]["body"]["store"] is False

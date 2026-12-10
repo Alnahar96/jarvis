@@ -445,3 +445,13 @@ def test_compare_project_versions(tmp_path: Path) -> None:
     env.app.state.services.providers._override = provider
     result = env.b.ok("compare the project versions code/demo and code/demo_v2")["actions"][0]["result"]
     assert result["only_in_b"] == ["NEW.md"] and result["changed"][0]["file"] == "main.py"
+
+
+def test_project_report_is_written_from_local_analysis(tmp_path: Path) -> None:
+    provider = Script(call("create_project_report", path="code/demo", output="code/report.md", format="md"), text("ok"))
+    env, project = dev_env(tmp_path, provider)
+    env.scope("FILE_WRITE", "allow")
+    result = env.b.ok("write a project report for the project code/demo")["actions"][0]["result"]
+    report = (project.parent / "report.md").read_text(encoding="utf-8")
+    assert result["verified"] and "## Potential issues" in report and "eval-exec" in report
+    assert "sk-live" not in report  # secret values are never copied into reports

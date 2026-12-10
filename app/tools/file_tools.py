@@ -640,7 +640,7 @@ def _trash_scopes(args: Any, turn: Any) -> set[str]:
 
 
 def specs() -> list[ToolSpec]:
-    A, I, C = Permission.ALLOW, Permission.ALLOW_WITH_INTENT, Permission.CONFIRM
+    I, C = Permission.ALLOW_WITH_INTENT, Permission.CONFIRM
     return [
         make("list_authorized_folders", "List the folders the owner authorized (labels, access level).",
              NoArgs, list_authorized_folders, timeout_s=10),

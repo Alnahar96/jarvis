@@ -113,6 +113,10 @@ MESSAGES: dict[str, dict[str, str]] = {
             "• clear history   (asks for confirmation)\n"
             "• search memory: <words> · memories · forget memory <id>\n"
             "• preference: <text> · project: <text>   (saved to memory)\n"
+            "• folders · find files: <words> · read: <file> · summarize: <file>\n"
+            "• duplicates: <folder> · organize: <folder>   (proposal first)\n"
+            "• analyze project: <folder> · run tests: <folder> · open vscode: <folder>\n"
+            "• research: <topic> · screenshot · windows · system status\n"
             "German: hilfe · Arabic: مساعدة"
         ),
         "unknown": (
@@ -207,7 +211,11 @@ MESSAGES: dict[str, dict[str, str]] = {
             "• lösche notiz <Nr>   (mit Bestätigung)\n"
             "• verlauf löschen   (mit Bestätigung)\n"
             "• suche im gedächtnis: <Wörter> · erinnerungen · vergiss erinnerung <Nr>\n"
-            "• vorliebe: <Text> · projekt: <Text>"
+            "• vorliebe: <Text> · projekt: <Text>\n"
+            "• ordner · dateien suchen: <Wörter> · lies: <Datei> · zusammenfassen: <Datei>\n"
+            "• duplikate: <Ordner> · ordnen: <Ordner>   (erst Vorschlag)\n"
+            "• projekt analysieren: <Ordner> · tests ausführen: <Ordner> · öffne vscode: <Ordner>\n"
+            "• recherchiere: <Thema> · bildschirmfoto · fenster · systemstatus"
         ),
         "unknown": (
             "Im Fake-Modus verstehe ich nur feste Befehle. Schreibe „hilfe“, um sie zu sehen. "
@@ -300,7 +308,11 @@ MESSAGES: dict[str, dict[str, str]] = {
             "• احذف الملاحظة <الرقم>   (يتطلب تأكيدًا)\n"
             "• امسح السجل   (يتطلب تأكيدًا)\n"
             "• ابحث في الذاكرة: <كلمات> · الذكريات · انس الذكرى <الرقم>\n"
-            "• تفضيل: <النص> · مشروع: <النص>"
+            "• تفضيل: <النص> · مشروع: <النص>\n"
+            "• المجلدات · ابحث عن ملفات: <كلمات> · اقرأ: <ملف> · لخص: <ملف>\n"
+            "• المكررات: <مجلد> · نظم: <مجلد>   (اقتراح أولًا)\n"
+            "• حلل المشروع: <مجلد> · شغل الاختبارات: <مجلد> · افتح vscode: <مجلد>\n"
+            "• ابحث في الانترنت: <موضوع> · لقطة شاشة · النوافذ · حالة النظام"
         ),
         "unknown": (
             "في الوضع التجريبي (fake) أفهم أوامر محددة فقط. اكتب «مساعدة» لعرضها. "

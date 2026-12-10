@@ -101,7 +101,8 @@ class WebResearch:
         else:
             title, text, links, tables = None, raw, [], []
         signals = injection_signals(text)
-        captcha = bool(re.search(r"captcha|i'?m not a robot|verify you are human|bist du ein mensch", text, re.I))
+        captcha = bool(re.search(r"captcha|i'?m not a robot|verify you are human|bist du ein mensch|client challenge|"
+                                 r"checking your browser|enable javascript and cookies", text[:5000] + (title or ""), re.I))
         self._record(run_id, url, result, title=title, text=text, via=via, flagged=bool(signals))
         self.remember(run_id, {result.final_url, *(l["url"] for l in links[:200])})
         return {"url": url, "final_url": result.final_url, "title": title, "http_status": result.status,

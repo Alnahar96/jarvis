@@ -1,6 +1,7 @@
-# Runbook — JARVIS 0.2 (Windows PowerShell)
+# Runbook — JARVIS 0.3 (Windows PowerShell)
 
 Installation and troubleshooting: see [WINDOWS.md](WINDOWS.md). Providers: [PROVIDERS.md](PROVIDERS.md). Voice: [VOICE.md](VOICE.md).
+Problems: [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
 All commands run from the project folder. Activation of the venv is not required: call
 `.venv\Scripts\python` directly (this avoids PowerShell execution-policy problems).
@@ -24,6 +25,18 @@ After a restart, reload the browser tab: each launch creates new session/CSRF to
 
 ## Data
 - Location: `data\jarvis.db` (+ `-wal`/`-shm` files while running). Configure with `JARVIS_DB_PATH`.
+- 0.3 folders next to the database (`JARVIS_DATA_DIR`):
+
+  | Folder | Content | Retention |
+  |---|---|---|
+  | `data\uploads` | files you uploaded (managed folder `uploads`, read-write, private) | until you delete them |
+  | `data\output` | generated documents/reports/ZIPs (managed folder `jarvis-output`) | until you delete them |
+  | `data\backups` | originals saved before overwrites/code changes (used by Undo) | until you delete them |
+  | `data\screens` | redacted screenshots | `JARVIS_SCREENSHOT_RETENTION_HOURS` (24 h); deleted at startup and whenever screenshots are listed |
+  | `data\browser-profile` | JARVIS's own browser profile (cookies of sites it visited) | delete the folder to reset |
+  | `data\sandbox`, `data\sandbox-venvs` | disposable project copies / test environments | removed after each run (venvs kept for reuse) |
+- Your own files stay where they are; JARVIS stores only an index (text chunks) of authorized folders in the
+  database. Removing a folder in Files removes its index.
 - **Backup:** stop JARVIS, then copy `data\jarvis.db` to a private location (not into the repo).
 - **Restore:** stop JARVIS, replace `data\jarvis.db` with the backup, delete any `jarvis.db-wal`/`-shm`, start.
 - **Reset (deletes everything):** stop JARVIS and delete the `data` folder.
@@ -40,9 +53,18 @@ After a restart, reload the browser tab: each launch creates new session/CSRF to
 | HTTP 400 `invalid_host` | Open `http://127.0.0.1:<JARVIS_PORT>` (not a LAN IP); keep uvicorn `--port` and `JARVIS_PORT` equal |
 | Config error at startup | Read the listed `JARVIS_*` variable; e.g. only `JARVIS_PROVIDER=fake` is valid in 0.1 |
 
-## Kill switch
-There are no background workers. Stopping the process stops everything. To cut cloud access immediately
-without stopping: Settings → AI provider → `fake` → Activate (and/or remove the keys from `.env`).
+## Emergency stop and kill switch
+- **STOP** (red button in the header, `Ctrl+Alt+S` or `Pause` in the UI, the overlay window, or the mouse in the
+  top-left screen corner during automation): cancels all running tasks, releases held keys/mouse buttons,
+  closes the controlled browser and kills sandboxed processes. New automation is refused until you press
+  **Re-arm** (banner). API: `POST /api/stop`, `POST /api/stop/rearm`.
+- Stopping the process (Ctrl+C) stops everything; there are no background workers or scheduled jobs.
+- Cut cloud access without stopping: Settings → AI provider → `fake` → Activate (and/or remove keys from `.env`).
+- Revoke access: Permissions → set scopes to *off*; Files → remove folders.
+
+## Audit and history
+- Action history: Permissions dialog → *Action history* (`GET /api/actions`); task timelines in the Timeline tab.
+- File operations and undo: Files → History. Web sources with retrieval time: `GET /api/web/sources`.
 
 ## Data export, retention
 Settings → Memory & privacy → Export my data (JSON) / Apply retention now. Retention also runs at startup.

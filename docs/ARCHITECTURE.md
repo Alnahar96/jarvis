@@ -1,123 +1,128 @@
-# Architecture — JARVIS 0.2
+# Architecture (0.3)
 
-Modular monolith: one Python process (FastAPI on uvicorn, single worker) on `127.0.0.1`, SQLite, and a
-plain HTML/CSS/JS UI. No Docker, no vector database, no GPU, no background workers.
+A local modular monolith: one Python process (FastAPI + uvicorn) bound to `127.0.0.1`, SQLite (WAL) for all state,
+a static ES-module UI, optional helper processes (Tesseract, Playwright/Edge, the sandboxed test runner, the STOP
+overlay). No Docker, no vector database, no GPU, no background jobs.
 
-## Component diagram
-
+## Components
 ```mermaid
-flowchart TB
-  subgraph Browser["Browser (Chrome / Edge) — 127.0.0.1 only"]
-    UI["UI: chat · voice controls · settings · memory manager · agent/usage/audit panels (EN/DE/AR, RTL)"]
-    WS["Web Speech API<br/>STT (on-device or vendor cloud)<br/>speechSynthesis TTS"]
-    REC["MediaRecorder → 16 kHz WAV encoder"]
+flowchart LR
+  UI["Browser UI<br/>chat · timeline · files · computer · permissions · STOP"] -- "cookie + CSRF, 127.0.0.1" --> API
+  subgraph Server["JARVIS process"]
+    API["main.py + api_v3.py<br/>security middleware"] --> ORCH["orchestrator.py<br/>router · plan · bounded loops"]
+    ORCH --> AGENTS["agents/<br/>11 agents, tool allow-lists"]
+    ORCH --> POLICY["policy.py + permissions/<br/>scopes · guards · approvals"]
+    POLICY --> TOOLS["tools/<br/>83 typed tools"]
+    TOOLS --> HUB["hub.py ServiceHub"]
+    HUB --> FILES["files/<br/>extract · ocr · index · analysis · code · manage · archive · generate"]
+    HUB --> DESK["desktop/<br/>engine · windows · mock · system · overlay"]
+    HUB --> VIS["vision/screen.py<br/>capture · OCR · redaction · retention"]
+    HUB --> WEB["web/<br/>fetch · search · research · browser"]
+    HUB --> DEV["dev/<br/>sandbox · git · logs"]
+    HUB --> RUNS["runs.py<br/>state machine + timeline"]
+    HUB --> STOP["permissions/cancel.py<br/>tokens + emergency stop"]
+    ORCH --> PROV["providers/<br/>fake · gemini · openai"]
+    ORCH --> MEM["memory/"]
+    API --> VOICE["voice/"]
   end
-  subgraph Server["JARVIS process (FastAPI)"]
-    SEC["Security middleware<br/>loopback · Host/Origin · cookie · CSRF · body limits"]
-    API["HTTP API"]
-    ORCH["Orchestrator agent<br/>route → memories → delegate (≤3, sequential) → combine"]
-    AG["Agents: Personal Assistant · Memory · Research · Study · Developer<br/>(bounded tool loop, ≤4 rounds each)"]
-    POL["Policy: permission matrix + guards<br/>+ agent tool allow-lists"]
-    APR["Approvals (one-time, expiring, session-bound)"]
-    TOOLS["Typed tools: time · tasks · notes · memory"]
-    MEM["Memory service<br/>FTS5 + local hashing embeddings · ranking · consent · retention"]
-    VOICE["Voice service<br/>WAV validation · local Whisper (optional) · Gemini STT (opt-in)"]
-    PM["Provider manager<br/>fake · Gemini · OpenAI · paid-usage gate · no failover"]
-    BUD["Budgets & usage<br/>rate limit · daily requests/tokens/cost · token+cost log"]
-    AUD["Audit log (metadata only) + log redaction"]
-  end
-  DB[("SQLite (WAL)<br/>tasks · notes · memories(+FTS5) · messages · approvals<br/>audit · usage · settings")]
-  GEM["Google Gemini API (HTTPS, optional)"]
-  OAI["OpenAI API (HTTPS, optional, billed)"]
-  UI --> SEC --> API
-  REC --> SEC
-  API --> ORCH --> AG --> POL --> TOOLS --> DB
-  POL --> APR --> DB
-  ORCH --> MEM --> DB
-  API --> VOICE
-  AG --> PM
-  ORCH --> PM
-  VOICE --> PM
-  PM --> BUD --> DB
-  PM -. "only when configured" .-> GEM
-  PM -. "only when paid usage is enabled" .-> OAI
-  API --> AUD --> DB
+  FILES --> DB[("SQLite v4")]
+  RUNS --> DB
+  PROV -- "HTTPS, budgeted" --> CLOUD["Gemini / OpenAI API"]
+  WEB -- "HTTPS, public hosts only" --> NET["search API · public pages"]
+  DESK -- "user32 / UI Automation" --> OS["Windows desktop"]
+  DEV -- "subprocess, limits" --> SBX["sandbox copy"]
+  FILES -- "path guard" --> FOLDERS["authorized folders"]
 ```
 
-## Request lifecycle (one chat turn)
-
+## A request with tools and an approval
 ```mermaid
 sequenceDiagram
-  autonumber
-  participant U as User (voice or text)
-  participant B as Browser
-  participant S as Security + API
+  participant U as Owner (UI)
+  participant A as API
   participant O as Orchestrator
-  participant M as Memory
-  participant A as Agent (bounded loop)
-  participant P as Provider (fake/Gemini/OpenAI)
-  participant T as Policy + Tools
-  U->>B: push-to-talk / type
-  B->>B: STT (on-device / vendor cloud) or WAV upload to /api/voice/transcribe
-  B->>S: POST /api/chat (cookie, CSRF, Origin, Idempotency-Key)
-  S->>O: validated message (+ input_mode, language override)
-  O->>O: route (rules; optional model routing)
-  O->>M: retrieve authorized memories (bounded, injection-filtered)
-  loop up to 3 subtasks, sequential
-    O->>A: AgentRequest (task, tools allow-list, memory block)
-    loop ≤ 4 tool rounds, ≤ 12 model calls per turn
-      A->>P: messages + tools (+ budget/rate checks)
-      P-->>A: proposed tool calls (structured)
-      A->>T: validate args → permission → execute / pending approval / deny
-      T-->>A: actual results
+  participant M as Model (Gemini/fake)
+  participant P as Policy + scopes
+  participant T as Tool (worker thread)
+  participant R as Runs/timeline
+  U->>A: POST /api/chat
+  A->>R: run = pending
+  A->>O: run_turn(run_id, cancel token)
+  O->>R: planning (route, memories, plan)
+  O->>M: request (agent's tools only, untrusted data wrapped)
+  M-->>O: tool calls
+  loop each call (≤4 per round, ≤6 rounds, ≤25 per task)
+    O->>P: evaluate(tool, args, scopes, stop, untrusted?)
+    alt allowed
+      O->>T: execute (timeout, cancel token, path guard)
+      T-->>O: result {verified: true/false/null}
+      O->>R: tool + verify events
+    else needs approval
+      O->>R: approval_requested (preview stored)
+    else denied
+      O->>R: tool denied (reason)
     end
-    A-->>O: AgentResult
   end
-  O->>M: record task/episodic memories
-  O-->>B: reply + actions + agents + memories_used + request_id
-  B->>B: speechSynthesis (if enabled)
+  O->>M: results (secrets redacted for cloud models)
+  M-->>O: reply text
+  A->>R: completed / awaiting_approval / failed / cancelled
+  U->>A: Confirm (one approval or "approve all for this task")
+  A->>T: execute exact approved arguments (plan hash re-checked)
+  A->>R: verify → completed
 ```
 
-Text fallback (no Mermaid renderer): Browser → security middleware → API → Orchestrator (route, memories)
-→ Agent loop (Provider proposes → Policy decides → Tools execute) → combine → audit → Browser (+ TTS).
+## What leaves the machine (data flow)
+```mermaid
+flowchart TB
+  subgraph Local["Stays on the laptop"]
+    D1["documents in folders NOT shared with cloud AI"]
+    D2["screenshots (redacted copies, retention 24 h)"]
+    D3["file index, journal, audit, runs"]
+    D4["credentials, browser passwords, protected files (never read)"]
+    D5["sandbox copies (deleted after each run)"]
+  end
+  subgraph Gated["Leaves only with your authorization"]
+    G1["excerpts from folders marked 'cloud AI may read'"] --> AI["active cloud model"]
+    G2["screen text / screenshot / clipboard: per-action approval (EXTERNAL_DATA_TRANSFER)"] --> AI
+    G3["memories marked shareable"] --> AI
+    G4["search queries (configured service)"] --> S["search API (Wikipedia / Google via Gemini / Brave / SearXNG)"]
+    G5["HTTP GET of public pages (URL from you, search results or page links)"] --> W["public websites"]
+  end
+  AI -. "every outbound tool result passes redact_secrets()" .- G1
+```
 
-## Key decisions
-| ADR | Decision |
+## Key design points
+- **The model proposes, the server decides** (unchanged since 0.1). 0.3 adds owner-set scopes, an automation STOP
+  latch, untrusted-content escalation and per-tool guards — all in `policy.evaluate` (see [PERMISSIONS.md](PERMISSIONS.md)).
+- **Runs**: every chat turn is a run with states `pending → planning → executing ⇄ verifying →
+  awaiting_approval / completed / failed / cancelled` and a timeline (`run_events`). A run is *completed* only when
+  tool results say so; all-denied or all-failed turns end as *failed* (`main._finish_run`).
+- **Tools outside transactions** (ADR 0011): file, desktop, browser and sandbox tools run in worker threads with a
+  timeout and a child cancel token, so STOP and the UI stay responsive and SQLite is never locked for long.
+- **Virtual paths** (ADR 0012): tools see `<label>/<relative path>`; `permissions/paths.py` resolves them and rejects
+  traversal, links leaving a folder, device names, alternate streams and protected files.
+- **Local first**: extraction, OCR, search, summaries, issue scans, redaction and error parsing are deterministic and
+  local; the model gets compact results, never whole documents (budget `JARVIS_DOC_CONTEXT_MAX_CHARS`).
+- **Platform split**: `desktop/base.py` defines the interface; `windows.py` (ctypes + pywinauto) is the real backend,
+  `mock.py` the simulation used by tests and demos.
+
+## Module map (new in 0.3)
+| Module | Purpose |
 |---|---|
-| 0001 | Modular monolith: FastAPI + SQLite + plain JS |
-| 0002 | Deterministic fake provider with command grammar for offline use and tests |
-| 0003 | Local auth: per-launch cookie + CSRF + Origin/Host + loopback |
-| 0004 | Approvals, idempotency, partial results |
-| 0005 | (superseded by 0006) real provider deferred |
-| 0006 | Provider policy: Gemini preferred, OpenAI optional, paid usage off by default, no automatic failover, stdlib HTTPS |
-| 0007 | Memory: SQLite + FTS5 + local hashing embeddings; consent and authorization flags |
-| 0008 | Agents: rules router by default, sequential bounded delegation, no recursion |
-| 0009 | Voice: browser-first (on-device preferred), WAV upload for server engines, no continuous listening |
+| `permissions/scopes.py` | 11 scopes, owner modes, decision helper |
+| `permissions/paths.py` | authorized folders store, path guard, protected names |
+| `permissions/cancel.py` | cancel tokens, emergency stop + hooks |
+| `runs.py` | run state machine, timeline, plans |
+| `hub.py` | ServiceHub wiring, managed folders (`uploads`, `jarvis-output`) |
+| `untrusted.py` | `<data>` wrapping, injection signals, secret redaction |
+| `files/*` | extraction, OCR, index/search, analysis, code intelligence, file operations, archives, generation |
+| `desktop/*` | interface, Windows backend, simulation, engine, system monitor, overlay |
+| `vision/screen.py` | capture, OCR, redaction, UI lookup, retention |
+| `web/*` | safe fetcher, search services, research pipeline, Playwright controller |
+| `dev/*` | sandbox runner, read-only git, log/traceback analysis |
+| `tools/{file,dev,desktop,web}_tools.py`, `tools/common.py` | tool specs (args, permission, scopes, previews) |
+| `api_v3.py` | dashboard endpoints |
+| `static/dashboard.js` | dashboard UI |
 
-## Database (schema v3, `PRAGMA user_version`)
-| Table | Purpose |
-|---|---|
-| sessions, messages | conversation history (`messages.source`: user/voice/fake/gemini/system) |
-| tasks, notes | user data (notes are mirrored into `memories` via `note_id`, ON DELETE CASCADE) |
-| memories, memories_fts | memory records + FTS5 index (triggers keep it in sync) |
-| pending_actions | approvals (args hash, expiry, one-time status) |
-| idempotency_keys | chat responses and tool mutations (same transaction as the change) |
-| audit_events | metadata-only audit (event, tool, agent, status, provider, external, count, error code) |
-| usage_daily, usage_events | budgets and per-call token/cost records |
-| app_settings | runtime UI choices (provider/model, voice, languages) — never secrets |
-
-Migrations: v1 (0.1), v2 (settings/usage/audit columns), v3 (memories; existing notes migrated, not shared).
-
-## Module map
-```
-app/
-  main.py           routes, error handling, wiring          security.py   guards, cookie, CSRF
-  orchestrator.py   orchestrator agent + bounded loop        policy.py     permission matrix + guards
-  agents/           definitions (permissions, contracts), router
-  providers/        base protocol, fake, gemini, openai, http (retries), manager, policy, pricing, schema
-  memory/           text normalization, embeddings, sensitivity, store (SQL), service
-  voice/            audio validation, STT engines, service
-  tools/            registry, executor, time, tasks, notes, history, memory_tools
-  approvals.py budget.py audit.py sessions.py settings_store.py prompts.py i18n.py replies.py db.py
-  static/           index.html, style.css, main.js, api.js, voice.js, i18n.js
-```
+Architecture of the subsystems in detail: [FILE_INTELLIGENCE.md](FILE_INTELLIGENCE.md), [COMPUTER_CONTROL.md](COMPUTER_CONTROL.md),
+[SECURITY_PRIVACY.md](SECURITY_PRIVACY.md). Earlier layers: [PROVIDERS.md](PROVIDERS.md), [MEMORY.md](MEMORY.md),
+[VOICE.md](VOICE.md), [AGENTS.md](AGENTS.md).

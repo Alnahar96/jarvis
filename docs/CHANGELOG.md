@@ -1,5 +1,55 @@
 # Changelog
 
+## 0.3.0 — 2026-12-10 (Computer intelligence and autonomous tool execution)
+### Added
+- **Security architecture**: 11 permission scopes (FILE_READ … EXTERNAL_DATA_TRANSFER) with off/ask/allow modes
+  enforced in `policy.evaluate`; dangerous scopes can never be "allow"; explicitly authorized folders
+  (read-only / read-write, cloud flag) with a path guard (realpath containment, traversal, symlinks/junctions,
+  device names, protected credential/system files); emergency STOP with cancel tokens, hooks and latch;
+  outbound secret redaction; untrusted-content wrapping and escalation for documents, pages, screen text.
+- **Runs**: task state machine (pending → planning → awaiting approval → executing → verifying → completed /
+  failed / cancelled), execution timeline, plan per route, approvals per task with previews and
+  "approve all for this task", cancel, per-run action budget, completion only on tool results.
+- **File intelligence**: extraction for PDF, DOCX, XLSX, PPTX, TXT, MD, CSV, JSON, XML, YAML, HTML, code,
+  PNG/JPEG; OCR with Tesseract (eng/deu/ara) or Windows OCR; incremental SQLite FTS5 index with change detection;
+  search by name, extension, content and meaning; summaries with page references; key terms, deadlines, tables,
+  comparison, university-material overviews; code and repository analysis; reports with source citations.
+- **File management**: copy, move, rename, create folders, organize (proposal → approval → plan-hash check),
+  duplicates, recycle-bin deletion, overwrite with backup, journal + undo, ZIP create/inspect/extract with
+  zip-slip/bomb limits, PDF/DOCX/CSV/Markdown generation incl. Arabic shaping.
+- **Computer control** (Windows backend + simulation backend): allowlisted app launch with verification,
+  open files/folders, windows list/focus/min/max/restore, UI Automation invoke/set text, keyboard and mouse,
+  volume, clipboard (read always asks), system resources, not-responding detection; app allowlist, protected
+  processes, blocked key combinations, action budgets, repetition detection, timeouts, overlay STOP window,
+  fail-safe corner.
+- **Screen vision**: active window / screen / region capture on request, local OCR, error detection,
+  text locating, redaction, retention, cloud analysis (Gemini/OpenAI) only after EXTERNAL_DATA_TRANSFER approval.
+- **Web**: SSRF-safe fetcher (public IPs only, pinned connections, redirect re-checks), search via Wikipedia
+  (free default), Gemini grounding (2.5 models), SearXNG or Brave (billable); research with cited sources
+  (URL, retrieval time, hash); public document downloads; controlled Playwright browser with its own profile,
+  sensitive fields refused, submit only after approval, CAPTCHA/challenge detection, consumer-AI sites blocked.
+- **Developer agent**: project analysis, dependencies, issues, documentation gaps, log/traceback analysis,
+  read-only git (hooks disabled), version comparison, proposed changes as diffs applied after approval,
+  approved test runs in a disposable copy (network namespace on Linux / socket guard on Windows, CPU, memory,
+  output and time limits, scrubbed environment, process-tree kill).
+- **Agents**: File Intelligence, Computer Control, Vision, Browser and System agents; Research, Study and
+  Developer agents extended (11 agents, 83 tools).
+- **Dashboard**: STOP button + hotkey, control/capture banner, live execution timeline, approval previews,
+  files workspace (folders, explorer, search, upload, document view, history/undo), computer panel (resources,
+  apps, windows, screenshots), permissions and action history; EN/DE/AR.
+- Database migration v4 (existing data preserved). Acceptance criteria AC-14 … AC-27, scenarios A–H,
+  manual checks MAN-06 … MAN-12. New docs: PERMISSIONS, FILE_INTELLIGENCE, COMPUTER_CONTROL, SECURITY_PRIVACY,
+  TROUBLESHOOTING, TEST_REPORT; ADRs 0010–0014.
+
+### Changed
+- Defaults: `max_tool_rounds` 6, `request_deadline_s` 120, new `max_actions_per_run` 25.
+- `needs_real_provider` now means "free text needs a real model"; offline commands work for every agent.
+- Offline help lists the 0.3 commands.
+
+### Verification
+- Linux build workspace: 422 automated tests (see docs/TEST_REPORT.md). Desktop control on Windows, Windows OCR,
+  the overlay, Edge channel, Job Object limits, live Gemini/OpenAI and live web search are **not verified**.
+
 ## 0.2.0 — 2026-12-10 (Phases 1.1, 2, 3, 4)
 ### Added
 - **Real AI providers**: Gemini (preferred; generateContent, function calling, thought signatures) and OpenAI

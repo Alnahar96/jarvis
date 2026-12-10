@@ -247,7 +247,7 @@ def analyze_screenshot(ctx: ToolContext, args: AnalyzeArgs) -> dict[str, Any]:
 
 
 def specs() -> list[ToolSpec]:
-    A, I, C = Permission.ALLOW, Permission.ALLOW_WITH_INTENT, Permission.CONFIRM
+    I, C = Permission.ALLOW_WITH_INTENT, Permission.CONFIRM
     return [
         make("system_status", "CPU, memory, disk, battery and the heaviest processes.", NoArgs, system_status,
              timeout_s=15, category="system"),

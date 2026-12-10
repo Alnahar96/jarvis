@@ -238,7 +238,7 @@ def create_project_report(ctx: ToolContext, args: ReportArgs) -> dict[str, Any]:
     repo = analyze_repository(project.path, listable=listable)
     issues = project_issues(project.path, listable=listable)
     docs = documentation_gaps(project.path, listable=listable)
-    lines = [f"## Overview", f"Project: {project.virtual}", f"Files: {repo['files']}",
+    lines = ["## Overview", f"Project: {project.virtual}", f"Files: {repo['files']}",
              "Languages: " + ", ".join(f"{l['language']} ({l['files']} files, {l['lines']} lines)" for l in repo["languages"][:8]),
              f"Entry points: {', '.join(repo['entry_points']) or '-'}", f"Test files: {repo['test_files']}",
              f"Documentation files: {', '.join(repo['documentation_files']) or '-'}", "", "## Structure"]
@@ -270,7 +270,7 @@ def _summary(text: dict[str, str], *fields: str) -> Any:
 
 
 def specs() -> list[ToolSpec]:
-    A, I, C = Permission.ALLOW, Permission.ALLOW_WITH_INTENT, Permission.CONFIRM
+    I, C = Permission.ALLOW_WITH_INTENT, Permission.CONFIRM
     read = _summary({"en": "Read {path}", "de": "{path} lesen", "ar": "قراءة {path}"}, "path")
     return [
         make("git_status", "Git branch, HEAD and changed files of an authorized repository (read-only).", GitArgs,
