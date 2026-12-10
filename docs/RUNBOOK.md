@@ -1,4 +1,6 @@
-# Runbook — JARVIS 0.1 (Windows PowerShell)
+# Runbook — JARVIS 0.2 (Windows PowerShell)
+
+Installation and troubleshooting: see [WINDOWS.md](WINDOWS.md). Providers: [PROVIDERS.md](PROVIDERS.md). Voice: [VOICE.md](VOICE.md).
 
 All commands run from the project folder. Activation of the venv is not required: call
 `.venv\Scripts\python` directly (this avoids PowerShell execution-policy problems).
@@ -39,4 +41,8 @@ After a restart, reload the browser tab: each launch creates new session/CSRF to
 | Config error at startup | Read the listed `JARVIS_*` variable; e.g. only `JARVIS_PROVIDER=fake` is valid in 0.1 |
 
 ## Kill switch
-Release 0.1 has no background workers and no external integrations, so stopping the process stops everything.
+There are no background workers. Stopping the process stops everything. To cut cloud access immediately
+without stopping: Settings → AI provider → `fake` → Activate (and/or remove the keys from `.env`).
+
+## Data export, retention
+Settings → Memory & privacy → Export my data (JSON) / Apply retention now. Retention also runs at startup.

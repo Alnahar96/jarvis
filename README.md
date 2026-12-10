@@ -1,61 +1,60 @@
-# JARVIS — personal assistant (release 0.1)
+# JARVIS — personal assistant (release 0.2)
 
-A local-first assistant built incrementally from `JARVIS_Engineering_Blueprint.md`.
-Release 0.1 is a **text MVP**: chat in English, German and Arabic; local tasks; explicit notes;
-conversation history; audit log; and confirmation before destructive actions. It runs entirely
-offline with a **deterministic fake provider**, so no API key, internet or paid credits are needed.
+A local-first assistant built incrementally from `JARVIS_Engineering_Blueprint.md`. Runs on `127.0.0.1`
+with a plain web UI in **English, German and Arabic (RTL)**.
 
-> Fake mode understands a fixed command grammar (type `help`, `hilfe` or `مساعدة`), not free-form
-> conversation. See [docs/COMMAND_GRAMMAR.md](docs/COMMAND_GRAMMAR.md).
+- **Real AI (optional):** Google Gemini (preferred, free tier) or OpenAI (billed, off by default), with
+  structured tool calling, budgets, token/cost tracking, and **no automatic switching** to paid providers.
+  Without keys it runs offline with a deterministic fake provider.
+- **Voice:** push-to-talk, on-device browser recognition where supported (or local Whisper / opt-in Gemini),
+  spoken replies, cancel/stop controls, disclosure before audio leaves your computer.
+- **Memory:** preferences, facts, projects, tasks, episodes and conversation summaries in SQLite with
+  full-text search and local embeddings; consent for sensitive data; nothing goes to the cloud unless you allow it.
+- **Agents:** Orchestrator + Personal Assistant, Memory, Research, Study and Developer agents with explicit
+  permissions, limits and an audit trail. Destructive actions always need your confirmation.
 
 ## Quick start (Windows PowerShell)
-
-Prerequisites: Python 3.12 and Git (check with `py -3.12 --version` and `git --version`).
-
 ```powershell
 cd jarvis
-py -3.12 scripts\check_env.py                     # optional: prerequisite check
+py -3.12 scripts\check_env.py
 py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install -e ".[dev]"
-.venv\Scripts\python -m pytest -q                 # run the tests (offline)
-.venv\Scripts\python -m app                       # start JARVIS
-# open http://127.0.0.1:8000 in your browser; Ctrl+C in the terminal stops it
+.venv\Scripts\python -m pip install -e ".[dev]" -c constraints.txt
+.venv\Scripts\python -m pytest -q                 # offline, no API key needed
+.venv\Scripts\python -m app                       # open http://127.0.0.1:8000
 ```
+Use Chrome or Edge for voice. Type `help` (`hilfe`, `مساعدة`) to see what offline fake mode understands.
 
-The blueprint's original commands work too (`.venv\Scripts\Activate.ps1`, then
-`python -m uvicorn app.main:app --host 127.0.0.1 --port 8000`). If PowerShell blocks `Activate.ps1`,
-use the `.venv\Scripts\python ...` form above — no activation needed.
+### Use Gemini (free tier)
+Create a key in Google AI Studio, copy `.env.example` to `.env`, set `JARVIS_GEMINI_API_KEY=...`, start JARVIS,
+then **Settings → AI provider → gemini → Activate → Test connection**. Read [docs/PROVIDERS.md](docs/PROVIDERS.md)
+first (free-tier data use, limits, costs). Never paste keys into a chat.
 
-Exact versions that were tested are in `constraints.txt`. For an identical install:
-`.venv\Scripts\python -m pip install -e ".[dev]" -c constraints.txt`
-
-## Try it
-1. `What time is it?`
-2. `Add a task: Study integration` → `List tasks`
-3. `Save an explicit note: Prefer Arabic`
-4. Stop (Ctrl+C) and restart JARVIS, reload the page → `List tasks and notes`
-5. `complete task 1` → `delete note 1` → press **Confirm**
-6. Check the **Audit** panel: `external provider calls: 0`
-
-Automated version of this scenario against a real server process, including the restart:
+## Verify
 ```powershell
-.venv\Scripts\python scripts\demo.py
+.venv\Scripts\python scripts\acceptance.py   # automated acceptance checklist (+ live process demo)
+.venv\Scripts\python scripts\demo.py         # 17-step live demo incl. restart
 ```
 
-## Configuration
-Optional. Copy `.env.example` to `.env` (git-ignored) and adjust. Defaults: `JARVIS_PROVIDER=fake`,
-`JARVIS_TIMEZONE=Europe/Berlin`, `JARVIS_DB_PATH=data/jarvis.db`, port 8000. The server always binds to
-`127.0.0.1`. Never put real keys in `.env.example`.
+## Documentation
+| Topic | File |
+|---|---|
+| Status, verified results, next steps | [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md) |
+| Architecture diagrams | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
+| Agents & permission matrix | [docs/AGENTS.md](docs/AGENTS.md) |
+| AI providers | [docs/PROVIDERS.md](docs/PROVIDERS.md) |
+| Voice | [docs/VOICE.md](docs/VOICE.md) |
+| Memory | [docs/MEMORY.md](docs/MEMORY.md) |
+| Windows install & troubleshooting | [docs/WINDOWS.md](docs/WINDOWS.md) |
+| Acceptance checklist | [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) |
+| Limitations & blockers | [docs/LIMITATIONS.md](docs/LIMITATIONS.md) |
+| Threat model | [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) |
+| Fake-mode commands | [docs/COMMAND_GRAMMAR.md](docs/COMMAND_GRAMMAR.md) |
+| Changelog / ADRs | [docs/CHANGELOG.md](docs/CHANGELOG.md), [docs/adr/](docs/adr/) |
 
 ## Project layout
 ```
-app/            FastAPI app, orchestrator, policy, approvals, providers/, tools/, static/ UI
-tests/          unit, API, security and end-to-end tests (offline, temporary databases)
-scripts/        check_env.py (prerequisites), demo.py (live demo with restart)
-docs/           PROJECT_STATUS, IMPLEMENTATION_CHECKLIST, THREAT_MODEL, RUNBOOK, COMMAND_GRAMMAR, adr/
-CLAUDE.md       permanent instructions for coding agents
+app/        FastAPI app, orchestrator + agents, providers, memory, voice, tools, policy, static UI
+tests/      offline tests (mocked providers/speech), opt-in live tests (-m live)
+scripts/    check_env.py, demo.py, acceptance.py
+docs/       see table above
 ```
-
-## Status
-See [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md). Phase 0 + Phase 1 are implemented; work stops at the
-phase gate until the owner approves the next phase.

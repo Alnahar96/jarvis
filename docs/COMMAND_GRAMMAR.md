@@ -1,4 +1,4 @@
-# Fake-mode command grammar (release 0.1)
+# Fake-mode command grammar (release 0.2)
 
 The fake provider is deterministic: it understands only these commands. Natural-language
 flexibility needs a real model provider (not part of 0.1). Matching ignores case, extra spaces,
@@ -16,6 +16,10 @@ Arabic-Indic (١) digits. Text after the colon is stored exactly as typed (NFC-n
 | List notes | `list notes` · `notes` | `notizen` · `zeige notizen` | `الملاحظات` · `اعرض الملاحظات` | list_notes | allow |
 | Delete note | `delete note <id>` · `forget note <id>` | `lösche notiz <Nr>` · `notiz <Nr> löschen` | `احذف الملاحظة <رقم>` | delete_note | **confirm** |
 | Clear history | `clear history` | `verlauf löschen` | `امسح السجل` | clear_history | **confirm** |
+| Search memory | `search memory: <words>` · `what do you remember about <x>` | `suche im gedächtnis: <x>` · `erinnerst du dich an <x>` | `ابحث في الذاكرة: <x>` · `ماذا تتذكر عن <x>` | search_memory | allow |
+| List memories | `memories` | `erinnerungen` · `gedächtnis` | `الذكريات` · `ذكرياتي` | list_memories | allow |
+| Save preference / project | `preference: <text>` · `project: <text>` | `vorliebe: <Text>` · `projekt: <Text>` | `تفضيل: <النص>` · `مشروع: <النص>` | save_memory | allow (explicit); sensitive → consent |
+| Forget memory | `forget memory <id>` | `vergiss erinnerung <Nr>` | `انس الذكرى <الرقم>` | forget_memory | **confirm** |
 | Help | `help` | `hilfe` | `مساعدة` | — | — |
 
 Anything else returns a fixed "unknown command" reply in the detected language (Arabic script → Arabic,
@@ -23,3 +27,6 @@ German keywords/umlauts → German, otherwise English). No tool is called for un
 
 The source of truth is `app/providers/fake.py` (`KEYWORDS`, `TEXT_RULES`, `ID_RULES`) and
 `tests/test_fake_provider.py`.
+
+With a real provider (Gemini/OpenAI) none of this grammar is needed: write naturally in Arabic, German or
+English. In fake mode the Study, Research and Developer agents reply that they need a real provider.

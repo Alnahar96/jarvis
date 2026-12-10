@@ -76,6 +76,10 @@ def check_packages() -> None:
         report("WARN", "Dev/test packages", f"missing {missing_dev} -> pip install -e \".[dev]\"")
     else:
         report("PASS", "Dev/test packages", "pytest, httpx2")
+    if importlib.util.find_spec("faster_whisper") is None:
+        report("INFO", "Local Whisper (optional)", "not installed -> pip install -e \".[voice]\" for local_whisper")
+    else:
+        report("PASS", "Local Whisper (optional)", "faster-whisper installed")
 
 
 def check_port(port: int = 8000) -> None:
@@ -88,14 +92,14 @@ def check_port(port: int = 8000) -> None:
 
 
 def check_files() -> None:
-    needed = ["pyproject.toml", "app/main.py", "CLAUDE.md", "docs/PROJECT_STATUS.md"]
+    needed = ["pyproject.toml", "app/main.py", "CLAUDE.md", "docs/PROJECT_STATUS.md", "app/static/main.js"]
     missing = [f for f in needed if not (ROOT / f).exists()]
     if missing:
         report("FAIL", "Project files", f"missing {missing} (run from the project folder)")
     else:
         report("PASS", "Project files", str(ROOT))
     if (ROOT / ".env").exists():
-        report("INFO", ".env", "present (private, git-ignored)")
+        report("INFO", ".env", "present (private, git-ignored); provider keys are read from it")
     else:
         report("INFO", ".env", "not present -> defaults are used (fake provider). Optional: copy .env.example .env")
 

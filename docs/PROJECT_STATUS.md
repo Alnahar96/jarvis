@@ -2,77 +2,70 @@
 
 | | |
 |---|---|
-| Version | **0.1.0** |
-| Phase | **Phase 0 + Phase 1 complete — stopped at the phase gate** (awaiting owner approval) |
+| Version | **0.2.0** |
+| Milestone | Phases 1.1 (real providers), 2 (voice), 3 (advanced memory), 4 (agents) — implemented; owner verification pending |
 | Date | 2026-12-10 |
-| Provider | `fake` (deterministic, offline). No real provider adapter yet (owner decision, ADR 0005) |
-| Build environment | Linux x86_64 cloud workspace, Python 3.12.3, Git 2.43.0. **Not yet run on the owner's Windows laptop.** |
-| Costs | €0 — no model API calls were made; no paid services used |
+| Default provider | `fake` (offline). Gemini and OpenAI adapters implemented and **mock-tested only** |
+| Build environment | Linux x86_64 cloud workspace, Python 3.12.3, headless Chrome 158. No API keys; provider hosts unreachable from the workspace. **Not run on Windows yet.** |
+| Costs | $0 — no provider API calls were made |
+| Schema | v3 (migrations v2, v3 preserve and migrate 0.1 data) |
 
-## Implemented requirements
-All Phase 1 MUST requirements FR-01…FR-08 and NFR-01…NFR-06 are implemented, each with automated tests.
-Requirement → evidence mapping: [IMPLEMENTATION_CHECKLIST.md](IMPLEMENTATION_CHECKLIST.md).
-Still open: the optional real-provider smoke test, which is blocked on the owner's choice of provider, and
-manual checks on Windows (rendering, screen reader).
-
-## Verified results (executed 2026-12-10, real output — not estimates)
+## Verified results (executed 2026-12-10, real output)
 | Check | Command | Result |
 |---|---|---|
-| Clean install (fresh venv) | `pip install -e ".[dev]"` | OK; versions recorded in `constraints.txt` |
-| Automated tests | `python -m pytest -q -W error` | **186 passed, 0 failed, 0 warnings** (≈2.8 s) |
-| Live demo, real server process + restart | `python scripts/demo.py` | **14/14 checks passed** |
-| External provider calls during demo | audit summary | **0** (18 provider calls, all `fake`) |
-| Browser UI (Chrome, headless) | Playwright script (not part of repo) | no console errors; CSRF sent on every mutation; Arabic bubbles `direction: rtl`; Tab order reaches all controls; history restored after reload (15 messages) |
-| Fake-mode latency incl. HTTP (this machine) | `scripts/demo.py` | median 10.0 ms, p95 15.6 ms, n=9 |
-| Cold start to healthy | `python -m app` | 0.42 s |
-| Server memory (RSS) | `ps` | 49.8 MB |
+| Baseline before changes | 0.1.0 suite + demo | 186 passed; demo 14/14 |
+| Automated tests | `python -m pytest -q -W error` | **301 passed, 0 failed, 2 skipped** (opt-in live tests) |
+| Acceptance checklist | `python scripts/acceptance.py` | **13/13 automated criteria VERIFIED**; 5 manual items pending |
+| Live process demo (fake provider, restart) | `python scripts/demo.py` | **17/17 checks**; 0 external provider calls |
+| Browser UI (headless Chrome 158) | Playwright scripts (not in repo) | chat, approvals, agent panel, memory manager + consent, settings, usage, EN/DE/AR RTL, keyboard tab order; voice: disclosure, browser STT (stubbed recognizer, cloud and on-device paths), fake-microphone recording → 16 kHz WAV → upload → transcript → chat, cancel, TTS invocation (stubbed). Only console entry: the expected 409 of the consent check |
+| Fake-mode latency incl. HTTP (this machine) | demo | median 14.4 ms, p95 16.8 ms, n=11 |
+| Cold start / memory | `python -m app` | 0.37 s to healthy; RSS 51.7 MB |
+| faster-whisper API compatibility | inspected faster-whisper 1.2.1 | constructor/transcribe signature match; model download blocked here |
 
-Tests per file: api_chat 28 · api_security 27 · config 14 · fake_provider 34 · integration_demo 1 ·
-orchestrator 14 · policy 23 · redaction 13 · tools 32.
+Tests per file: acceptance 2 · agents 38 · api_chat 28 · api_security 27 · config 18 · fake_provider 34 ·
+integration_demo 1 · live_providers 3 (2 skipped) · memory 27 · orchestrator 14 · policy 23 · providers_real 26 ·
+redaction 13 · tools 33 · voice 16.
 
-Latency, startup and memory were measured on the cloud workspace, not on the owner's hardware. The
-blueprint's "<1 s fake-mode response" target still needs confirming on the laptop.
+### What is verified vs mocked vs untested
+| Area | Verified (real code paths) | Mocked | Untested |
+|---|---|---|---|
+| Providers | policy gating, budgets, retries, error mapping, usage/cost records, UI selection | Gemini/OpenAI HTTP responses | live API acceptance of the request shapes; free-tier quotas |
+| Voice | validation, engine selection, consent, chat integration, browser UI flows, WAV encoding in Chrome | Whisper model, Gemini STT HTTP, browser recognizer/voices | recognition accuracy (AR/DE), real TTS voices, Windows audio stack |
+| Memory | storage, FTS5, embeddings, ranking, consent, authorization, retention, export, migration | — | relevance quality on a large personal corpus |
+| Agents | routing rules (EN/DE/AR), permissions, limits, contracts, audit, honesty | model routing/agent replies (stub models) | quality of real-model agent answers |
+| Final scenario | full chain with audit trail | STT + Gemini | spoken run with a real key (docs/ACCEPTANCE.md) |
 
-### Defects found and fixed during verification
-1. Test-helper bug: the idempotency test sent a different body on the retry. Fixed the test; the server behaviour was already correct.
-2. UI: the hidden "reload" banner was visible, because CSS `display:flex` overrode `[hidden]`. Fixed in `style.css`.
-3. UI: Arabic replies showed dates reversed (10-12-2026), caused by the Unicode bidi algorithm. Fixed with LTR isolates in the Arabic template.
-4. UI: missing favicon caused a console 404. Fixed.
+### Defects found and fixed during this milestone
+1. Schema compactor stripped the tool parameter named `title` (Gemini would never have seen it).
+2. Arabic article prefixes caused false memory similarity (0.11 → ~0); embedder now stems (hashing-v2).
+3. Reply-style preferences were never retrieved for unrelated queries; now standing context.
+4. Approvals for escalated intent tools would have crashed (no summarizer) — generic summary added.
+5. Several test-design errors (scripted responses consumed by setup, duplicate `index` in order check).
 
-## Exact commands (Windows PowerShell, project root)
+## Exact commands (Windows PowerShell)
 ```powershell
-py -3.12 scripts\check_env.py
 py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install -e ".[dev]"          # optional: -c constraints.txt
+.venv\Scripts\python -m pip install -e ".[dev]" -c constraints.txt   # optional voice: ".[dev,voice]"
 .venv\Scripts\python -m pytest -q
+.venv\Scripts\python scripts\acceptance.py
 .venv\Scripts\python scripts\demo.py
-.venv\Scripts\python -m app                              # http://127.0.0.1:8000
+.venv\Scripts\python -m app        # http://127.0.0.1:8000
+$env:JARVIS_LIVE_TESTS="1"; .venv\Scripts\python -m pytest -q -m live   # needs your Gemini key in .env
 ```
 
-## Demo steps (manual, in the browser)
-`What time is it?` → `Add a task: Study integration` → `List tasks` → `Save an explicit note: Prefer Arabic`
-→ Ctrl+C, restart, reload page → `List tasks and notes` → `complete task 1` → `delete note 1` → **Confirm**
-→ Audit panel shows `external provider calls: 0`. Arabic/German: `كم الساعة؟`, `أضف مهمة: …`, `Wie spät ist es?`.
-Screenshots: `docs/screenshots/` (pending confirmation, Arabic conversation, tasks & memory drawer).
+## Decisions
+ADR 0001–0004 (0.1), 0005 superseded, **0006** provider policy, **0007** memory, **0008** agents, **0009** voice.
 
-## Decisions (ADRs)
-0001 modular monolith (FastAPI + SQLite + plain JS) · 0002 deterministic two-phase fake provider ·
-0003 local auth (cookie + CSRF + Origin/Host/loopback) · 0004 approvals, idempotency, partial results ·
-0005 real provider deferred until the owner chooses.
+## Security
+See [THREAT_MODEL.md](THREAT_MODEL.md). No open critical defects known. No independent review.
 
-Deviations from and additions to the blueprint (all documented):
-- Extra endpoints: `GET /api/sessions/{id}/messages` (reload history) and `POST /api/approvals/{id}` (approval protocol).
-- Extra tables: `pending_actions`, `usage_daily`. Extra columns: `messages.source`/`request_id`, `audit_events.event_type`/`provider`/`external`.
-- `python -m app` is the recommended launcher; it enforces 127.0.0.1. The blueprint's uvicorn command still works.
-- The test client dependency is `httpx2`, because Starlette 1.x deprecates `httpx` for its TestClient.
+## Outstanding blockers and limitations
+See [LIMITATIONS.md](LIMITATIONS.md). Blockers: live provider verification, real speech evaluation, Windows run.
 
-## Security issues / known limitations
-No open critical defects are known. The accepted limitations are listed in [THREAT_MODEL.md](THREAT_MODEL.md).
-The main ones: any same-user local process can obtain a session; the database is not encrypted at rest;
-there is no retention cleanup for audit/idempotency rows yet; the rate limiter is in memory; and nothing
-has been tested on Windows or with a screen reader yet. No independent security review has been done.
-
-## Next three tasks (each needs owner approval)
-1. **Owner verification on Windows:** run `check_env.py`, the tests, `demo.py` and the manual demo. Check Arabic/German rendering and keyboard use. Report any failures.
-2. **Real provider (closes the Phase 1 optional gate item):** choose OpenAI or Anthropic, set a billing cap, put the key in `.env`, then implement one adapter plus an opt-in smoke test (ADR 0005).
-3. **Phase 2 — Voice 0.2:** push-to-talk with recording indicator and cancel, plus independent STT/TTS adapters behind the same policy pipeline. Gate: bilingual demo, cancellation and permission tests.
+## Next three tasks (need owner action/approval)
+1. **Owner verification on Windows** (docs/ACCEPTANCE.md MAN-01…05): install, `acceptance.py`, live Gemini test
+   with a free-tier key, spoken Arabic/German scenario, TTS voices. Report failures with request IDs.
+2. **Fix whatever the live run reveals** (most likely: provider request-shape details, model availability,
+   free-tier quotas), then record measured latency/cost on the laptop.
+3. **Decide the next milestone** (not approved yet): e.g. streaming progress in the UI, consent-gated cloud
+   embeddings for semantic memory, or read-only Google Calendar/Gmail (blueprint Phase 3 integrations).

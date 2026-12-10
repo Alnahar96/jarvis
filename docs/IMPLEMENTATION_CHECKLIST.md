@@ -1,5 +1,7 @@
 # Implementation checklist
 
+> Release 0.2 (Phases 1.1–4) is tracked in [ACCEPTANCE.md](ACCEPTANCE.md); this file covers Phases 0–1.
+
 Legend: [x] done and verified by executed tests/demo · [~] done, needs owner verification on Windows · [ ] not done
 
 ## Phase 0 — Foundation (gate: clean install + health endpoint)
@@ -48,9 +50,8 @@ Legend: [x] done and verified by executed tests/demo · [~] done, needs owner ve
 
 ### Gate items
 - [x] Complete offline demo (automated + live process with restart: 14/14 checks)
-- [ ] Optional real-provider smoke test — **blocked on owner decision** (OpenAI vs Anthropic, API key, billing cap), see ADR 0005
+- [~] Optional real-provider smoke test — implemented as opt-in `pytest -m live` (Gemini/OpenAI); needs the owner's key
 
-## Later phases (backlog — NOT approved, NOT started)
-- [ ] Phase 2 Voice 0.2: push-to-talk, STT/TTS adapters, listening/speaking states
-- [ ] Phase 3 Personal data 0.3: bounded retrieval, export, backup, read-only Gmail/Calendar
-- [ ] Phase 4 Desktop 0.4 · Phase 5 Automation 0.5 · Phase 6 Advanced 0.6–1.0
+## Later phases
+- [x] Milestone 0.2 (owner-approved scope: provider integration, voice, memory, agents) — see ACCEPTANCE.md
+- [ ] Not approved / not started: Gmail/Calendar, desktop/file access, scheduled automation, smart home, remote access

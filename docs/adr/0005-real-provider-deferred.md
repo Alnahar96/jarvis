@@ -1,6 +1,6 @@
 # ADR 0005 — Real model adapter deferred until the owner chooses a provider
 
-Status: accepted (2026-12-10) — open decision for the owner
+Status: superseded by ADR 0006 (2026-12-10)
 
 ## Context
 The blueprint asks for one optional real adapter (OpenAI or Anthropic) "based on owner credentials" and

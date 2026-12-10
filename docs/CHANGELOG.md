@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.2.0 — 2026-12-10 (Phases 1.1, 2, 3, 4)
+### Added
+- **Real AI providers**: Gemini (preferred; generateContent, function calling, thought signatures) and OpenAI
+  (Responses API, store=false) adapters; runtime provider/model selection; connection test without tokens.
+- Paid usage disabled by default; billable providers gated; no automatic failover; bounded retries;
+  per-call token and cost tracking; daily request/token/cost limits; usage dashboard.
+- **Voice**: push-to-talk with browser Web Speech API (on-device preferred), optional local faster-whisper,
+  opt-in Gemini STT; WAV upload; language auto-detection with manual override; browser text-to-speech with
+  per-language voices; disclosure dialogs; cancel/stop controls; text fallback.
+- **Memory**: memories table (6 categories, provenance, timestamps, sensitivity, cloud authorization) with
+  FTS5 and local hashing embeddings, hybrid ranking, dedup, consent for sensitive data, secret refusal,
+  conversation summaries, task/episodic records, retention, export, memory manager UI.
+- **Agents**: Orchestrator, Personal Assistant, Memory, Research, Study, Developer with explicit permissions,
+  contracts, timeouts, invocation limits, rules/hybrid/LLM routing, sequential delegation, audit.
+- UI: settings, provider status, usage, agent activity, memory manager, EN/DE/AR with RTL.
+- Docs: ARCHITECTURE, AGENTS, PROVIDERS, VOICE, MEMORY, WINDOWS, ACCEPTANCE, LIMITATIONS, ADR 0006-0009.
+- `scripts/acceptance.py` (automated acceptance checklist); demo extended (17 checks).
+- Schema v2 and v3 migrations (existing notes migrated into memory, not shared).
+
+### Fixed during development (found by tests)
+- Tool-schema compactor removed a parameter named `title` (would have hidden it from Gemini).
+- Arabic article prefixes created false memory similarity; embedder now stems (hashing-v2, auto re-embedding).
+- Preferences unrelated by keywords were never retrieved; authorized preferences are now standing context.
+- Escalated intent tools would have crashed approval creation without a summarizer (generic summary added).
+
+### Changed
+- Settings: `JARVIS_API_KEY`/`JARVIS_MODEL` replaced by provider-specific variables; `JARVIS_PROVIDER` accepts
+  `fake|gemini|openai`. Duplicate notes are no longer saved twice.
+
 ## 0.1.0 — 2026-12-10 (Phase 0 + Phase 1, text MVP)
 ### Added
 - Project foundation: CLAUDE.md, status/checklist/ADR/runbook/threat-model docs, typed settings, test harness.
