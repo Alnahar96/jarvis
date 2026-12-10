@@ -13,6 +13,7 @@ from typing import Any
 
 from ..config import Settings
 from ..db import Database
+from ..permissions.cancel import Cancelled
 from ..util import Clock, canonical_json, iso, sha256_hex
 from .registry import ToolArgs, ToolContext, ToolError, ToolSpec, TransientToolError
 
@@ -31,7 +32,19 @@ def execute_tool(
     session_id: str | None,
     idempotency_key: str | None = None,
     external_provider: bool = False,
+    services: Any = None,
+    request_id: str | None = None,
+    run_id: str | None = None,
+    cancel: Any = None,
+    lang: str = "en",
+    approved: bool = False,
+    preview: Any = None,
 ) -> dict[str, Any]:
+    extra = {"services": services, "request_id": request_id, "run_id": run_id, "cancel": cancel, "lang": lang,
+             "db": db, "approved": approved, "preview": preview}
+    if not spec.transactional:
+        return _execute_direct(db, spec, args, settings=settings, clock=clock, session_id=session_id,
+                               idempotency_key=idempotency_key, external_provider=external_provider, **extra)
     attempts = 1 if spec.mutating else 2
     fingerprint = args_fingerprint(spec, args)
     key = f"tool:{idempotency_key}" if (spec.mutating and idempotency_key) else None
@@ -48,7 +61,7 @@ def execute_tool(
                             raise ToolError("idempotency_conflict")
                         return json.loads(row["result"])
                 ctx = ToolContext(conn=conn, settings=settings, clock=clock, session_id=session_id,
-                                  external_provider=external_provider)
+                                  external_provider=external_provider, **extra)
                 result = spec.handler(ctx, args)
                 if key is not None:
                     conn.execute(
@@ -62,3 +75,39 @@ def execute_tool(
                 continue
             raise ToolError("transient_failure") from None
     raise ToolError("transient_failure")  # pragma: no cover - loop always returns or raises
+
+
+def _execute_direct(db: Database, spec: ToolSpec, args: ToolArgs, *, settings: Settings, clock: Clock,
+                    session_id: str | None, idempotency_key: str | None, external_provider: bool,
+                    **extra: Any) -> dict[str, Any]:
+    """0.3 tools with external effects (files, desktop, browser, sandbox) run outside a DB transaction,
+    usually in a worker thread, so a slow action never holds the database lock or blocks STOP."""
+    fingerprint = args_fingerprint(spec, args)
+    key = f"tool:{idempotency_key}" if (spec.mutating and idempotency_key) else None
+    if key is not None:
+        with db.read() as conn:
+            row = conn.execute("SELECT request_hash, result FROM idempotency_keys WHERE key = ?", (key,)).fetchone()
+        if row is not None:
+            if row["request_hash"] != fingerprint:
+                raise ToolError("idempotency_conflict")
+            return json.loads(row["result"])
+    ctx = ToolContext(conn=None, settings=settings, clock=clock, session_id=session_id,
+                      external_provider=external_provider, **extra)
+    attempts = 1 if spec.mutating else 2
+    for attempt in range(attempts):
+        try:
+            if ctx.cancel is not None:
+                ctx.cancel.raise_if_cancelled()
+            result = spec.handler(ctx, args)
+            break
+        except Cancelled as exc:
+            raise ToolError("cancelled" if exc.reason != "emergency_stop" else "emergency_stop") from None
+        except TransientToolError:
+            if attempt + 1 < attempts:
+                continue
+            raise ToolError("transient_failure") from None
+    if key is not None:
+        with db.transaction() as conn:
+            conn.execute("INSERT OR IGNORE INTO idempotency_keys (key, request_hash, result, created_at)"
+                         " VALUES (?, ?, ?, ?)", (key, fingerprint, canonical_json(result), iso(clock())))
+    return result

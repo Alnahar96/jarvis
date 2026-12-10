@@ -83,7 +83,7 @@ def test_every_agent_has_explicit_bounded_permissions() -> None:
     forbidden = {"run_shell", "read_file", "write_file", "fetch_url", "send_email", "purchase"}
     for spec in AGENTS.values():
         assert spec.allowed_tools and not (spec.allowed_tools & forbidden)
-        assert 0 < spec.timeout_s <= 60 and spec.max_invocations == 1
+        assert 0 < spec.timeout_s <= 300 and spec.max_invocations == 1  # 0.3: multi-step agents (cap 300 s)
     assert "forget_memory" in AGENTS["memory"].allowed_tools
     assert "forget_memory" not in AGENTS["personal_assistant"].allowed_tools
     assert not {"create_task", "delete_note"} & AGENTS["developer"].allowed_tools
@@ -102,13 +102,17 @@ def test_fake_mode_agents_report_limitations_honestly(browser: Browser, message:
     assert not any(e["event_type"] == "provider_call" for e in events)  # nothing was faked
 
 
-def test_research_agent_is_told_it_has_no_web_access(tmp_path: Path) -> None:
-    provider = Scripted(ProviderResponse(text="Live web research is not available. General knowledge: ..."))
+def test_research_agent_gets_web_tools_and_citation_rules(tmp_path: Path) -> None:
+    # 0.3: the research agent has real (documented-API) web search; it must cite sources and never invent them.
+    provider = Scripted(ProviderResponse(text="..."))
     b = agent_browser(tmp_path, provider)
     reply = b.ok("Research the latest sources on solar panels")
     assert reply["agents"][0]["agent"] == "research"
-    assert "NO internet" in provider.requests[0].system
-    assert {t["name"] for t in provider.requests[0].tools} == {"search_memory", "list_memories", "list_notes"}
+    system = provider.requests[0].system
+    assert "Cite every factual statement" in system and "Never invent sources" in system
+    tools = {t["name"] for t in provider.requests[0].tools}
+    assert {"web_search", "fetch_page", "research_topic"} <= tools
+    assert not tools & {"trash_files", "run_tests", "launch_app", "type_text", "browser_submit"}
 
 
 def test_research_agent_cannot_fetch_urls(tmp_path: Path) -> None:
@@ -249,10 +253,11 @@ def test_agents_endpoint_lists_permissions_and_limits(browser: Browser) -> None:
     browser.ok("add task: x")
     data = browser.get("/api/agents").json()
     names = {a["name"] for a in data["agents"]}
-    assert names == {"orchestrator", "personal_assistant", "memory", "research", "study", "developer"}
+    assert names == {"orchestrator", "personal_assistant", "memory", "research", "study", "developer",
+                     "file_intelligence", "computer_control", "vision", "browser", "system"}
     assert data["limits"]["parallel_execution"] is False and data["limits"]["recursion"] is False
     research = next(a for a in data["agents"] if a["name"] == "research")
-    assert research["unavailable_capabilities"] == ["web_search"]
+    assert "web_search" in research["allowed_tools"] and research["unavailable_capabilities"] == []
     assert any(r["event_type"] == "agent_run" for r in data["recent_runs"])
 
 

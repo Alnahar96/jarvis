@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import secrets
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -23,6 +24,7 @@ from .budget import DailyBudget, RateLimiter, RateLimitExceeded, UsageTracker
 from .config import Settings, get_settings
 from .db import Database
 from .errors import AppError, error_payload
+from .hub import build_hub
 from .memory.service import MemoryService
 from .memory.store import MemoryRefused
 from .orchestrator import Orchestrator, ProviderFailure
@@ -128,6 +130,7 @@ class Services:
     voice: VoiceService
     memory: MemoryService
     clock: Clock
+    hub: Any = None  # 0.3 ServiceHub
 
     @property
     def provider(self) -> Provider:
@@ -150,6 +153,10 @@ def create_app(
     clock: Clock | None = None,
     transport: Transport | None = None,
     whisper_factory: Any | None = None,
+    desktop_backend: Any | None = None,
+    browser_factory: Any | None = None,
+    search_transport: Any | None = None,
+    capture_backend: Any | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     clock = clock or utc_now
@@ -171,17 +178,22 @@ def create_app(
     retention = memory.apply_retention()  # no background jobs: retention runs at startup and on demand
     if any(retention.values()):
         audit.record(event_type="retention_applied", status="ok", item_count=sum(retention.values()))
+    hub = build_hub(settings, db, clock, providers=providers, budget=budget, usage=usage, audit=audit,
+                    desktop_backend=desktop_backend, browser_factory=browser_factory,
+                    search_transport=search_transport, capture_backend=capture_backend)
+    approvals.hub = hub
     services = Services(
         settings=settings, db=db, auth=auth, registry=registry, providers=providers, store=store,
         audit=audit, approvals=approvals, budget=budget, usage=usage,
         rate_limiter=RateLimiter(settings.rate_limit_per_minute),
         orchestrator=Orchestrator(
             settings=settings, db=db, registry=registry, providers=providers, audit=audit,
-            approvals=approvals, budget=budget, usage=usage, clock=clock, memory=memory,
+            approvals=approvals, budget=budget, usage=usage, clock=clock, memory=memory, hub=hub,
         ),
         memory=memory,
         voice=VoiceService(settings, store, providers, budget, usage, audit, whisper_factory=whisper_factory),
         clock=clock,
+        hub=hub,
     )
 
     app = FastAPI(title="JARVIS", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
@@ -211,7 +223,7 @@ def create_app(
         log.exception("unhandled error in %s %s", request.method, request.url.path)
         return JSONResponse(error_payload("internal_error", _rid(request)), status_code=500)
 
-    install_security_middleware(app, auth)
+    install_security_middleware(app, auth, upload_limit=settings.upload_max_mb * 1024 * 1024)
 
     # ---------------------------------------------------------------- UI
     @app.get("/", include_in_schema=False)
@@ -281,14 +293,28 @@ def create_app(
         history = load_history(s.db, session_id, s.settings.history_messages, s.settings.history_max_chars)
         reply_language = payload.language if payload.language not in (None, "auto") else \
             s.store.get("reply_language", "auto")
+        runs = s.hub.runs
+        run_id = "run_" + secrets.token_hex(8)
+        runs.create(run_id, session_id=session_id, request_id=rid, goal=payload.message, input_mode=payload.input_mode,
+                    language=None if reply_language in (None, "auto") else reply_language)
+        token = s.hub.stop.token(run_id)
         try:
             outcome = await s.orchestrator.run_turn(
                 session_id=session_id, request_id=rid, user_message=payload.message,
                 history=history, idempotency_key=idempotency_key,
                 reply_language=None if reply_language in (None, "auto") else reply_language,
+                run_id=run_id, cancel=token,
             )
         except ProviderFailure as failure:
+            runs.transition(run_id, "failed", error_code=failure.code, strict=False)
             raise AppError(failure.http_status, failure.code) from None
+        except Exception:
+            runs.transition(run_id, "failed", error_code="internal_error", strict=False)
+            raise
+        finally:
+            s.hub.stop.release(run_id)
+            s.hub.desktop.end(run_id)
+        run_state = _finish_run(runs, run_id, outcome, token)
 
         active = s.providers.active()
         source = active.name if outcome.reply_source == "provider" else "system"
@@ -304,6 +330,8 @@ def create_app(
             "agents": outcome.agents,
             "route": outcome.route,
             "memories_used": outcome.memories_used,
+            "run_id": run_id,
+            "run_state": run_state,
         }
         with s.db.transaction() as conn:
             if session_exists(conn, session_id):
@@ -572,6 +600,10 @@ def create_app(
         s = _services(request)
         return {"events": s.audit.recent(limit), "summary": s.audit.summary(), "usage_today": s.budget.usage_today()}
 
+    from .api_v3 import register_v3_routes
+
+    register_v3_routes(app, _services, _rid, _rate_limit)
+
     return app
 
 
@@ -581,6 +613,24 @@ def _memory_refusal(exc: MemoryRefused, content: str) -> AppError:
     if exc.code == "consent_required":
         return AppError(409, "consent_required", detail=classify(content).category or "sensitive")
     return AppError(422, exc.code)
+
+
+def _finish_run(runs: Any, run_id: str, outcome: Any, token: Any) -> str:
+    """Final run state: only tool results decide (never the model's wording)."""
+    if token.cancelled or outcome.error_code == "cancelled":
+        state, code = "cancelled", token.reason or "cancelled"
+    elif any(a.status == "pending_approval" for a in outcome.actions):
+        state, code = "awaiting_approval", None
+    elif outcome.partial or outcome.error_code:
+        state, code = "failed", outcome.error_code
+    else:
+        state, code = "completed", None
+    if runs.state(run_id) == "planning" and state == "awaiting_approval":
+        runs.transition(run_id, "executing", strict=False)
+    runs.transition(run_id, state, error_code=code, strict=False)
+    if runs.state(run_id) not in ("completed", "failed", "cancelled", "awaiting_approval"):
+        runs.transition(run_id, "failed", error_code=code or "invalid_state", strict=False)
+    return runs.state(run_id) or state
 
 
 async def _maybe_summarize(s: Services, session_id: str, request_id: str) -> None:

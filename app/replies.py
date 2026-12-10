@@ -74,4 +74,9 @@ def format_tool_result(lang: str, result: ToolResult) -> str:
         return t(lang, "note_deleted", id=out["note_id"])
     if name == "clear_history":
         return t(lang, "history_cleared")
+    from .replies_v3 import format_v3
+
+    formatted = format_v3(lang, name, out)
+    if formatted is not None:
+        return formatted
     return t(lang, "done_generic", tool=name)

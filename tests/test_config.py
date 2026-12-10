@@ -13,7 +13,7 @@ def test_defaults_are_safe() -> None:
     assert s.provider == "fake"
     assert s.timezone == "Europe/Berlin"
     assert s.host == "127.0.0.1"
-    assert s.max_tool_rounds == 4
+    assert s.max_tool_rounds == 6  # 0.3: raised from 4 for multi-step tasks (cap 10)
     assert s.provider_timeout_s == 30
     assert s.allow_paid_usage is False
     assert s.gemini_tier == "free"
@@ -69,9 +69,11 @@ def test_invalid_timezone_rejected(tz: str) -> None:
 
 def test_hard_caps_cannot_be_raised() -> None:
     with pytest.raises(ValidationError):
-        Settings(_env_file=None, max_tool_rounds=5)
+        Settings(_env_file=None, max_tool_rounds=11)
     with pytest.raises(ValidationError):
-        Settings(_env_file=None, provider_timeout_s=31)
+        Settings(_env_file=None, provider_timeout_s=61)
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, max_actions_per_run=101)
 
 
 def test_env_variables_are_read(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

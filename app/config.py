@@ -88,10 +88,58 @@ class Settings(BaseSettings):
     agents_max_provider_calls: int = Field(default=12, ge=2, le=20)  # per user turn, all agents together
 
     # Agent loop (blueprint section 05). Hard caps are enforced by the validators' bounds.
-    max_tool_rounds: int = Field(default=4, ge=1, le=4)
+    # 0.3: multi-step tasks need a few more rounds; every round still passes the policy and the call budget.
+    max_tool_rounds: int = Field(default=6, ge=1, le=10)
     max_calls_per_round: int = Field(default=4, ge=1, le=8)
-    provider_timeout_s: float = Field(default=30.0, gt=0, le=30.0)
-    request_deadline_s: float = Field(default=60.0, gt=0, le=300.0)
+    max_actions_per_run: int = Field(default=25, ge=1, le=100)
+    provider_timeout_s: float = Field(default=30.0, gt=0, le=60.0)
+    request_deadline_s: float = Field(default=120.0, gt=0, le=600.0)
+
+    # --- 0.3: local data folders (relative paths are below the project root)
+    data_dir: Path = Path("data")
+
+    # --- 0.3: file intelligence
+    file_max_mb: int = Field(default=50, ge=1, le=500)          # larger files are listed but not parsed
+    index_max_files: int = Field(default=5000, ge=10, le=200_000)  # per folder and indexing run
+    index_time_budget_s: float = Field(default=120.0, ge=1.0, le=3600.0)
+    upload_max_mb: int = Field(default=25, ge=1, le=200)
+    doc_context_max_chars: int = Field(default=6000, ge=500, le=40_000)  # document text per model request
+    ocr_engine: Literal["auto", "tesseract", "windows", "off"] = "auto"
+    ocr_languages: str = Field(default="eng+deu+ara", pattern=r"^[a-z_]{3,8}(\+[a-z_]{3,8})*$")
+    tesseract_cmd: str | None = None  # full path if tesseract.exe is not on PATH
+
+    # --- 0.3: computer control (Windows-first). Desktop control is OFF until the owner enables its scope.
+    desktop_backend: Literal["auto", "windows", "mock", "off"] = "auto"
+    desktop_max_actions_per_task: int = Field(default=25, ge=1, le=200)
+    desktop_action_timeout_s: float = Field(default=10.0, ge=0.5, le=120.0)
+    desktop_overlay: bool = True  # always-on-top "JARVIS is in control" window with a STOP button
+
+    # --- 0.3: screen vision. Screenshots are never captured continuously and expire automatically.
+    screenshot_retention_hours: int = Field(default=24, ge=0, le=24 * 30)  # 0 = delete right after analysis
+    screenshot_max_px: int = Field(default=1600, ge=320, le=4096)  # long side, for external analysis
+
+    # --- 0.3: web research and browser automation
+    search_provider: Literal["none", "gemini", "wikipedia", "brave", "searxng"] = "wikipedia"
+    # Gemini 3.x grounding is not available on the free tier (pricing page, checked 2026-12-10);
+    # Gemini 2.5 Flash grounding is free up to 500 requests/day.
+    search_gemini_model: str = "gemini-2.5-flash"
+    brave_api_key: SecretStr | None = Field(default=None, validation_alias=AliasChoices("JARVIS_BRAVE_API_KEY",
+                                                                                         "BRAVE_API_KEY"))
+    searxng_url: str | None = None  # a self-hosted SearXNG instance, e.g. http://127.0.0.1:8888
+    web_allow_private_hosts: bool = False  # never fetch LAN/loopback addresses unless explicitly enabled
+    web_max_page_kb: int = Field(default=2048, ge=16, le=20_480)
+    web_timeout_s: float = Field(default=15.0, ge=1.0, le=60.0)
+    web_max_sources: int = Field(default=5, ge=1, le=10)
+    browser_channel: str | None = None  # None: "msedge" on Windows, bundled Chromium elsewhere
+    browser_executable: str | None = None
+    browser_headless: bool = False  # a visible browser keeps the owner in the loop
+
+    # --- 0.3: controlled code execution (developer agent). Each run needs an explicit approval.
+    code_execution: Literal["off", "approval"] = "approval"
+    code_timeout_s: int = Field(default=120, ge=5, le=1800)
+    code_memory_mb: int = Field(default=1024, ge=128, le=16_384)
+    code_max_output_kb: int = Field(default=256, ge=8, le=10_240)
+    code_require_network_isolation: bool = False  # True: refuse to run where the OS cannot block network
 
     # Input and context limits (section 07: bounded recent context)
     max_message_chars: int = Field(default=4000, ge=1, le=16000)
@@ -147,6 +195,19 @@ class Settings(BaseSettings):
     def resolved_db_path(self) -> Path:
         path = self.db_path
         return path if path.is_absolute() else PROJECT_ROOT / path
+
+    @property
+    def resolved_data_dir(self) -> Path:
+        path = self.data_dir
+        if not path.is_absolute():
+            # Tests point db_path at a temp dir; keep generated data next to the database then.
+            path = self.resolved_db_path.parent if self.data_dir == Path("data") else PROJECT_ROOT / path
+        return path
+
+    def data_path(self, *parts: str) -> Path:
+        path = self.resolved_data_dir.joinpath(*parts)
+        path.mkdir(parents=True, exist_ok=True)
+        return path
 
     def model_choices(self, provider: str) -> list[str]:
         raw = {"gemini": self.gemini_models, "openai": self.openai_models}.get(provider, "")

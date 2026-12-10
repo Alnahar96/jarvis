@@ -25,6 +25,7 @@ CSRF_HEADER = "x-csrf-token"
 MAX_BODY_BYTES = 64 * 1024
 VOICE_PATH = "/api/voice/transcribe"
 VOICE_MAX_BODY_BYTES = 4 * 1024 * 1024  # 60 s of 16 kHz mono 16-bit WAV is ~1.9 MB
+UPLOAD_PATH = "/api/files/upload"  # 0.3 document upload (raw body, size from JARVIS_UPLOAD_MAX_MB)
 MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 SECURITY_HEADERS = {
@@ -86,7 +87,7 @@ def _decorate(response, request_id: str, *, api: bool) -> None:  # type: ignore[
         response.headers["Cache-Control"] = "no-store"
 
 
-def install_security_middleware(app: FastAPI, auth: LocalAuth) -> None:
+def install_security_middleware(app: FastAPI, auth: LocalAuth, upload_limit: int = 25 * 1024 * 1024) -> None:
     @app.middleware("http")
     async def guard(request: Request, call_next):  # type: ignore[no-untyped-def]
         request_id = new_request_id()
@@ -106,14 +107,14 @@ def install_security_middleware(app: FastAPI, auth: LocalAuth) -> None:
             return _reject(403, "cross_site_request", request_id)
 
         length = request.headers.get("content-length")
-        limit = VOICE_MAX_BODY_BYTES if path == VOICE_PATH else MAX_BODY_BYTES
+        limit = VOICE_MAX_BODY_BYTES if path == VOICE_PATH else (upload_limit if path == UPLOAD_PATH else MAX_BODY_BYTES)
         if length is not None:
             try:
                 if int(length) > limit:
                     return _reject(413, "payload_too_large", request_id)
             except ValueError:
                 return _reject(400, "invalid_input", request_id)
-        elif path == VOICE_PATH and request.method == "POST":
+        elif path in (VOICE_PATH, UPLOAD_PATH) and request.method == "POST":
             return _reject(411, "length_required", request_id)
 
         if is_api:

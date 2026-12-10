@@ -52,6 +52,169 @@ _MEMORY_FTS = [
 ]
 
 
+_V4_SCHEMA = """
+    CREATE TABLE authorized_folders (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        label TEXT NOT NULL UNIQUE,
+        path TEXT NOT NULL UNIQUE,
+        access TEXT NOT NULL CHECK (access IN ('read', 'readwrite')),
+        external_ai INTEGER NOT NULL DEFAULT 0,
+        index_enabled INTEGER NOT NULL DEFAULT 1,
+        managed INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        last_indexed_at TEXT
+    );
+    CREATE TABLE permission_scopes (
+        scope TEXT PRIMARY KEY,
+        mode TEXT NOT NULL CHECK (mode IN ('off', 'ask', 'allow')),
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE runs (
+        id TEXT PRIMARY KEY,
+        session_id TEXT,
+        request_id TEXT,
+        state TEXT NOT NULL CHECK (state IN ('pending', 'planning', 'awaiting_approval', 'executing',
+            'verifying', 'completed', 'failed', 'cancelled')),
+        goal TEXT NOT NULL,
+        plan_json TEXT,
+        input_mode TEXT,
+        language TEXT,
+        error_code TEXT,
+        action_count INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        finished_at TEXT
+    );
+    CREATE INDEX idx_runs_session ON runs(session_id, created_at);
+    CREATE TABLE run_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+        ts TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        state TEXT,
+        agent TEXT,
+        tool TEXT,
+        status TEXT,
+        detail TEXT
+    );
+    CREATE INDEX idx_run_events_run ON run_events(run_id, id);
+    CREATE TABLE documents (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        folder_id INTEGER NOT NULL REFERENCES authorized_folders(id) ON DELETE CASCADE,
+        rel_path TEXT NOT NULL,
+        name TEXT NOT NULL,
+        ext TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        mtime REAL NOT NULL,
+        sha256 TEXT,
+        status TEXT NOT NULL CHECK (status IN ('indexed', 'metadata', 'error')),
+        error TEXT,
+        title TEXT,
+        language TEXT,
+        pages INTEGER,
+        ocr_used INTEGER NOT NULL DEFAULT 0,
+        injection_flag INTEGER NOT NULL DEFAULT 0,
+        meta_json TEXT,
+        indexed_at TEXT NOT NULL,
+        UNIQUE (folder_id, rel_path)
+    );
+    CREATE INDEX idx_documents_sha ON documents(sha256);
+    CREATE INDEX idx_documents_name ON documents(name);
+    CREATE TABLE doc_chunks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+        ord INTEGER NOT NULL,
+        page INTEGER,
+        section TEXT,
+        kind TEXT NOT NULL DEFAULT 'text',
+        text TEXT NOT NULL,
+        search_text TEXT NOT NULL,
+        embedding TEXT
+    );
+    CREATE INDEX idx_doc_chunks_doc ON doc_chunks(document_id, ord);
+    CREATE TABLE doc_summaries (
+        document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+        sha256 TEXT NOT NULL,
+        method TEXT NOT NULL,
+        language TEXT NOT NULL,
+        text TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (document_id, method, language)
+    );
+    CREATE TABLE file_operations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        batch_id TEXT NOT NULL,
+        run_id TEXT,
+        op TEXT NOT NULL,
+        src TEXT,
+        dst TEXT,
+        status TEXT NOT NULL CHECK (status IN ('done', 'failed', 'undone', 'skipped')),
+        undo_json TEXT,
+        error TEXT,
+        sha256 TEXT,
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX idx_file_ops_batch ON file_operations(batch_id);
+    CREATE TABLE screenshots (
+        id TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        target TEXT NOT NULL,
+        width INTEGER,
+        height INTEGER,
+        window_title TEXT,
+        app TEXT,
+        file_name TEXT,
+        ocr_text TEXT,
+        redactions INTEGER NOT NULL DEFAULT 0,
+        sent_external INTEGER NOT NULL DEFAULT 0,
+        run_id TEXT
+    );
+    CREATE TABLE web_sources (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_id TEXT,
+        url TEXT NOT NULL,
+        final_url TEXT,
+        title TEXT,
+        retrieved_at TEXT NOT NULL,
+        http_status INTEGER,
+        content_type TEXT,
+        sha256 TEXT,
+        excerpt TEXT,
+        injection_flag INTEGER NOT NULL DEFAULT 0,
+        via TEXT
+    );
+    CREATE INDEX idx_web_sources_run ON web_sources(run_id);
+    ALTER TABLE pending_actions ADD COLUMN run_id TEXT;
+    ALTER TABLE pending_actions ADD COLUMN preview_json TEXT
+"""
+
+_DOC_FTS = [
+    "CREATE VIRTUAL TABLE doc_chunks_fts USING fts5(search_text, content='doc_chunks', content_rowid='id',"
+    " tokenize='unicode61')",
+    "CREATE TRIGGER doc_chunks_ai AFTER INSERT ON doc_chunks BEGIN"
+    " INSERT INTO doc_chunks_fts(rowid, search_text) VALUES (new.id, new.search_text); END",
+    "CREATE TRIGGER doc_chunks_ad AFTER DELETE ON doc_chunks BEGIN"
+    " INSERT INTO doc_chunks_fts(doc_chunks_fts, rowid, search_text) VALUES ('delete', old.id, old.search_text);"
+    " END",
+]
+
+
+def _migration_v4(conn: sqlite3.Connection) -> None:
+    for stmt in _statements(_V4_SCHEMA):
+        conn.execute(stmt)
+    conn.execute("SAVEPOINT docfts")
+    try:
+        for stmt in _DOC_FTS:
+            conn.execute(stmt)
+        conn.execute("RELEASE SAVEPOINT docfts")
+    except sqlite3.OperationalError:  # SQLite without FTS5: LIKE search fallback
+        conn.execute("ROLLBACK TO SAVEPOINT docfts")
+        conn.execute("RELEASE SAVEPOINT docfts")
+
+
 def _migration_v3_memory(conn: sqlite3.Connection) -> None:
     """Phase 3: memories table, FTS5 index (if this SQLite build has FTS5), existing notes migrated."""
     for stmt in _statements(_MEMORY_SCHEMA):
@@ -177,6 +340,8 @@ MIGRATIONS: list[str | Callable[[sqlite3.Connection], None]] = [
     """,
     # v3 - Phase 3: advanced memory
     _migration_v3_memory,
+    # v4 - 0.3: authorized folders, permission scopes, runs, documents, file journal, screenshots, web sources
+    _migration_v4,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

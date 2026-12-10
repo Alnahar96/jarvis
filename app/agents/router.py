@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 
 from ..memory.text import fold
 from ..providers.fake import parse_command
-from .definitions import FAKE_TOOL_OWNER
+from .definitions import owner_for_tool
 
 _RULES: dict[str, list[tuple[re.Pattern[str], float]]] = {
     "personal_assistant": [
@@ -45,7 +45,46 @@ _RULES: dict[str, list[tuple[re.Pattern[str], float]]] = {
         (re.compile(r"(برمج|كود|خطا برمجي|داله|بايثون)"), 2.0),
     ],
 }
-_PRIORITY = ["personal_assistant", "memory", "study", "developer", "research"]
+_RULES.update({
+    "file_intelligence": [
+        (re.compile(r"\b(files?|folders?|documents?|pdfs?|docx|xlsx|pptx|spreadsheet|duplicates?|organi[sz]e|"
+                    r"rename|move|copy|zip|archive|extract)\b"), 2.0),
+        (re.compile(r"\b(datei\w*|ordner|dokument\w*|duplikat\w*|ordnen|aufraumen|umbenennen|verschieben|kopieren|"
+                    r"archiv|entpacken)\b"), 2.0),
+        (re.compile(r"(ملف|ملفات|مجلد|مستند|مستندات|مكرر|نظم|رتب|انقل|انسخ|ارشيف)"), 2.0),
+        (re.compile(r"\b(duplicates?|duplikat\w*|organi[sz]e (my |the )?(files|folder|documents)|ordnerstruktur)\b|(مكرره|الملفات المكرره)"), 3.0),
+    ],
+    "computer_control": [
+        (re.compile(r"\b(open|launch|start) (vs ?code|visual studio code|notepad|explorer|calculator|word|excel|"
+                    r"powerpoint|the app|app|application)\b|\b(window|minimi[sz]e|maximi[sz]e|volume|clipboard)\b"), 2.5),
+        (re.compile(r"\b(offne|starte) (vs ?code|notepad|editor|explorer|rechner|word|excel|powerpoint)\b|"
+                    r"\b(fenster|minimieren|maximieren|lautstarke|zwischenablage)\b"), 2.5),
+        (re.compile(r"(افتح (vs ?code|برنامج|تطبيق|المفكره)|شغل (برنامج|تطبيق)|نافذه|النوافذ|مستوى الصوت|الحافظه)"), 2.5),
+        (re.compile(r"\b(open|launch|start|offne|starte)\s+(vs ?code|visual studio code)\b|افتح\s+(vs ?code|visual studio code)"), 4.0),
+    ],
+    "vision": [
+        (re.compile(r"\b(screen|screenshot|on my screen|active window|displayed|what do you see)\b"), 2.5),
+        (re.compile(r"\b(bildschirm\w*|screenshot|aktive\w* fenster|angezeigt\w*)\b"), 2.5),
+        (re.compile(r"(الشاشه|شاشتي|لقطه شاشه|النافذه النشطه|المعروض)"), 2.5),
+    ],
+    "browser": [
+        (re.compile(r"\b(fill (in|out) the form|web form|in the browser|on the website|click the link)\b"), 2.5),
+        (re.compile(r"\b(formular|im browser|auf der webseite)\b"), 2.5),
+        (re.compile(r"(النموذج|في المتصفح|على الموقع)"), 2.5),
+    ],
+    "system": [
+        (re.compile(r"\b(cpu|ram|memory usage|disk space|battery|system status|processes|not responding)\b"), 2.5),
+        (re.compile(r"\b(arbeitsspeicher|festplatte|akku|systemstatus|auslastung|prozesse|reagiert nicht)\b"), 2.5),
+        (re.compile(r"(المعالج|الذاكره العشوائيه|البطاريه|حاله النظام|مساحه القرص|لا يستجيب)"), 2.5),
+    ],
+})
+_RULES["study"].append((re.compile(r"\b(universit\w*|uni|lecture notes|slides|vorlesung\w*|skript|folien)\b|(جامع\w*|محاضر\w*)"), 2.5))
+_RULES["developer"].append((re.compile(r"\b(project structure|repository|repo|run (the )?tests|unit tests|pytest|"
+                                       r"projektstruktur|tests ausfuhren)\b|(المشروع|الاختبارات)"), 2.0))
+_RULES["research"].append((re.compile(r"\b(report with (sources|citations)|technical topic|bericht mit quellen)\b|"
+                                      r"(تقرير مع مصادر|ابحث في الانترنت)"), 2.5))
+_PRIORITY = ["personal_assistant", "memory", "study", "computer_control", "vision", "system", "developer",
+             "file_intelligence", "browser", "research"]
 
 
 @dataclass
@@ -66,7 +105,7 @@ def rule_route(message: str, *, fake_provider: bool) -> Route:
     if fake_provider:
         parsed = parse_command(message)
         if parsed.calls:
-            owner = FAKE_TOOL_OWNER.get(parsed.calls[0][0], "personal_assistant")
+            owner = owner_for_tool(parsed.calls[0][0])
             return Route([(owner, message)], "fake_grammar", 1.0, {owner: 1.0})
     text = fold(message)
     scores: dict[str, float] = {}

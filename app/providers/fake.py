@@ -63,6 +63,26 @@ KEYWORDS: dict[str, dict[str, tuple[str, ...]]] = {
         "de": ("erinnerungen", "gedächtnis", "zeige erinnerungen", "was weißt du über mich"),
         "ar": ("الذكريات", "ذكرياتي", "الذاكره", "اعرض الذكريات", "ماذا تتذكر"),
     },
+    "system_status": {
+        "en": ("system status", "status of the system", "cpu usage"),
+        "de": ("systemstatus", "system status", "auslastung"),
+        "ar": ("حالة النظام", "حاله النظام"),
+    },
+    "capture_screen": {
+        "en": ("screenshot", "what is on my screen", "inspect the active window"),
+        "de": ("bildschirmfoto", "was ist auf meinem bildschirm"),
+        "ar": ("لقطة شاشة", "لقطه شاشه", "ماذا يوجد على شاشتي"),
+    },
+    "list_windows": {
+        "en": ("windows", "list windows", "open windows"),
+        "de": ("fenster", "offene fenster"),
+        "ar": ("النوافذ", "النوافذ المفتوحة"),
+    },
+    "list_authorized_folders": {
+        "en": ("folders", "my folders", "authorized folders"),
+        "de": ("ordner", "meine ordner", "freigegebene ordner"),
+        "ar": ("المجلدات", "مجلداتي"),
+    },
     "help": {
         "en": ("help", "commands"),
         "de": ("hilfe", "befehle"),
@@ -119,6 +139,41 @@ ID_RULES: tuple[tuple[str, str, re.Pattern[str]], ...] = tuple(
 )
 
 
+# 0.3 offline commands (docs/COMMAND_GRAMMAR.md): "<command>: <argument>".
+V3_RULES: tuple[tuple[str, str, re.Pattern[str], str, dict[str, Any]], ...] = tuple(
+    (tool, lang, re.compile(pattern + _COLON, re.IGNORECASE | re.DOTALL), key, extra)
+    for tool, lang, pattern, key, extra in (
+        ("search_files", "en", r"^(?:find files|search files)", "query", {}),
+        ("search_files", "de", r"^(?:dateien suchen|suche dateien)", "query", {}),
+        ("search_files", "ar", r"^(?:ابحث عن ملفات|ابحث في الملفات)", "query", {}),
+        ("summarize_document", "en", r"^summari[sz]e", "path", {}),
+        ("summarize_document", "de", r"^zusammenfassen", "path", {}),
+        ("summarize_document", "ar", r"^لخص", "path", {}),
+        ("read_document", "en", r"^read", "path", {}),
+        ("read_document", "de", r"^lies", "path", {}),
+        ("read_document", "ar", r"^اقرأ", "path", {}),
+        ("find_duplicates", "en", r"^duplicates", "path", {}),
+        ("find_duplicates", "de", r"^duplikate", "path", {}),
+        ("find_duplicates", "ar", r"^المكررات", "path", {}),
+        ("propose_organization", "en", r"^organi[sz]e", "path", {}),
+        ("propose_organization", "de", r"^ordnen", "path", {}),
+        ("propose_organization", "ar", r"^نظم", "path", {}),
+        ("analyze_project", "en", r"^analy[sz]e project", "path", {}),
+        ("analyze_project", "de", r"^projekt analysieren", "path", {}),
+        ("analyze_project", "ar", r"^حلل المشروع", "path", {}),
+        ("launch_app", "en", r"^open (?:vs ?code|code)", "path", {"app": "vscode"}),
+        ("launch_app", "de", r"^(?:öffne|oeffne) (?:vs ?code|code)", "path", {"app": "vscode"}),
+        ("launch_app", "ar", r"^افتح (?:vs ?code|code)", "path", {"app": "vscode"}),
+        ("research_topic", "en", r"^research", "topic", {}),
+        ("research_topic", "de", r"^recherchiere", "topic", {}),
+        ("research_topic", "ar", r"^ابحث في الانترنت", "topic", {}),
+        ("run_tests", "en", r"^run tests", "path", {}),
+        ("run_tests", "de", r"^tests ausführen", "path", {}),
+        ("run_tests", "ar", r"^شغل الاختبارات", "path", {}),
+    )
+)
+
+
 @dataclass(frozen=True)
 class ParsedCommand:
     lang: str
@@ -137,6 +192,8 @@ def parse_command(text: str) -> ParsedCommand:
                     return ParsedCommand(lang, (("get_time", {}),))
                 if intent == "list_all":
                     return ParsedCommand(lang, (("list_tasks", {}), ("list_notes", {})))
+                if intent == "capture_screen":
+                    return ParsedCommand(lang, (("capture_screen", {"target": "active_window"}),))
                 return ParsedCommand(lang, ((intent, {}),))
 
     stripped = unicodedata.normalize("NFC", text).strip()
@@ -150,6 +207,11 @@ def parse_command(text: str) -> ParsedCommand:
                 return ParsedCommand(lang, (("save_memory", {"content": arg, "category": tool.split(":")[1]}),))
             key = "title" if tool == "create_task" else "text"
             return ParsedCommand(lang, ((tool, {key: arg}),))
+
+    for tool, lang, pattern, key, extra in V3_RULES:
+        match = pattern.match(stripped)
+        if match:
+            return ParsedCommand(lang, ((tool, {key: match.group("arg").strip()[:300], **extra}),))
 
     for tool, lang, pattern in ID_RULES:
         match = pattern.match(folded)

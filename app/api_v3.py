@@ -1,0 +1,406 @@
+"""0.3 dashboard API: folders, file explorer/search/upload, permissions, runs/timeline, emergency stop,
+computer control, system, screen, web sources, action history, capabilities.
+
+All routes inherit the security middleware (loopback, session cookie, CSRF + Origin for mutations). Owner
+actions taken here are explicit and authenticated; the model can never call these endpoints.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import re
+from collections.abc import Callable
+from typing import Any, Literal
+
+from fastapi import FastAPI, Query, Request
+from fastapi.responses import Response
+from pydantic import BaseModel, ConfigDict, Field
+
+from .errors import AppError
+from .files.analysis import extractive_summary, key_terms
+from .files.extract import kind_for
+from .permissions.paths import FolderError
+from .tool_errors import ToolError
+from .untrusted import injection_signals
+
+_NAME_RE = re.compile(r"^[^\\/:*?\"<>|\x00-\x1f]{1,200}$")
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class FolderCreate(_Model):
+    path: str = Field(min_length=1, max_length=1024)
+    label: str | None = Field(default=None, max_length=32)
+    access: Literal["read", "readwrite"] = "read"
+    external_ai: bool = False
+    index_enabled: bool = True
+
+
+class FolderPatch(_Model):
+    access: Literal["read", "readwrite"] | None = None
+    external_ai: bool | None = None
+    index_enabled: bool | None = None
+
+
+class ScopePatch(_Model):
+    scope: str = Field(min_length=3, max_length=40)
+    mode: Literal["off", "ask", "allow"]
+
+
+class SessionDecision(_Model):
+    session_id: str = Field(min_length=8, max_length=80)
+    decision: Literal["approve", "reject"]
+
+
+class AppPatch(_Model):
+    id: str = Field(min_length=1, max_length=40, pattern=r"^[a-z0-9_\-]+$")
+    enabled: bool | None = None
+    path: str | None = Field(default=None, max_length=1024)
+    name: str | None = Field(default=None, max_length=80)
+    process: str | None = Field(default=None, max_length=80)
+    accepts: Literal["file", "folder", "folder_or_file", "none"] = "file"
+
+
+class CaptureRequest(_Model):
+    target: Literal["active_window", "screen"] = "screen"
+
+
+class UndoRequest(_Model):
+    batch_id: str = Field(pattern=r"^b_[0-9a-f]{12}$")
+
+
+def _tool_error(exc: ToolError) -> AppError:
+    status = 404 if exc.code in ("not_found", "screenshot_not_found", "window_not_found") else 409 \
+        if exc.code in ("target_exists", "emergency_stop_active") else 422
+    return AppError(status, exc.code)
+
+
+def register_v3_routes(app: FastAPI, services: Callable[[Request], Any], rid: Callable[[Request], str],
+                       rate_limit: Callable[[Any, str], None]) -> None:
+    def hub(request: Request) -> Any:
+        return services(request).hub
+
+    # ---------------------------------------------------------------- capabilities and stop
+    @app.get("/api/capabilities")
+    def capabilities(request: Request) -> dict[str, Any]:
+        h = hub(request)
+        return {**h.capabilities(), "stop": h.stop.status(), "platform": os.name}
+
+    @app.get("/api/stop")
+    def stop_status(request: Request) -> dict[str, Any]:
+        return hub(request).stop.status()
+
+    @app.post("/api/stop")
+    def emergency_stop(request: Request) -> dict[str, Any]:
+        h = hub(request)
+        result = h.stop.stop("ui_stop")
+        for run_id in h.stop.active_runs():
+            h.runs.transition(run_id, "cancelled", error_code="emergency_stop", strict=False)
+        h.audit.record(event_type="emergency_stop", status="ok", request_id=rid(request),
+                       item_count=result["cancelled_runs"])
+        return {**result, "status": h.stop.status()}
+
+    @app.post("/api/stop/rearm")
+    def rearm(request: Request) -> dict[str, Any]:
+        h = hub(request)
+        h.stop.rearm()
+        h.audit.record(event_type="automation_rearmed", status="ok", request_id=rid(request))
+        return h.stop.status()
+
+    # ---------------------------------------------------------------- runs
+    @app.get("/api/runs")
+    def runs_list(request: Request, session_id: str | None = Query(default=None, max_length=80),
+                  limit: int = Query(default=20, ge=1, le=100)) -> dict[str, Any]:
+        return {"runs": hub(request).runs.recent(session_id, limit)}
+
+    @app.get("/api/runs/active")
+    def run_active(request: Request, session_id: str = Query(min_length=8, max_length=80)) -> dict[str, Any]:
+        return {"run": hub(request).runs.active(session_id)}
+
+    @app.get("/api/runs/{run_id}")
+    def run_get(run_id: str, request: Request) -> dict[str, Any]:
+        if not re.fullmatch(r"run_[0-9a-f]{16}", run_id):
+            raise AppError(404, "not_found")
+        run = hub(request).runs.get(run_id)
+        if run is None:
+            raise AppError(404, "not_found")
+        return run
+
+    @app.post("/api/runs/{run_id}/cancel")
+    def run_cancel(run_id: str, request: Request) -> dict[str, Any]:
+        h = hub(request)
+        signalled = h.stop.cancel_run(run_id)
+        with h.db.transaction() as conn:
+            expired = conn.execute("UPDATE pending_actions SET status = 'rejected', decided_at = ? WHERE run_id = ?"
+                                   " AND status = 'pending'", (h.clock().isoformat(), run_id)).rowcount
+        h.runs.transition(run_id, "cancelled", error_code="cancelled_by_user", strict=False)
+        h.audit.record(event_type="run_cancelled", status="ok", request_id=rid(request), item_count=expired)
+        return {"run_id": run_id, "signalled": signalled, "approvals_rejected": expired,
+                "state": h.runs.state(run_id)}
+
+    @app.post("/api/runs/{run_id}/decide-all")
+    def run_decide_all(run_id: str, payload: SessionDecision, request: Request) -> dict[str, Any]:
+        """Task-specific authorization: decide every pending action of ONE run (each still bound to its exact
+        arguments, session and expiry)."""
+        s = services(request)
+        rate_limit(s, rid(request))
+        with s.db.read() as conn:
+            ids = [r["id"] for r in conn.execute("SELECT id FROM pending_actions WHERE run_id = ? AND status = 'pending'"
+                                                 " ORDER BY created_at", (run_id,))]
+        results = []
+        for approval_id in ids:
+            try:
+                outcome = s.approvals.decide(approval_id=approval_id, session_id=payload.session_id,
+                                             decision=payload.decision, request_id=rid(request))
+                results.append({"approval_id": approval_id, "status": outcome.status, "action": outcome.action_status,
+                                "reply": outcome.reply})
+            except AppError as exc:
+                results.append({"approval_id": approval_id, "status": "refused", "error_code": exc.code})
+        return {"run_id": run_id, "results": results, "state": s.hub.runs.state(run_id)}
+
+    # ---------------------------------------------------------------- permissions
+    @app.get("/api/permissions")
+    def permissions(request: Request, lang: str = Query(default="en", pattern="^(en|de|ar)$")) -> dict[str, Any]:
+        return {"scopes": hub(request).scopes.public(lang)}
+
+    @app.patch("/api/permissions")
+    def permissions_patch(payload: ScopePatch, request: Request) -> dict[str, Any]:
+        h = hub(request)
+        try:
+            h.scopes.set(payload.scope, payload.mode)
+        except KeyError:
+            raise AppError(404, "unknown_scope") from None
+        except ValueError:
+            raise AppError(422, "mode_not_allowed_for_scope") from None
+        h.audit.record(event_type="permission_changed", status="ok", request_id=rid(request), tool=payload.scope,
+                       error_code=payload.mode)
+        return {"scopes": h.scopes.public()}
+
+    # ---------------------------------------------------------------- folders
+    @app.get("/api/folders")
+    def folders(request: Request) -> dict[str, Any]:
+        h = hub(request)
+        return {"folders": [f.public() for f in h.folders.list()], "index": h.index.stats()}
+
+    @app.post("/api/folders")
+    def folder_add(payload: FolderCreate, request: Request) -> dict[str, Any]:
+        h = hub(request)
+        try:
+            folder = h.folders.add(path=payload.path, label=payload.label, access=payload.access,
+                                   external_ai=payload.external_ai, index_enabled=payload.index_enabled)
+        except FolderError as exc:
+            raise AppError(422, exc.code) from None
+        h.audit.record(event_type="folder_authorized", status="ok", request_id=rid(request), tool=folder.label,
+                       error_code=folder.access)
+        return {"folder": folder.public()}
+
+    @app.patch("/api/folders/{folder_id}")
+    def folder_patch(folder_id: int, payload: FolderPatch, request: Request) -> dict[str, Any]:
+        h = hub(request)
+        try:
+            folder = h.folders.update(folder_id, **payload.model_dump())
+        except FolderError as exc:
+            raise AppError(404 if exc.code == "folder_not_found" else 422, exc.code) from None
+        h.audit.record(event_type="folder_changed", status="ok", request_id=rid(request), tool=folder.label)
+        return {"folder": folder.public()}
+
+    @app.delete("/api/folders/{folder_id}")
+    def folder_delete(folder_id: int, request: Request) -> dict[str, Any]:
+        h = hub(request)
+        if not h.folders.remove(folder_id):
+            raise AppError(404, "folder_not_found_or_managed")
+        h.audit.record(event_type="folder_revoked", status="ok", request_id=rid(request))
+        return {"removed": True}
+
+    @app.post("/api/folders/{folder_id}/index")
+    async def folder_index(folder_id: int, request: Request) -> dict[str, Any]:
+        h = hub(request)
+        folder = h.folders.get(folder_id)
+        if folder is None:
+            raise AppError(404, "folder_not_found")
+        report = await asyncio.to_thread(h.index.refresh_folder, folder)
+        return report.public()
+
+    # ---------------------------------------------------------------- files (local view, never sent to a model)
+    @app.get("/api/files/list")
+    def files_list(request: Request, path: str = Query(min_length=1, max_length=1024)) -> dict[str, Any]:
+        h = hub(request)
+        try:
+            base = h.guard.resolve(path, kind="dir")
+        except ToolError as exc:
+            raise _tool_error(exc) from None
+        entries = []
+        try:
+            items = sorted(os.scandir(base.path), key=lambda e: (not e.is_dir(follow_symlinks=False), e.name.lower()))
+        except OSError:
+            items = []
+        for entry in items[:500]:
+            if not h.guard.is_listable(entry, base.folder):
+                continue
+            is_dir = entry.is_dir(follow_symlinks=False)
+            try:
+                stat = entry.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            entries.append({"name": entry.name, "path": f"{base.virtual}/{entry.name}", "type": "dir" if is_dir else "file",
+                            "size": None if is_dir else stat.st_size, "kind": None if is_dir else kind_for(entry.name),
+                            "modified": stat.st_mtime})
+        return {"path": base.virtual, "folder": base.folder.public(), "entries": entries}
+
+    @app.get("/api/files/search")
+    async def files_search(request: Request, q: str = Query(default="", max_length=300),
+                           folder: str | None = Query(default=None, max_length=1024),
+                           mode: Literal["auto", "name", "content", "semantic"] = "auto") -> dict[str, Any]:
+        h = hub(request)
+        try:
+            folders = [h.guard.resolve(folder, kind="dir").folder] if folder else h.folders.list()
+        except ToolError as exc:
+            raise _tool_error(exc) from None
+        for f in folders:
+            if f.index_enabled:
+                await asyncio.to_thread(h.index.refresh_folder, f, time_budget_s=20)
+        hits = h.index.search(q, folder_ids=[f.id for f in folders], mode=mode, limit=30)
+        return {"results": hits}
+
+    @app.get("/api/files/document")
+    async def files_document(request: Request, path: str = Query(min_length=1, max_length=1024)) -> dict[str, Any]:
+        h = hub(request)
+        try:
+            resolved = h.guard.resolve(path, kind="file")
+            doc = await asyncio.to_thread(h.index.ensure, resolved)
+        except ToolError as exc:
+            raise _tool_error(exc) from None
+        chunks = [dict(c) for c in h.index.chunks(doc["id"])]
+        text = "\n".join(c["text"] for c in chunks if c["kind"] == "text")
+        return {"document": doc, "summary": extractive_summary(chunks, max_sentences=5), "key_terms": key_terms(text, 12),
+                "injection_signals": injection_signals(text[:200_000])}
+
+    @app.post("/api/files/upload")
+    async def files_upload(request: Request, name: str = Query(min_length=1, max_length=200)) -> dict[str, Any]:
+        h = hub(request)
+        settings = h.settings
+        if not _NAME_RE.fullmatch(name) or name.startswith(".") or name.strip() != name:
+            raise AppError(422, "invalid_file_name")
+        if kind_for(name) is None:
+            raise AppError(422, "unsupported_type")
+        body = await request.body()
+        if len(body) > settings.upload_max_mb * 1024 * 1024:
+            raise AppError(413, "payload_too_large")
+        if not body:
+            raise AppError(422, "empty_file")
+        folder = h.folders.by_label("uploads")
+        if folder is None:
+            raise AppError(503, "uploads_folder_unavailable")
+        stem, dot, ext = name.rpartition(".")
+        candidate, n = name, 2
+        while os.path.lexists(os.path.join(folder.path, candidate)):
+            candidate = f"{stem} ({n}).{ext}" if dot else f"{name} ({n})"
+            n += 1
+        target = h.guard.resolve(f"uploads/{candidate}", write=True, must_exist=False)
+        with open(target.path, "xb") as fh:
+            fh.write(body)
+        try:
+            doc = await asyncio.to_thread(h.index.ensure, target)
+        except ToolError as exc:
+            raise _tool_error(exc) from None
+        chunks = [dict(c) for c in h.index.chunks(doc["id"])]
+        h.audit.record(event_type="file_uploaded", status="ok", request_id=rid(request), tool=doc["kind"])
+        return {"document": doc, "summary": extractive_summary(chunks, max_sentences=5)}
+
+    @app.get("/api/files/history")
+    def files_history(request: Request) -> dict[str, Any]:
+        return {"operations": hub(request).files.history(80)}
+
+    @app.post("/api/files/undo")
+    async def files_undo(payload: UndoRequest, request: Request) -> dict[str, Any]:
+        h = hub(request)
+        try:
+            result = await asyncio.to_thread(h.files.undo, payload.batch_id)
+        except ToolError as exc:
+            raise _tool_error(exc) from None
+        h.audit.record(event_type="file_undo", status="ok", request_id=rid(request), item_count=len(result["results"]))
+        return result
+
+    # ---------------------------------------------------------------- computer, system, screen
+    @app.get("/api/computer")
+    async def computer(request: Request) -> dict[str, Any]:
+        h = hub(request)
+        status = h.desktop.status()
+        windows = None
+        if h.desktop.available:
+            try:
+                windows = await asyncio.to_thread(h.desktop.windows)
+            except ToolError:
+                windows = None
+        return {"status": status, "apps": h.desktop.apps(), "windows": windows, "history": list(h.desktop.history)[:50]}
+
+    @app.patch("/api/computer/apps")
+    def computer_apps(payload: AppPatch, request: Request) -> dict[str, Any]:
+        h = hub(request)
+        try:
+            apps = h.desktop.configure_app(payload.id, enabled=payload.enabled, path=payload.path, name=payload.name,
+                                           process=payload.process, accepts=payload.accepts)
+        except ToolError as exc:
+            raise _tool_error(exc) from None
+        h.audit.record(event_type="app_allowlist_changed", status="ok", request_id=rid(request), tool=payload.id)
+        return {"apps": apps}
+
+    @app.get("/api/system")
+    async def system(request: Request) -> dict[str, Any]:
+        return await asyncio.to_thread(hub(request).extras["system"].snapshot)
+
+    @app.get("/api/screen")
+    def screen(request: Request) -> dict[str, Any]:
+        h = hub(request)
+        return {"status": h.vision.status(), "shots": h.vision.recent()}
+
+    @app.post("/api/screen/capture")
+    async def screen_capture(payload: CaptureRequest, request: Request) -> dict[str, Any]:
+        h = hub(request)
+
+        class _Ctx:
+            run_id = None
+            request_id = rid(request)
+            cancel = None
+
+        try:
+            shot = await asyncio.to_thread(h.vision.capture, _Ctx(), payload.target, None)
+        except ToolError as exc:
+            raise _tool_error(exc) from None
+        return shot
+
+    @app.get("/api/screen/{shot_id}.png")
+    def screen_image(shot_id: str, request: Request) -> Response:
+        if not re.fullmatch(r"shot_[0-9a-f]{12}", shot_id):
+            raise AppError(404, "not_found")
+        try:
+            png = hub(request).vision.image_bytes(shot_id, max_px=1600)
+        except ToolError as exc:
+            raise _tool_error(exc) from None
+        return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+    @app.delete("/api/screen/{shot_id}")
+    def screen_delete(shot_id: str, request: Request) -> dict[str, Any]:
+        if not re.fullmatch(r"shot_[0-9a-f]{12}", shot_id):
+            raise AppError(404, "not_found")
+        return {"deleted": hub(request).vision.delete(shot_id)}
+
+    # ---------------------------------------------------------------- web and actions
+    @app.get("/api/web/sources")
+    def web_sources(request: Request, run_id: str | None = Query(default=None, max_length=40)) -> dict[str, Any]:
+        return {"sources": hub(request).web.sources(run_id)}
+
+    @app.get("/api/actions")
+    def actions(request: Request, limit: int = Query(default=60, ge=1, le=300)) -> dict[str, Any]:
+        h = hub(request)
+        with h.db.read() as conn:
+            rows = conn.execute("SELECT timestamp, event_type, status, tool, agent, error_code, request_id FROM audit_events"
+                                " WHERE event_type IN ('tool_call', 'approval_decision', 'screen_capture', 'emergency_stop',"
+                                " 'external_transfer', 'file_undo', 'folder_authorized', 'permission_changed',"
+                                " 'run_cancelled', 'automation_rearmed', 'file_uploaded')"
+                                " ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        return {"actions": [dict(r) for r in rows], "desktop": list(h.desktop.history)[:30],
+                "files": h.files.history(30)}

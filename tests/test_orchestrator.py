@@ -45,9 +45,9 @@ def browser_for(tmp_path: Path, provider: Scripted, **settings: object) -> Brows
     return Browser(create_app(make_settings(tmp_path, **settings), provider=provider, clock=FakeClock()))
 
 
-def test_loop_stops_after_four_tool_rounds(tmp_path: Path) -> None:
+def test_loop_stops_after_max_tool_rounds(tmp_path: Path) -> None:
     provider = Scripted(call("get_time"))  # a model that never stops calling tools
-    b = browser_for(tmp_path, provider)
+    b = browser_for(tmp_path, provider, max_tool_rounds=4)
     reply = b.ok("loop forever")
     assert reply["partial"] is True and reply["error_code"] == "max_tool_rounds"
     assert len(reply["actions"]) == 4

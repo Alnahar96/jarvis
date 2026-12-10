@@ -54,6 +54,7 @@ class ApprovalService:
         self._settings = settings
         self._audit = audit
         self._clock = clock
+        self.hub: Any = None  # 0.3 ServiceHub (set by create_app)
 
     def create(
         self,
@@ -64,25 +65,35 @@ class ApprovalService:
         args: ToolArgs,
         lang: str,
         reason: str = "confirmation_required",
+        run_id: str | None = None,
+        external_provider: bool = False,
     ) -> dict[str, Any]:
-        """Create a pending action. Raises ToolError if the target does not exist."""
+        """Create a pending action. Raises ToolError if the target does not exist (or its plan is invalid)."""
         args_json = _args_json(args)
         now = self._clock()
         expires = now + timedelta(seconds=self._settings.approval_ttl_s)
         approval_id = new_approval_id()
+        preview = None
+        if spec.preview is not None:  # e.g. the exact list of file operations, computed before anything changes
+            pctx = ToolContext(conn=None, settings=self._settings, clock=self._clock, session_id=session_id,
+                               services=self.hub, run_id=run_id, lang=lang, db=self._db,
+                               external_provider=external_provider)
+            preview = spec.preview(pctx, args, lang)
+        if spec.transactional:
+            summary = None
+        else:
+            sctx = ToolContext(conn=None, settings=self._settings, clock=self._clock, session_id=session_id,
+                               services=self.hub, run_id=run_id, lang=lang, db=self._db)
+            summary = self._summary(sctx, spec, args, lang, args_json, reason)
         with self._db.transaction() as conn:
-            ctx = ToolContext(conn=conn, settings=self._settings, clock=self._clock, session_id=session_id)
-            if spec.summarize is not None:
-                summary = spec.summarize(ctx, args, lang)
-            else:  # an ALLOW_WITH_INTENT tool escalated by a guard or by untrusted context
-                summary = t(lang, "summary_generic", tool=spec.name, args=args_json)
-            label = t(lang, f"label_{reason}", default="")
-            if label:
-                summary = f"{label}: {summary}"
+            if summary is None:
+                ctx = ToolContext(conn=conn, settings=self._settings, clock=self._clock, session_id=session_id,
+                                  services=self.hub, run_id=run_id, lang=lang, db=self._db)
+                summary = self._summary(ctx, spec, args, lang, args_json, reason)
             conn.execute(
                 "INSERT INTO pending_actions (id, session_id, request_id, tool, args_json, args_hash,"
-                " summary, lang, status, created_at, expires_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
+                " summary, lang, status, created_at, expires_at, run_id, preview_json)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)",
                 (
                     approval_id,
                     session_id,
@@ -94,10 +105,29 @@ class ApprovalService:
                     lang,
                     iso(now),
                     iso(expires),
+                    run_id,
+                    json.dumps(preview, ensure_ascii=False, default=str) if preview is not None else None,
                 ),
             )
-        return {"id": approval_id, "summary": summary, "expires_at": iso(expires), "tool": spec.name,
-                "reason": reason}
+        public = {"id": approval_id, "summary": summary, "expires_at": iso(expires), "tool": spec.name,
+                  "reason": reason}
+        if preview is not None:
+            public["preview"] = preview
+        if self.hub is not None and run_id:
+            self.hub.runs.event(run_id, "approval_requested", tool=spec.name, status="pending",
+                                detail={"approval": approval_id, "reason": reason})
+        return public
+
+    @staticmethod
+    def _summary(ctx: ToolContext, spec: ToolSpec, args: ToolArgs, lang: str, args_json: str, reason: str) -> str:
+        if spec.summarize is not None:
+            summary = spec.summarize(ctx, args, lang)
+        else:  # an ALLOW_WITH_INTENT tool escalated by a guard or by untrusted context
+            summary = t(lang, "summary_generic", tool=spec.name, args=args_json[:300])
+        label = t(lang, f"label_{reason.split(':')[0]}", default="")
+        if label:
+            summary = f"{label}: {summary}"
+        return summary
 
     def decide(
         self, *, approval_id: str, session_id: str, decision: str, request_id: str
@@ -105,6 +135,7 @@ class ApprovalService:
         expired = False
         refusal: AppError | None = None
         outcome: ApprovalOutcome | None = None
+        deferred: Any = None
 
         with self._db.transaction() as conn:
             row = conn.execute("SELECT * FROM pending_actions WHERE id = ?", (approval_id,)).fetchone()
@@ -128,6 +159,9 @@ class ApprovalService:
                 spec = self._registry.get(row["tool"])
                 if spec is None or spec.permission is Permission.DENY:
                     refusal = AppError(409, "approval_invalid")
+                elif not spec.transactional:
+                    deferred = self._claim(conn, row, decision)  # mark decided; execute outside the transaction
+                    outcome = None
                 else:
                     outcome = self._apply(conn, row, spec, decision)
 
@@ -140,7 +174,10 @@ class ApprovalService:
             self._audit.record(event_type="approval_decision", status="refused", request_id=request_id,
                                tool=tool_name, error_code=refusal.code)
             raise refusal
+        if deferred is not None:
+            outcome = self._execute_deferred(deferred, request_id)
         assert outcome is not None
+        self._update_run(row, outcome)
         self._audit.record(event_type="approval_decision", status=outcome.status, request_id=request_id,
                            tool=outcome.tool)
         if outcome.status == "approved":
@@ -163,7 +200,7 @@ class ApprovalService:
 
         args = spec.args_model.model_validate(json.loads(row["args_json"]))
         ctx = ToolContext(conn=conn, settings=self._settings, clock=self._clock, session_id=row["session_id"],
-                          approved=True)
+                          approved=True, services=self.hub, db=self._db, lang=row["lang"])
         conn.execute("SAVEPOINT tool_exec")
         try:
             output = spec.handler(ctx, args)
@@ -179,3 +216,70 @@ class ApprovalService:
         )
         return ApprovalOutcome(row["id"], row["session_id"], spec.name, "approved", status, output,
                                error_code, format_tool_result(lang, result))
+
+    # ------------------------------------------------------------------ 0.3: tools outside DB transactions
+    def _claim(self, conn: Any, row: Any, decision: str) -> dict[str, Any]:
+        new_status = "approved" if decision == "approve" else "rejected"
+        cur = conn.execute("UPDATE pending_actions SET status = ?, decided_at = ? WHERE id = ? AND status = 'pending'",
+                           (new_status, iso(self._clock()), row["id"]))
+        if cur.rowcount != 1:
+            raise AppError(409, "approval_already_used")
+        return {**dict(row), "new_status": new_status}
+
+    def _execute_deferred(self, row: dict[str, Any], request_id: str) -> ApprovalOutcome:
+        from .tools.executor import execute_tool
+
+        spec = self._registry.get(row["tool"])
+        assert spec is not None
+        lang = row["lang"]
+        if row["new_status"] == "rejected":
+            return ApprovalOutcome(row["id"], row["session_id"], spec.name, "rejected", "rejected", None, None,
+                                   t(lang, "rejected"))
+        args = spec.args_model.model_validate(json.loads(row["args_json"]))
+        preview = json.loads(row["preview_json"]) if row.get("preview_json") else None
+        run_id = row.get("run_id")
+        hub = self.hub
+        token = hub.stop.token(f"{run_id or 'approval'}:{row['id']}") if hub is not None else None
+        if hub is not None and run_id:
+            hub.runs.transition(run_id, "executing", strict=False)
+        try:
+            if spec.automation and hub is not None and hub.stop.latched:
+                raise ToolError("emergency_stop_active")
+            output = execute_tool(self._db, spec, args, settings=self._settings, clock=self._clock,
+                                  session_id=row["session_id"], services=hub, request_id=request_id, run_id=run_id,
+                                  cancel=token, lang=lang, approved=True, preview=preview)
+            status, error_code = "ok", None
+        except ToolError as exc:
+            output, status, error_code = None, "error", exc.code
+        finally:
+            if hub is not None and token is not None:
+                hub.stop.release(token.run_id or "")
+                if spec.category == "desktop":
+                    hub.desktop.end(run_id)
+        result = ToolResult(call_id=row["id"], name=spec.name, arguments=args.model_dump(mode="json"),
+                            status=status, output=output, error_code=error_code)  # type: ignore[arg-type]
+        return ApprovalOutcome(row["id"], row["session_id"], spec.name, "approved", status, output, error_code,
+                               format_tool_result(lang, result))
+
+    def _update_run(self, row: Any, outcome: ApprovalOutcome) -> None:
+        hub = self.hub
+        run_id = row["run_id"] if row is not None and "run_id" in row.keys() else None
+        if hub is None or not run_id:
+            return
+        runs = hub.runs
+        verified = (outcome.output or {}).get("verified") if outcome.output else None
+        runs.event(run_id, "approval_decided", tool=outcome.tool, status=outcome.status,
+                   detail={"approval": outcome.approval_id, "result": outcome.action_status})
+        if outcome.status == "approved":
+            runs.transition(run_id, "executing", strict=False)
+            runs.event(run_id, "tool", tool=outcome.tool, status=outcome.action_status,
+                       detail={"error": outcome.error_code, "verified": verified, "after_approval": True},
+                       count_action=True)
+            if outcome.action_status == "ok" and verified is not None:
+                runs.transition(run_id, "verifying", strict=False)
+                runs.event(run_id, "verify", tool=outcome.tool, status="verified" if verified else "not_verified")
+        if runs.pending_approvals(run_id) == 0 and runs.state(run_id) not in ("completed", "failed", "cancelled"):
+            if outcome.status == "approved" and outcome.action_status == "error":
+                runs.transition(run_id, "failed", error_code=outcome.error_code, strict=False)
+            else:
+                runs.transition(run_id, "completed", strict=False)

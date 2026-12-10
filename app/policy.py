@@ -10,9 +10,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ValidationError
+
+from .permissions.scopes import scope_decision
 
 if TYPE_CHECKING:
     from .tools.registry import ToolRegistry, ToolSpec
@@ -68,6 +71,13 @@ class TurnContext:
     direct_user_message: bool
     untrusted_content_in_context: bool = False
     user_message: str = ""
+    # --- 0.3
+    scope_modes: Mapping[str, str] | None = None  # owner's scope settings for this turn
+    external_provider: bool = False  # results go to a cloud model
+    automation_stopped: bool = False  # emergency stop latched
+    services: Any = None
+    trusted_urls: frozenset[str] = frozenset()  # URLs the owner typed in this message
+    run_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -93,14 +103,30 @@ def evaluate(
     except ValidationError:
         return PolicyResult(Decision.DENY, "invalid_arguments", spec)
 
+    if spec.permission is Permission.DENY:
+        return PolicyResult(Decision.DENY, "denied_by_policy", spec)
+    if spec.automation and turn.automation_stopped:
+        return PolicyResult(Decision.DENY, "emergency_stop_active", spec)
+
+    # 0.3 scopes: the owner's per-capability modes (off / ask / allow), enforced here in code.
+    required = set(spec.scopes)
+    if spec.scope_fn is not None:
+        required |= set(spec.scope_fn(args, turn))
+    scope_mode, culprit = scope_decision(required, turn.scope_modes)
+    if scope_mode == "off":
+        return PolicyResult(Decision.DENY, f"scope_off:{culprit}", spec)
+
     if spec.guard is not None:
         tightened = spec.guard(args, turn)
         if tightened is not None:
             kind, reason = tightened
             if kind == "deny":
                 return PolicyResult(Decision.DENY, reason, spec)
-            if kind == "confirm" and spec.permission is not Permission.DENY:
+            if kind == "confirm":
                 return PolicyResult(Decision.CONFIRM, reason, spec, args)
+
+    if scope_mode == "ask":
+        return PolicyResult(Decision.CONFIRM, f"scope_ask:{culprit}", spec, args)
 
     if spec.permission is Permission.ALLOW:
         return PolicyResult(Decision.ALLOW, "allowed", spec, args)

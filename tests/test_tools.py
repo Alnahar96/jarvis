@@ -42,11 +42,27 @@ def run(db: Database, cfg: Settings, name: str, raw: dict, clock=None, key=None,
 
 
 # ------------------------------------------------------------------ schemas
+V3_TOOLS = [
+    "analyze_errors", "analyze_project", "analyze_screenshot", "apply_code_change", "ask_documents", "browser_click",
+    "browser_fill", "browser_open", "browser_read", "browser_submit", "capture_screen", "compare_documents",
+    "compare_versions", "copy_file", "copy_to_clipboard", "create_folder", "create_project_report", "create_report",
+    "create_research_report", "create_zip", "documentation_gaps", "download_file", "explain_code", "extract_archive",
+    "extract_info", "extract_tables", "fetch_page", "file_info", "find_code_issues", "find_duplicates", "focus_window",
+    "generate_document", "git_diff", "git_log", "git_status", "index_folder", "inspect_archive", "install_dependencies",
+    "invoke_control", "launch_app", "list_apps", "list_authorized_folders", "list_folder", "list_windows",
+    "locate_on_screen", "mouse_click", "move_file", "open_path", "organize_folder", "press_keys",
+    "propose_code_change", "propose_organization", "read_clipboard", "read_document", "rename_file",
+    "research_topic", "run_tests", "running_apps", "search_files", "set_control_text", "set_volume", "study_material",
+    "summarize_document", "system_status", "trash_files", "type_text", "undo_file_batch", "web_search",
+    "window_elements", "window_state", "write_text_file",
+]
+
+
 def test_registry_contains_exactly_the_expected_tools() -> None:
     assert build_default_registry().names() == sorted([
         "get_time", "create_task", "list_tasks", "complete_task",
         "save_note", "list_notes", "delete_note", "clear_history",
-        "search_memory", "list_memories", "save_memory", "forget_memory",
+        "search_memory", "list_memories", "save_memory", "forget_memory", *V3_TOOLS,
     ])
     # no dangerous capabilities were added
     assert not {"run_shell", "read_file", "write_file", "fetch_url", "send_email"} & set(build_default_registry().names())
