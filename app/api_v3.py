@@ -217,7 +217,10 @@ def register_v3_routes(app: FastAPI, services: Callable[[Request], Any], rid: Ca
                             source=active.name if outcome.reply_source == "provider" else "system",
                             request_id=rid(request), clock=s.clock)
         s.audit.record(event_type="run_resume", status="ok", request_id=rid(request))
+        from .providers import describe
+
         return {"run_id": run_id, "run_state": state, "reply": outcome.reply, "reply_source": outcome.reply_source,
+                "provider": describe(active),
                 "actions": [a.public() for a in outcome.actions], "awaiting_approval": outcome.awaiting,
                 "paused": outcome.paused, "partial": outcome.partial, "error_code": outcome.error_code}
 
@@ -530,8 +533,10 @@ async def continue_run(s: Any, run_id: str, rid: str, session_id: str) -> dict[s
                 add_message(conn, session_id=session_id, role="assistant", content=continuation.reply,
                             source=active.name if continuation.reply_source == "provider" else "system",
                             request_id=rid, clock=s.clock)
+        from .providers import describe
+
         result["continuation"] = {
-            "reply": continuation.reply, "reply_source": continuation.reply_source,
+            "reply": continuation.reply, "reply_source": continuation.reply_source, "provider": describe(active),
             "actions": [a.public() for a in continuation.actions], "run_state": state,
             "awaiting_approval": continuation.awaiting, "paused": continuation.paused,
             "partial": continuation.partial, "error_code": continuation.error_code,

@@ -192,7 +192,7 @@ def build_report(run: dict[str, Any], events: list[dict[str, Any]], state: Engin
     """What happened, from tool results and the timeline only (never from the model's wording)."""
     actions: list[dict[str, Any]] = []
     for e in events:
-        if e.get("kind") != "tool":
+        if e.get("kind") != "tool" or e.get("tool") == "update_plan":  # plan bookkeeping is not an action
             continue
         detail: dict[str, Any] = {}
         if e.get("detail"):

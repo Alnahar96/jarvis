@@ -701,7 +701,7 @@ document.addEventListener("jarvis:continued", (event) => {
 function showContinuation(cont, requestId) {
   if (!cont || !cont.reply) return;
   addMessage({ role: "assistant", content: cont.reply, source: cont.reply_source === "provider" ? "provider" : "system",
-    requestId, actions: cont.actions, error: false });
+    provider: cont.provider, requestId, actions: cont.actions, error: false });
   if (cont.actions) logActivity(requestId, cont.actions);
   maybeSpeak(cont.reply);
 }
