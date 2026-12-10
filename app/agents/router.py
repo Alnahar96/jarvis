@@ -57,7 +57,7 @@ _RULES.update({
     ],
     "computer_control": [
         (re.compile(r"\b(open|launch|start) (vs ?code|visual studio code|notepad|explorer|calculator|word|excel|"
-                    r"powerpoint|the app|app|application)\b|\b(window|minimi[sz]e|maximi[sz]e|volume|clipboard)\b"), 2.5),
+                    r"powerpoint|the app|app|application)\b|\b(windows?|minimi[sz]e|maximi[sz]e|volume|clipboard)\b"), 2.5),
         (re.compile(r"\b(offne|starte) (vs ?code|notepad|editor|explorer|rechner|word|excel|powerpoint)\b|"
                     r"\b(fenster|minimieren|maximieren|lautstarke|zwischenablage)\b"), 2.5),
         (re.compile(r"(افتح (vs ?code|برنامج|تطبيق|المفكره)|شغل (برنامج|تطبيق)|نافذه|النوافذ|مستوى الصوت|الحافظه)"), 2.5),

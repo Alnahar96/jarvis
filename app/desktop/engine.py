@@ -74,6 +74,7 @@ class ComputerControl:
         self._sessions: dict[str, dict[str, Any]] = {}
         self._overlay: subprocess.Popen[str] | None = None
         self.last_error: str | None = None
+        self.launch_wait_s = 20.0  # how long a started application may take to show its window
 
     # ------------------------------------------------------------------ setup
     def _load_backend(self) -> Any:
@@ -358,12 +359,13 @@ class ComputerControl:
                     return w
             return None
 
-        window = self._wait(ctx, appeared, 20.0)
+        window = self._wait(ctx, appeared, self.launch_wait_s)
         verified = window is not None
         self._log(ctx, "launch", app["name"], "ok" if verified else "unverified", verified)
         return {"app": app["name"], "pid": pid, "opened": target_path, "verified": verified,
                 "window": window.public() if window else None,
-                "note": None if verified else "no matching window appeared within 20 s (application failure or slow start)"}
+                "note": None if verified else f"no matching window appeared within {self.launch_wait_s:.0f} s "
+                        "(application failure or slow start)"}
 
     def open_path(self, ctx: Any, target_path: str) -> dict[str, Any]:
         resolved = self.hub.guard.resolve(target_path)
@@ -374,7 +376,7 @@ class ComputerControl:
         self._call(self.backend.open_path, str(resolved.path))
         name = resolved.path.stem.lower() if resolved.path.is_file() else resolved.path.name.lower()
         window = self._wait(ctx, lambda ws: next((w for w in ws if w.handle not in before and name in w.title.lower()),
-                                                 None), 15.0)
+                                                 None), min(15.0, self.launch_wait_s))
         self._log(ctx, "open", resolved.virtual, "ok" if window else "unverified", window is not None)
         return {"opened": resolved.virtual, "verified": window is not None,
                 "window": window.public() if window else None}

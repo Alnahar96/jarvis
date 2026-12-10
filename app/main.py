@@ -623,6 +623,9 @@ def _finish_run(runs: Any, run_id: str, outcome: Any, token: Any) -> str:
         state, code = "awaiting_approval", None
     elif outcome.partial or outcome.error_code:
         state, code = "failed", outcome.error_code
+    elif outcome.actions and not any(a.status == "ok" for a in outcome.actions):
+        # Every requested action was denied or failed: the task did not get done.
+        state, code = "failed", next((a.error_code for a in outcome.actions if a.error_code), "no_action_succeeded")
     else:
         state, code = "completed", None
     if runs.state(run_id) == "planning" and state == "awaiting_approval":

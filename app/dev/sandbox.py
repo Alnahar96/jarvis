@@ -36,7 +36,7 @@ from ..tool_errors import ToolError
 from .logs import parse_errors
 
 COPY_SKIP = {".git", ".hg", ".svn", "node_modules", ".venv", "venv", "env", "__pycache__", ".mypy_cache",
-             ".pytest_cache", ".ruff_cache", ".tox", "dist", "build", ".idea", ".vs", ".vscode", "data"}
+             ".pytest_cache", ".ruff_cache", ".tox", "dist", "build", ".idea", ".vs", ".vscode"}
 MAX_COPY_BYTES = 300 * 1024 * 1024
 SAFE_ENV = ("PATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE",
             "LANG", "LC_ALL", "TZ")
