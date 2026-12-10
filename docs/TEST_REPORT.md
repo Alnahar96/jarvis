@@ -25,7 +25,8 @@
 | `ruff check --select F,E9,B006,B008 app tests scripts` | clean (includes the untested Windows modules) |
 | Cold start / memory | 0.56 s to `/health`, RSS 65 MB |
 | Fake-mode latency incl. HTTP (demo, n=15) | median 59 ms, p95 78 ms (more database writes per round for checkpoints) |
-| Clean install from the zip | see the final delivery note (fresh venv + `pip install -e ".[dev,browser]" -c constraints.txt` + acceptance) |
+| Clean install from `jarvis-0.4.0.zip` (fresh venv, `pip install -e ".[dev,browser]" -c constraints.txt`) | acceptance: AUTOMATED CRITERIA MET, 473 passed / 0 failed / 2 skipped; UI check 12/12 |
+| Upgrade with real data | database created by the **0.3.0 release code** (schema 4: task, note, 3 runs with 25 timeline events, one run waiting for approval) opened by 0.4.0 → schema 5, all rows and events kept; the old waiting run is not resumable (no checkpoint) but its approval can still be decided |
 
 ## New tests in 0.4 (50)
 | File | Tests | What | Evidence |
