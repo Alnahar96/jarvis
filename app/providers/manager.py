@@ -52,6 +52,14 @@ class ProviderManager:
             from .fake import FakeProvider
 
             return FakeProvider()
+        if name == "ollama":
+            from .ollama import OllamaProvider
+
+            if not model:
+                raise ProviderError("provider_not_configured")
+            return OllamaProvider(self.settings.ollama_url, model, transport=self._transport,
+                                  max_retries=self.settings.provider_max_retries,
+                                  timeout_s=self.settings.ollama_timeout_s, temperature=self.settings.temperature)
         key = self.settings.api_key(name)
         if not key or model is None:
             raise ProviderError("provider_not_configured")
@@ -110,11 +118,12 @@ class ProviderManager:
 
     def status(self) -> dict[str, Any]:
         providers = []
-        for name in ("fake", "gemini", "openai"):
+        for name in ("fake", "gemini", "openai", "ollama"):
             problem = provider_problem(self.settings, name)
             providers.append({
                 "name": name,
-                "configured": name == "fake" or bool(self.settings.api_key(name)),
+                "configured": name == "fake" or bool(self.settings.api_key(name))
+                or (name == "ollama" and bool(self.settings.ollama_model)),
                 "billable": is_billable(self.settings, name),
                 "selectable": problem is None,
                 "reason": problem,

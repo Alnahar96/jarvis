@@ -1,0 +1,113 @@
+"""Optional local AI provider: Ollama (0.4). Free, runs on this computer, nothing leaves the machine.
+
+Documented API this adapter relies on (docs.ollama.com/api/chat, checked 2026-12-10):
+- POST {base}/api/chat with {"model", "messages", "tools", "stream": false}; default base http://localhost:11434.
+- tools: [{"type": "function", "function": {"name", "description", "parameters"}}].
+- Tool calls arrive in message.tool_calls[].function {name, arguments (JSON object)}; content may be empty.
+- Results go back as messages {"role": "tool", "content": "..."} after the assistant message with tool_calls.
+- Token counts: prompt_eval_count (input) and eval_count (output). GET {base}/api/tags lists local models.
+
+Small local models (3-8B parameters) follow tool schemas less reliably than Gemini; every proposal still passes
+the same policy, scopes and approvals. On a low-end laptop expect slow answers: the run pauses at the request
+deadline and can be continued.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import json
+import urllib.parse
+from typing import Any
+
+from .base import ProviderError, ProviderRequest, ProviderResponse, ToolCall
+from .http import Transport, request_json, urllib_transport
+from .schema import compact_schema
+
+DEFAULT_URL = "http://127.0.0.1:11434"
+
+
+def is_local(url: str) -> bool:
+    host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+class OllamaProvider:
+    name = "ollama"
+    kind = "real"
+
+    def __init__(self, base_url: str, model: str, *, transport: Transport | None = None, max_retries: int = 1,
+                 timeout_s: float = 120.0, temperature: float | None = None) -> None:
+        if not model:
+            raise ProviderError("provider_not_configured")
+        self.base = base_url.rstrip("/")
+        self.model = model
+        self.external = not is_local(self.base)  # a remote Ollama server means data leaves this machine
+        self.timeout_s = timeout_s
+        self._transport = transport or urllib_transport
+        self._max_retries = max_retries
+        self._temperature = temperature
+
+    def build_body(self, request: ProviderRequest) -> dict[str, Any]:
+        messages: list[dict[str, Any]] = []
+        if request.system:
+            messages.append({"role": "system", "content": request.system})
+        messages += [{"role": m.role, "content": m.content} for m in request.messages]
+        for trace in request.rounds:
+            messages.append({"role": "assistant", "content": trace.text or "",
+                             "tool_calls": [{"function": {"name": c.name, "arguments":
+                                                          c.arguments if isinstance(c.arguments, dict) else {}}}
+                                            for c in trace.calls]})
+            for result in trace.results:
+                messages.append({"role": "tool", "content": json.dumps(result.for_model(), ensure_ascii=False)})
+        options: dict[str, Any] = {"num_predict": request.max_output_tokens}
+        temperature = request.temperature if request.temperature is not None else self._temperature
+        if temperature is not None:
+            options["temperature"] = temperature
+        body: dict[str, Any] = {"model": self.model, "messages": messages, "stream": False, "options": options}
+        if request.tools and request.tool_choice != "none":
+            tools = request.tools
+            if request.tool_choice not in ("auto", "required"):  # no forced tool choice in Ollama: offer only it
+                tools = tuple(t for t in request.tools if t["name"] == request.tool_choice) or request.tools
+            body["tools"] = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
+                                                               "parameters": compact_schema(t["input_schema"])}}
+                             for t in tools]
+        return body
+
+    def parse(self, data: dict[str, Any], round_no: int = 0) -> ProviderResponse:
+        if not isinstance(data, dict) or data.get("error"):
+            raise ProviderError("provider_error")
+        message = data.get("message") or {}
+        calls = []
+        for index, item in enumerate(message.get("tool_calls") or []):
+            fn = (item or {}).get("function") or {}
+            arguments: Any = fn.get("arguments", {})
+            if isinstance(arguments, str):
+                try:
+                    arguments = json.loads(arguments)
+                except json.JSONDecodeError:
+                    arguments = {"__unparseable_arguments__": True}
+            calls.append(ToolCall(id=f"ollama_{round_no}_{index}", name=str(fn.get("name", "")), arguments=arguments))
+        text = (message.get("content") or "").strip() or None
+        if not calls and not text:
+            raise ProviderError("provider_empty_response")
+        return ProviderResponse(text=text, tool_calls=tuple(calls), input_tokens=int(data.get("prompt_eval_count") or 0),
+                                output_tokens=int(data.get("eval_count") or 0), model=data.get("model") or self.model)
+
+    async def complete(self, request: ProviderRequest) -> ProviderResponse:
+        data = await request_json(self._transport, "POST", f"{self.base}/api/chat",
+                                  {"Content-Type": "application/json; charset=utf-8"}, self.build_body(request),
+                                  timeout=self.timeout_s, max_retries=self._max_retries)
+        return self.parse(data, request.round)
+
+    async def check(self) -> dict[str, Any]:
+        """Connection test without generating anything: list the locally installed models."""
+        data = await request_json(self._transport, "GET", f"{self.base}/api/tags", {}, None, timeout=10.0,
+                                  max_retries=0)
+        names = [m.get("name") for m in (data or {}).get("models", []) if isinstance(m, dict)]
+        return {"reachable": True, "model_available": self.model in names or f"{self.model}:latest" in names,
+                "local_models": names[:30], "external": self.external}

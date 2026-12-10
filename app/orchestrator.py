@@ -799,7 +799,9 @@ class Orchestrator:
                     if engine is not None:
                         engine.provider_calls += 1
                     response = await self._call_provider(
-                        provider, request, min(settings.provider_timeout_s, remaining), request_id, config.agent
+                        provider, request,
+                        min(getattr(provider, "timeout_s", None) or settings.provider_timeout_s, remaining),
+                        request_id, config.agent,
                     )
                     break
                 except ProviderFailure as failure:

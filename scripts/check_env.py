@@ -125,6 +125,41 @@ def check_v3() -> None:
                "network namespace (unshare -rn)" if ok else "socket guard only (no user namespaces)")
 
 
+def check_v4() -> None:
+    """0.4: optional multilingual embeddings, optional local AI (Ollama), first-run setup."""
+    env = {}
+    env_file = ROOT / ".env"
+    if env_file.exists():
+        for line in env_file.read_text(encoding="utf-8", errors="replace").splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                key, _, value = line.partition("=")
+                env[key.strip()] = value.strip()
+    has_fastembed = importlib.util.find_spec("fastembed") is not None
+    if env.get("JARVIS_EMBEDDINGS") == "local":
+        report("PASS" if has_fastembed else "WARN", "Multilingual search model",
+               "enabled (model downloads once on first use)" if has_fastembed
+               else "enabled in .env but fastembed missing -> install.ps1 -Embeddings")
+    else:
+        report("INFO", "Multilingual search model", "off (keyword + local search; cross-language via the AI provider)")
+    if env.get("JARVIS_PROVIDER") == "ollama" or env.get("JARVIS_OLLAMA_MODEL"):
+        url = env.get("JARVIS_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
+        try:
+            import json
+            import urllib.request
+
+            with urllib.request.urlopen(url + "/api/tags", timeout=3) as response:  # noqa: S310 - owner's local URL
+                names = [m.get("name") for m in json.loads(response.read()).get("models", [])]
+            model = env.get("JARVIS_OLLAMA_MODEL", "")
+            ok = model in names or f"{model}:latest" in names
+            report("PASS" if ok else "WARN", "Ollama (local AI)",
+                   f"{len(names)} model(s); configured '{model}' {'found' if ok else 'NOT found -> ollama pull ' + model}")
+        except Exception:
+            report("WARN", "Ollama (local AI)", f"not reachable at {url} - start Ollama or choose another provider")
+    data_dir = ROOT / "data"
+    report("PASS" if (data_dir / ".setup-done").exists() else "INFO", "First-run setup",
+           "done" if (data_dir / ".setup-done").exists() else "not run yet -> configure.ps1 (or python -m app.setup)")
+
+
 def check_port(port: int = 8000) -> None:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         try:
@@ -180,6 +215,7 @@ def main() -> int:
     check_timezone()
     check_packages()
     check_v3()
+    check_v4()
     check_port()
     check_files()
     check_disk()

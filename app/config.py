@@ -11,7 +11,7 @@ from pydantic import AliasChoices, Field, SecretStr, field_validator, model_vali
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-SUPPORTED_PROVIDERS = ("fake", "gemini", "openai")
+SUPPORTED_PROVIDERS = ("fake", "gemini", "openai", "ollama")
 
 # Defaults verified against official documentation on 2026-12-10 (see docs/PROVIDERS.md).
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash"
@@ -46,6 +46,11 @@ class Settings(BaseSettings):
     gemini_models: str = DEFAULT_GEMINI_MODELS
     openai_model: str = DEFAULT_OPENAI_MODEL
     openai_models: str = DEFAULT_OPENAI_MODELS
+    # 0.4: optional local models through Ollama (free; nothing leaves the computer when the URL is local)
+    ollama_url: str = Field(default="http://127.0.0.1:11434", max_length=200, pattern=r"^https?://")
+    ollama_model: str = Field(default="", max_length=100)
+    ollama_models: str = Field(default="", max_length=1000)
+    ollama_timeout_s: float = Field(default=120.0, gt=0, le=600.0)
     # The Gemini API cannot tell us whether a key's project has billing enabled; the owner declares it.
     gemini_tier: Literal["free", "paid"] = "free"
     # Paid usage is disabled by default. OpenAI API usage is always billed.
@@ -229,7 +234,7 @@ class Settings(BaseSettings):
         return path
 
     def model_choices(self, provider: str) -> list[str]:
-        raw = {"gemini": self.gemini_models, "openai": self.openai_models}.get(provider, "")
+        raw = {"gemini": self.gemini_models, "openai": self.openai_models, "ollama": self.ollama_models}.get(provider, "")
         default = self.default_model(provider)
         models = [m.strip() for m in raw.split(",") if m.strip()]
         if default and default not in models:
@@ -237,7 +242,8 @@ class Settings(BaseSettings):
         return models
 
     def default_model(self, provider: str) -> str | None:
-        return {"gemini": self.gemini_model, "openai": self.openai_model}.get(provider)
+        return {"gemini": self.gemini_model, "openai": self.openai_model,
+                "ollama": self.ollama_model or None}.get(provider)
 
     def api_key(self, provider: str) -> str | None:
         secret = {"gemini": self.gemini_api_key, "openai": self.openai_api_key}.get(provider)

@@ -71,13 +71,13 @@ ApprovalId = Annotated[str, PathParam(pattern=APPROVAL_ID_PATTERN)]
 
 class ProviderSelectRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    provider: Literal["fake", "gemini", "openai"]
-    model: str | None = Field(default=None, max_length=80, pattern=r"^[A-Za-z0-9._\-]+$")
+    provider: Literal["fake", "gemini", "openai", "ollama"]
+    model: str | None = Field(default=None, max_length=80, pattern=r"^[A-Za-z0-9._:\-/]+$")
 
 
 class ProviderCheckRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    provider: Literal["fake", "gemini", "openai"]
+    provider: Literal["fake", "gemini", "openai", "ollama"]
 
 
 MemoryCategory = Literal["conversation", "preference", "semantic", "episodic", "project", "task"]
