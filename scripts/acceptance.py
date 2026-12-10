@@ -110,6 +110,25 @@ CRITERIA: list[tuple[str, str, str, list[str]]] = [
                    "test_v3_security::test_cancelled", "test_v3_security::test_action_budget"]),
     ("AC-27", "Scenarios A-H end to end", "automated end-to-end (Gemini HTTP mocked, desktop simulated)",
      ["test_v3_acceptance::"]),
+    # ---------------------------------------------------------------- milestone 0.4
+    ("AC-28", "Execution engine: stop at approvals and resume with real results, plans/replans, loop protection,"
+              " pause/resume, budgets, final report", "automated (AI responses mocked)", ["test_v4_engine::"]),
+    ("AC-29", "Restart recovery: interrupted runs are paused and resumed without repeating completed steps",
+     "real process state + database (AI mocked)",
+     ["test_v4_engine::test_restart_recovery", "test_v4_workflows::test_workflow_7"]),
+    ("AC-30", "Knowledge: watched folders, hybrid RRF search, cross-language retrieval, persistent vectors",
+     "real files + SQLite; multilingual model SIMULATED", ["test_v4_knowledge::"]),
+    ("AC-31", "Research: publication dates, source checks, PDF discovery, PDF/DOCX reports with clickable links",
+     "real document generation; web SIMULATED", ["test_v4_research::"]),
+    ("AC-32", "Desktop: menus, dialogs, Explorer; per-tool permission overrides; owner domain lists",
+     "desktop SIMULATED (MockDesktop); policy automated", ["test_v4_control_security::"]),
+    ("AC-33", "Windows setup: setup wizard (hidden keys, .env only), diagnostics without secrets, Windows acceptance"
+              " script dry run", "automated (PowerShell scripts themselves NOT executed here)",
+     ["test_v4_setup::", "test_v4_windows_script::"]),
+    ("AC-34", "Optional local AI provider (Ollama): documented request shape, free, local", "Ollama HTTP MOCKED",
+     ["test_v4_ollama::"]),
+    ("AC-35", "Personal-assistant workflows 1-7 end to end", "AI mocked, desktop simulated, OCR/files/sandbox real",
+     ["test_v4_workflows::", "test_v4_research::test_research_report_exports"]),
 ]
 
 MANUAL = [
@@ -125,6 +144,11 @@ MANUAL = [
     ("MAN-10", "Sandbox on Windows: Job Object limits; network is only blocked for Python (socket guard)"),
     ("MAN-11", "Live web search: Wikipedia (free) or Gemini 2.5 grounding with your key"),
     ("MAN-12", "Live cloud screenshot analysis with your key (redacted image, approval dialog)"),
+    ("MAN-13", "install.ps1 / start.ps1 / stop.ps1 / configure.ps1 / diagnose.ps1 on Windows (docs/WINDOWS_SETUP.md)"),
+    ("MAN-14", "scripts\\windows_acceptance.py on Windows (W-01 ... W-15) and send the report"),
+    ("MAN-15", "A real multi-step task with Gemini: plan -> approvals -> continuation -> report (docs/USER_GUIDE.md)"),
+    ("MAN-16", "Optional: Ollama with a local model (tool calls with a small model)"),
+    ("MAN-17", "Optional: install.ps1 -Embeddings, JARVIS_EMBEDDINGS=local, cross-language search AR<->DE"),
 ]
 
 
@@ -160,7 +184,7 @@ def main() -> int:
                           encoding="utf-8", errors="replace", check=False)
     demo_ok = demo.returncode == 0
 
-    print("\nMilestones 0.2 + 0.3 acceptance checklist")
+    print("\nMilestones 0.2 + 0.3 + 0.4 acceptance checklist")
     print("=" * 78)
     failed = 0
     for cid, description, kind, selectors in CRITERIA:

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "jarvis"
-version = "0.3.0"
+version = "0.4.0"
 description = "JARVIS personal assistant - 0.3: file intelligence, computer control, screen vision, web research, developer sandbox"
 readme = "README.md"
 requires-python = ">=3.12"
