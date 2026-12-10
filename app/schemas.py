@@ -14,6 +14,9 @@ class ChatRequest(BaseModel):
 
     message: str = Field(min_length=1, max_length=16000)
     session_id: str | None = Field(default=None, pattern=SESSION_ID_PATTERN)
+    input_mode: Literal["text", "voice"] = "text"
+    stt_engine: Literal["browser", "local_whisper", "gemini"] | None = None
+    language: Literal["auto", "ar", "de", "en"] | None = None  # manual reply-language override
 
     @field_validator("message")
     @classmethod
@@ -32,3 +35,20 @@ class ApprovalDecisionRequest(BaseModel):
 
     session_id: str = Field(pattern=SESSION_ID_PATTERN)
     decision: Literal["approve", "reject"]
+
+
+class VoiceVoices(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ar: str | None = Field(default=None, max_length=120)
+    de: str | None = Field(default=None, max_length=120)
+    en: str | None = Field(default=None, max_length=120)
+
+
+class VoiceSettingsPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    stt_engine: Literal["browser", "local_whisper", "gemini", "off"] | None = None
+    language: Literal["auto", "ar", "de", "en"] | None = None
+    tts_mode: Literal["off", "voice_only", "always"] | None = None
+    tts_rate: float | None = Field(default=None, ge=0.5, le=2.0)
+    voices: VoiceVoices | None = None
+    auto_send: bool | None = None

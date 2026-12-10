@@ -28,7 +28,7 @@ from .providers import describe
 from .providers.base import Provider, ProviderError
 from .providers.http import Transport
 from .providers.manager import ProviderManager, ProviderSelectionError
-from .schemas import ApprovalDecisionRequest, ChatRequest
+from .schemas import ApprovalDecisionRequest, ChatRequest, VoiceSettingsPatch
 from .security import COOKIE_NAME, LocalAuth, install_security_middleware
 from .sessions import (
     add_message,
@@ -43,6 +43,7 @@ from .tools import build_default_registry
 from .tools.notes import fetch_notes
 from .tools.registry import ToolRegistry
 from .tools.tasks import fetch_tasks
+from .voice.service import VoiceService
 from .util import (
     APPROVAL_ID_PATTERN,
     IDEMPOTENCY_KEY_PATTERN,
@@ -95,6 +96,7 @@ class Services:
     usage: UsageTracker
     rate_limiter: RateLimiter
     orchestrator: Orchestrator
+    voice: VoiceService
     clock: Clock
 
     @property
@@ -117,6 +119,7 @@ def create_app(
     registry: ToolRegistry | None = None,
     clock: Clock | None = None,
     transport: Transport | None = None,
+    whisper_factory: Any | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     clock = clock or utc_now
@@ -142,6 +145,7 @@ def create_app(
             settings=settings, db=db, registry=registry, providers=providers, audit=audit,
             approvals=approvals, budget=budget, usage=usage, clock=clock,
         ),
+        voice=VoiceService(settings, store, providers, budget, usage, audit, whisper_factory=whisper_factory),
         clock=clock,
     )
 
@@ -233,10 +237,15 @@ def create_app(
             elif not session_exists(conn, session_id):
                 raise AppError(404, "session_not_found")
             add_message(conn, session_id=session_id, role="user", content=payload.message,
-                        source="user", request_id=rid, clock=s.clock)
+                        source="voice" if payload.input_mode == "voice" else "user", request_id=rid, clock=s.clock)
+        if payload.input_mode == "voice":
+            engine = payload.stt_engine or "browser"
+            s.audit.record(event_type="voice_input", status="ok", request_id=rid, tool=engine,
+                           external=engine in ("browser", "gemini"))
 
         history = load_history(s.db, session_id, s.settings.history_messages, s.settings.history_max_chars)
-        reply_language = s.store.get("reply_language", "auto")
+        reply_language = payload.language if payload.language not in (None, "auto") else \
+            s.store.get("reply_language", "auto")
         try:
             outcome = await s.orchestrator.run_turn(
                 session_id=session_id, request_id=rid, user_message=payload.message,
@@ -356,6 +365,45 @@ def create_app(
         for key, value in payload.model_dump(exclude_none=True).items():
             s.store.set(key, value)
         return get_runtime_settings(request)
+
+    # ---------------------------------------------------------------- voice
+    @app.get("/api/voice/config")
+    def voice_config(request: Request) -> dict[str, Any]:
+        return _services(request).voice.config()
+
+    @app.patch("/api/voice/settings")
+    def voice_settings(payload: VoiceSettingsPatch, request: Request) -> dict[str, Any]:
+        patch = payload.model_dump(exclude_none=True)
+        if "voices" in patch:
+            patch["voices"] = {k: v for k, v in patch["voices"].items() if v is not None}
+        return _services(request).voice.update(patch)
+
+    @app.post("/api/voice/transcribe")
+    async def voice_transcribe(
+        request: Request,
+        language: Annotated[str, Query(pattern="^(auto|ar|de|en)$")] = "auto",
+        engine: Annotated[str | None, Query(pattern="^(local_whisper|gemini)$")] = None,
+    ) -> dict[str, Any]:
+        s = _services(request)
+        rid = _rid(request)
+        _rate_limit(s, rid)
+        content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+        if content_type not in ("audio/wav", "audio/x-wav", "audio/wave"):
+            raise AppError(415, "unsupported_audio_format")
+        audio = await request.body()  # size already bounded by the security middleware
+        transcript, duration = await s.voice.transcribe(
+            audio, language=None if language == "auto" else language, engine_name=engine, request_id=rid,
+        )
+        del audio  # raw audio is never stored
+        return {
+            "request_id": rid,
+            "text": transcript.text,
+            "language": transcript.language,
+            "confidence": transcript.confidence,
+            "engine": transcript.engine,
+            "external": transcript.external,
+            "duration_s": duration,
+        }
 
     # ---------------------------------------------------------------- data
     @app.get("/api/tasks")

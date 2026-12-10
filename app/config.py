@@ -54,6 +54,15 @@ class Settings(BaseSettings):
     provider_max_retries: int = Field(default=1, ge=0, le=2)
     temperature: float = Field(default=0.4, ge=0.0, le=1.5)
 
+    # --- Voice (Phase 2). Default STT runs in the browser; server engines are optional.
+    stt_engine: Literal["browser", "local_whisper", "gemini", "off"] = "browser"
+    whisper_model: str = Field(default="base", pattern=r"^[A-Za-z0-9._\-/]+$")
+    whisper_compute_type: str = "int8"
+    gemini_stt_model: str = "gemini-3.1-flash-lite"
+    # Sending audio to a cloud provider requires this explicit opt-in.
+    voice_allow_external_audio: bool = False
+    voice_max_seconds: int = Field(default=60, ge=5, le=120)
+
     # Agent loop (blueprint section 05). Hard caps are enforced by the validators' bounds.
     max_tool_rounds: int = Field(default=4, ge=1, le=4)
     max_calls_per_round: int = Field(default=4, ge=1, le=8)

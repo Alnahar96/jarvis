@@ -38,6 +38,14 @@ ERROR_MESSAGES: dict[str, str] = {
     "approval_expired": "This confirmation has expired. Ask again.",
     "approval_tampered": "This confirmation was altered and has been rejected.",
     "approval_invalid": "This confirmation is not valid.",
+    "length_required": "A Content-Length header is required.",
+    "unsupported_audio_format": "Audio must be WAV (the browser converts recordings automatically).",
+    "invalid_audio": "The audio could not be read.",
+    "audio_too_short": "The recording is too short.",
+    "audio_too_long": "The recording is too long.",
+    "voice_engine_unavailable": "This speech-to-text engine is not available.",
+    "voice_engine_not_server_side": "This engine runs in the browser, not on the server.",
+    "transcription_failed": "Speech recognition failed. Please type your message instead.",
     "internal_error": "Internal error. See the server log.",
 }
 

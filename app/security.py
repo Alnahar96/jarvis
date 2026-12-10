@@ -23,6 +23,8 @@ from .util import new_request_id
 COOKIE_NAME = "jarvis_session"
 CSRF_HEADER = "x-csrf-token"
 MAX_BODY_BYTES = 64 * 1024
+VOICE_PATH = "/api/voice/transcribe"
+VOICE_MAX_BODY_BYTES = 4 * 1024 * 1024  # 60 s of 16 kHz mono 16-bit WAV is ~1.9 MB
 MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 SECURITY_HEADERS = {
@@ -104,12 +106,15 @@ def install_security_middleware(app: FastAPI, auth: LocalAuth) -> None:
             return _reject(403, "cross_site_request", request_id)
 
         length = request.headers.get("content-length")
+        limit = VOICE_MAX_BODY_BYTES if path == VOICE_PATH else MAX_BODY_BYTES
         if length is not None:
             try:
-                if int(length) > MAX_BODY_BYTES:
+                if int(length) > limit:
                     return _reject(413, "payload_too_large", request_id)
             except ValueError:
                 return _reject(400, "invalid_input", request_id)
+        elif path == VOICE_PATH and request.method == "POST":
+            return _reject(411, "length_required", request_id)
 
         if is_api:
             if not auth.check_session(request.cookies.get(COOKIE_NAME)):
