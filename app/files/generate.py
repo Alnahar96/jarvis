@@ -72,6 +72,34 @@ def parse_blocks(content: str) -> list[dict[str, Any]]:
     return blocks
 
 
+_MD_LINK = re.compile(r"\[([^\]\n]{1,300})\]\((https?://[^\s)]{1,2000})\)")
+_BARE_URL = re.compile(r"https?://[^\s<>\[\]()\"']{1,2000}")
+
+
+def segments(text: str) -> list[tuple[str, str | None]]:
+    """Split text into (text, url) pieces: Markdown links [t](u) and bare URLs become clickable in PDF/DOCX."""
+    out: list[tuple[str, str | None]] = []
+    pos = 0
+    for m in _MD_LINK.finditer(text):
+        out.extend(_bare(text[pos:m.start()]))
+        out.append((m.group(1), m.group(2)))
+        pos = m.end()
+    out.extend(_bare(text[pos:]))
+    return [(t, u) for t, u in out if t]
+
+
+def _bare(text: str) -> list[tuple[str, str | None]]:
+    out: list[tuple[str, str | None]] = []
+    pos = 0
+    for m in _BARE_URL.finditer(text):
+        url = m.group(0).rstrip(".,;:!?")
+        out.append((text[pos:m.start()], None))
+        out.append((url, url))
+        pos = m.start() + len(url)
+    out.append((text[pos:], None))
+    return out
+
+
 def find_fonts() -> tuple[str | None, str | None]:
     for regular, bold in FONT_CANDIDATES:
         if os.path.isfile(regular):
@@ -114,7 +142,20 @@ def render_pdf(title: str, blocks: list[dict[str, Any]]) -> bytes:
         if shaping:
             pdf.set_text_shaping(use_shaping_engine=True, direction="rtl" if rtl else "ltr")
         pdf.set_font(family, style=style, size=size)
-        pdf.multi_cell(width, size * 0.55, text, align="R" if rtl else "L", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        parts = segments(text)
+        links = [u for _, u in parts if u]
+        if links and not rtl:  # 0.4: clickable links (sources in research reports)
+            for piece, url in parts:
+                if url:
+                    pdf.set_text_color(20, 90, 200)
+                    pdf.write(size * 0.55, piece, link=url)
+                    pdf.set_text_color(0, 0, 0)
+                else:
+                    pdf.write(size * 0.55, piece)
+            pdf.ln(size * 0.55 + gap)
+            return
+        pdf.multi_cell(width, size * 0.55, "".join(p for p, _ in parts), align="R" if rtl else "L",
+                       new_x=XPos.LMARGIN, new_y=YPos.NEXT, link=links[0] if links else "")
         pdf.ln(gap)
 
     write(title, 18, "B", 4)
@@ -169,14 +210,48 @@ def render_docx(title: str, blocks: list[dict[str, Any]]) -> bytes:
         if is_arabic(text):
             rtl(paragraph)
 
+    def hyperlink(paragraph: Any, text: str, url: str) -> None:
+        from docx.opc.constants import RELATIONSHIP_TYPE as RT
+
+        rid = paragraph.part.relate_to(url, RT.HYPERLINK, is_external=True)
+        link = OxmlElement("w:hyperlink")
+        link.set(qn("r:id"), rid)
+        run = OxmlElement("w:r")
+        rpr = OxmlElement("w:rPr")
+        color = OxmlElement("w:color")
+        color.set(qn("w:val"), "1F5AA8")
+        underline = OxmlElement("w:u")
+        underline.set(qn("w:val"), "single")
+        rpr.append(color)
+        rpr.append(underline)
+        run.append(rpr)
+        node = OxmlElement("w:t")
+        node.text = text
+        node.set(qn("xml:space"), "preserve")
+        run.append(node)
+        link.append(run)
+        paragraph._p.append(link)
+
+    def paragraph_with_links(text: str, style: str | None = None) -> Any:
+        parts = segments(text)
+        if not any(u for _, u in parts):
+            return document.add_paragraph(text, style=style) if style else document.add_paragraph(text)
+        paragraph = document.add_paragraph(style=style) if style else document.add_paragraph()
+        for piece, url in parts:
+            if url:
+                hyperlink(paragraph, piece, url)
+            else:
+                paragraph.add_run(piece)
+        return paragraph
+
     add(document.add_heading(title, level=0), title)
     for block in blocks:
         if block["type"] == "heading":
             add(document.add_heading(block["text"], level=min(3, block.get("level", 1))), block["text"])
         elif block["type"] == "bullet":
-            add(document.add_paragraph(block["text"], style="List Bullet"), block["text"])
+            add(paragraph_with_links(block["text"], "List Bullet"), block["text"])
         elif block["type"] == "paragraph":
-            add(document.add_paragraph(block["text"]), block["text"])
+            add(paragraph_with_links(block["text"]), block["text"])
         elif block["type"] == "table":
             rows = block["rows"][:500]
             cols = max(len(r) for r in rows) if rows else 0

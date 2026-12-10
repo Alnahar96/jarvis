@@ -61,13 +61,14 @@ class ResearchArgs(ToolArgs):
     topic: str = Field(min_length=3, max_length=300)
     max_sources: int = Field(default=4, ge=1, le=8)
     language: Literal["en", "de", "ar"] = "en"
+    include_pdfs: int = Field(default=0, ge=0, le=3, description="Also read up to N public PDFs linked from the sources")
 
 
 def research_topic(ctx: ToolContext, args: ResearchArgs) -> dict[str, Any]:
     h = hub(ctx)
     return h.web.research(args.topic, run_id=ctx.run_id, request_id=ctx.request_id,
                           max_sources=min(args.max_sources, ctx.settings.web_max_sources), lang=args.language,
-                          cancel=ctx.cancel)
+                          cancel=ctx.cancel, include_pdfs=args.include_pdfs)
 
 
 class DownloadArgs(ToolArgs):
@@ -96,13 +97,15 @@ def create_research_report(ctx: ToolContext, args: ReportArgs) -> dict[str, Any]
     if not sources:
         raise ToolError("no_sources_recorded_in_this_task")
     seen, lines = set(), ["", "## Sources"]
-    for index, source in enumerate(reversed(sources), start=1):
+    for source in reversed(sources):
         url = source["final_url"] or source["url"]
         if url in seen:
             continue
         seen.add(url)
-        lines.append(f"- [{len(seen)}] {source['title'] or url} - {url} (retrieved {source['retrieved_at']}, "
+        date = f"published {source['published_at']}, " if source.get("published_at") else ""
+        lines.append(f"- [{len(seen)}] {source['title'] or url} - {url} ({date}retrieved {source['retrieved_at']}, "
                      f"HTTP {source['http_status']}, sha256 {str(source['sha256'])[:12]})")
+    lines += ["", "_Source checks cover retrieval (HTTPS, status, date, content hash), not the truth of claims._"]
     data = generate.render(args.format, args.title, args.body + "\n" + "\n".join(lines), None)
     result = _write_new(ctx, args.path, args.format, data)
     result["sources"] = len(seen)

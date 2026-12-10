@@ -22,7 +22,16 @@ from typing import Any, Callable
 
 from ..tool_errors import ToolError
 
-USER_AGENT = "JARVIS-Research/0.3 (+personal assistant; respects robots by fetching only requested pages)"
+USER_AGENT = "JARVIS-Research/0.4 (personal desktop assistant; fetches only pages the user asked for)"
+
+
+def user_agent(contact: str | None) -> str:
+    """Wikimedia's User-Agent policy asks API clients for contact details (e-mail or URL); compliant clients get
+    higher rate limits. The owner can set JARVIS_WEB_CONTACT; nothing else about them is sent."""
+    if contact and contact.strip():
+        safe = "".join(ch for ch in contact.strip() if 32 < ord(ch) < 127 and ch not in "()\"")[:120]
+        return f"JARVIS-Research/0.4 (personal desktop assistant; contact: {safe})"
+    return USER_AGENT
 Transport = Callable[[str, dict[str, str], float, int], "RawResponse"]
 
 
@@ -43,6 +52,7 @@ class FetchResult:
     body: bytes
     truncated: bool
     redirects: int
+    headers: dict[str, str] | None = None
 
     @property
     def text(self) -> str:
@@ -173,7 +183,8 @@ class SafeFetcher:
         current = url
         for hop in range(6):
             check_url(current)
-            headers = {"User-Agent": USER_AGENT, "Accept": accept, "Accept-Language": "en,de;q=0.8,ar;q=0.6"}
+            headers = {"User-Agent": user_agent(getattr(self.settings, "web_contact", None)), "Accept": accept,
+                       "Accept-Language": "en,de;q=0.8,ar;q=0.6"}
             headers.update(extra_headers or {})
             try:
                 raw = self.transport(current, headers, self.settings.web_timeout_s, limit)
@@ -186,7 +197,8 @@ class SafeFetcher:
             if raw.status in (301, 302, 303, 307, 308) and raw.headers.get("location"):
                 current = urllib.parse.urljoin(current, raw.headers["location"])
                 continue
-            return FetchResult(url, current, raw.status, raw.headers.get("content-type", ""), raw.body, raw.truncated, hop)
+            return FetchResult(url, current, raw.status, raw.headers.get("content-type", ""), raw.body, raw.truncated, hop,
+                               headers={k: v for k, v in raw.headers.items() if k in ("last-modified", "date")})
         raise ToolError("too_many_redirects")
 
     def get_json(self, url: str, headers: dict[str, str] | None = None) -> Any:

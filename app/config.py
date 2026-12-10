@@ -142,6 +142,8 @@ class Settings(BaseSettings):
                                                                                          "BRAVE_API_KEY"))
     searxng_url: str | None = None  # a self-hosted SearXNG instance, e.g. http://127.0.0.1:8888
     web_allow_private_hosts: bool = False  # never fetch LAN/loopback addresses unless explicitly enabled
+    web_contact: str | None = Field(default=None, max_length=200)  # e-mail or URL for the User-Agent (Wikimedia policy)
+    web_max_pdf_mb: int = Field(default=15, ge=1, le=100)  # 0.4: public PDFs read during research
     web_max_page_kb: int = Field(default=2048, ge=16, le=20_480)
     web_timeout_s: float = Field(default=15.0, ge=1.0, le=60.0)
     web_max_sources: int = Field(default=5, ge=1, le=10)
