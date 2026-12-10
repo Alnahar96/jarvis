@@ -39,11 +39,14 @@ DEFAULT_APPS: dict[str, dict[str, Any]] = {
     "calculator": {"name": "Calculator", "process": "CalculatorApp.exe", "accepts": "none",
                    "paths": [r"%SystemRoot%\System32\calc.exe"]},
     "word": {"name": "Microsoft Word", "process": "WINWORD.EXE", "accepts": "file",
-             "paths": [r"%ProgramFiles%\Microsoft Office\root\Office16\WINWORD.EXE"]},
+             "paths": [r"%ProgramFiles%\Microsoft Office\root\Office16\WINWORD.EXE",
+                       r"%ProgramFiles(x86)%\Microsoft Office\root\Office16\WINWORD.EXE"]},
     "excel": {"name": "Microsoft Excel", "process": "EXCEL.EXE", "accepts": "file",
-              "paths": [r"%ProgramFiles%\Microsoft Office\root\Office16\EXCEL.EXE"]},
+              "paths": [r"%ProgramFiles%\Microsoft Office\root\Office16\EXCEL.EXE",
+                        r"%ProgramFiles(x86)%\Microsoft Office\root\Office16\EXCEL.EXE"]},
     "powerpoint": {"name": "Microsoft PowerPoint", "process": "POWERPNT.EXE", "accepts": "file",
-                   "paths": [r"%ProgramFiles%\Microsoft Office\root\Office16\POWERPNT.EXE"]},
+                   "paths": [r"%ProgramFiles%\Microsoft Office\root\Office16\POWERPNT.EXE",
+                             r"%ProgramFiles(x86)%\Microsoft Office\root\Office16\POWERPNT.EXE"]},
 }
 # Never type into, click into or focus-and-control these (case-insensitive process names).
 PROTECTED_PROCESSES = {
@@ -419,6 +422,58 @@ class ComputerControl:
         self._log(ctx, "invoke", f"{win.title} › {name}", "ok", None)
         return {"window": win.title, "element": name, "verified": None,
                 "note": "the control was invoked through UI Automation; check its effect with a fresh observation"}
+
+    # ------------------------------------------------------------------ 0.4: menus, dialogs, Explorer
+    def menu(self, ctx: Any, target: str | int, path: list[str]) -> dict[str, Any]:
+        """Menu bar (path []: read-only) or the items under a menu path (opens menus: needs approval)."""
+        if self.backend is None:
+            raise ToolError("desktop_unavailable")
+        win = self.find_window(target)
+        if path:
+            self._controllable(win)
+            self._check(ctx, "menu", f"menu:{win.handle}:{'/'.join(path)}", consequential=True)
+        try:
+            items = self._call(self.backend.menu_items, win.handle, list(path))
+        except BackendError as exc:
+            raise ToolError(exc.code) from None
+        if path:
+            self._log(ctx, "menu", f"{win.title} › {' › '.join(path)}", "ok", True)
+        return {"window": win.title, "path": list(path), "items": [e.name for e in items],
+                "enabled": [e.name for e in items if e.enabled], "verified": True,
+                "method": "UI Automation menu tree"}
+
+    def dialogs(self) -> dict[str, Any]:
+        if self.backend is None:
+            raise ToolError("desktop_unavailable")
+        try:
+            found = self._call(self.backend.dialogs)
+        except BackendError as exc:
+            raise ToolError(exc.code) from None
+        for dialog in found:
+            dialog["protected"] = str(dialog.get("process", "")).lower() in PROTECTED_PROCESSES
+        return {"dialogs": found, "count": len(found)}
+
+    def reveal(self, ctx: Any, target_path: str) -> dict[str, Any]:
+        """Open File Explorer at an authorized file (selected) or folder."""
+        resolved = self.hub.guard.resolve(target_path)
+        app, exe = self._app("explorer")
+        argv = [exe, str(resolved.path)] if resolved.path.is_dir() else [exe, f"/select,{resolved.path}"]
+        self._check(ctx, "reveal", f"reveal:{target_path}", consequential=True)
+        before = {w.handle for w in self._call(self.backend.list_windows)}
+        self._call(self.backend.launch, argv, None)
+        name = (resolved.path if resolved.path.is_dir() else resolved.path.parent).name.lower()
+
+        def appeared(windows: list[WindowInfo]) -> WindowInfo | None:
+            for w in windows:
+                if w.handle not in before and w.process.lower() == app["process"].lower():
+                    return w
+            return next((w for w in windows if w.process.lower() == app["process"].lower()
+                         and name and name in w.title.lower()), None)
+
+        win = self._wait(ctx, appeared, self.launch_wait_s)
+        verified = win is not None
+        self._log(ctx, "reveal", resolved.virtual, "ok" if verified else "unverified", verified)
+        return {"path": resolved.virtual, "window": win.title if win else None, "verified": verified}
 
     def set_text(self, ctx: Any, target: str | int, name: str, control_type: str | None, text: str) -> dict[str, Any]:
         win = self.find_window(target)

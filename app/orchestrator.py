@@ -728,6 +728,7 @@ class Orchestrator:
             user_message=user_message, scope_modes=hub.scopes.modes() if hub is not None else None,
             external_provider=provider.external, automation_stopped=bool(hub is not None and hub.stop.latched),
             services=hub, trusted_urls=frozenset(urls_in(user_message)), run_id=run_id,
+            tool_modes=hub.tool_modes.modes() if hub is not None and hub.tool_modes is not None else None,
         )
         tools = tuple(
             schema for schema in self.registry.schemas()

@@ -206,9 +206,15 @@ AGENTS: dict[str, AgentSpec] = {
 
 # 0.4: every working agent may record and revise its plan (run bookkeeping only, no side effects).
 ENGINE_TOOLS = frozenset({"update_plan"})
+_V4_EXTRA = {
+    "computer_control": {"read_menu", "open_menu", "list_dialogs", "reveal_in_explorer"},
+    "vision": {"read_menu", "list_dialogs"},
+    "file_intelligence": {"reveal_in_explorer"},
+}
 for _name, _spec in list(AGENTS.items()):
     if _name != "orchestrator":
-        AGENTS[_name] = replace(_spec, allowed_tools=_spec.allowed_tools | ENGINE_TOOLS)
+        AGENTS[_name] = replace(_spec, allowed_tools=_spec.allowed_tools | ENGINE_TOOLS
+                                | frozenset(_V4_EXTRA.get(_name, ())))
 
 # Which agent owns a tool proposed by the deterministic fake provider (offline routing).
 FAKE_TOOL_OWNER = {

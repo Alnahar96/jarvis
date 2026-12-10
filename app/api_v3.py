@@ -47,6 +47,11 @@ class FolderPatch(_Model):
     watch: bool | None = None
 
 
+class ToolPatch(_Model):
+    tool: str = Field(min_length=2, max_length=60, pattern=r"^[a-z_]+$")
+    mode: Literal["inherit", "ask", "off"]
+
+
 class ScopePatch(_Model):
     scope: str = Field(min_length=3, max_length=40)
     mode: Literal["off", "ask", "allow"]
@@ -227,7 +232,24 @@ def register_v3_routes(app: FastAPI, services: Callable[[Request], Any], rid: Ca
     # ---------------------------------------------------------------- permissions
     @app.get("/api/permissions")
     def permissions(request: Request, lang: str = Query(default="en", pattern="^(en|de|ar)$")) -> dict[str, Any]:
-        return {"scopes": hub(request).scopes.public(lang)}
+        s = services(request)
+        overrides = s.hub.tool_modes.modes() if s.hub.tool_modes is not None else {}
+        tools = []
+        for name in s.registry.names():
+            spec = s.registry.get(name)
+            tools.append({"tool": name, "permission": spec.permission.value, "scopes": sorted(spec.scopes),
+                          "category": spec.category, "override": overrides.get(name, "inherit")})
+        return {"scopes": s.hub.scopes.public(lang), "tools": tools}
+
+    @app.patch("/api/permissions/tools")
+    def tool_permission_patch(payload: ToolPatch, request: Request) -> dict[str, Any]:
+        s = services(request)
+        if s.registry.get(payload.tool) is None:
+            raise AppError(404, "unknown_tool")
+        s.hub.tool_modes.set(payload.tool, payload.mode)
+        s.audit.record(event_type="permission_changed", status="ok", request_id=rid(request), tool=payload.tool,
+                       error_code=f"tool:{payload.mode}")
+        return {"tool": payload.tool, "override": payload.mode}
 
     @app.patch("/api/permissions")
     def permissions_patch(payload: ScopePatch, request: Request) -> dict[str, Any]:

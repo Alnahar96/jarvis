@@ -331,3 +331,78 @@ class WindowsDesktop:
                 raise BackendError("clipboard_write_failed")
         finally:
             user32.CloseClipboard()
+
+    # ------------------------------------------------------------------ 0.4: menus and dialogs (UNTESTED on Windows)
+    def menu_items(self, handle: int, path: list[str]) -> list[UiElement]:
+        """Menu bar items (path []) or the children of a menu path. Expanding uses UIA ExpandCollapse/Invoke on the
+        menu items (never coordinates); the menu is closed again with Escape afterwards."""
+        window = self._uia_window(handle)
+        try:
+            bars = [d for d in window.descendants(control_type="MenuBar")]
+        except Exception:  # noqa: BLE001
+            bars = []
+        if not bars:
+            raise BackendError("no_menu_bar")
+        items = [c for c in bars[-1].children() if c.element_info.control_type == "MenuItem"]
+        opened = 0
+        try:
+            for name in path:
+                match = next((c for c in items if (c.element_info.name or "").replace("&", "") == name), None)
+                if match is None:
+                    raise BackendError("menu_item_not_found")
+                try:
+                    match.expand()
+                except Exception:  # noqa: BLE001 - classic Win32 menus: invoke opens the submenu
+                    match.invoke()
+                opened += 1
+                time.sleep(0.15)
+                from pywinauto import Desktop
+
+                menus = Desktop(backend="uia").windows(control_type="Menu", top_level_only=False)
+                children = []
+                for menu in menus:
+                    children = [c for c in menu.descendants(control_type="MenuItem")]
+                    if children:
+                        break
+                items = children
+            return [UiElement(name=(c.element_info.name or "").replace("&", ""), control_type="MenuItem",
+                              enabled=bool(c.element_info.enabled), depth=len(path)) for c in items][:80]
+        finally:
+            if opened:
+                self.press_keys(["esc"] * opened)
+
+    def dialogs(self) -> list[dict[str, Any]]:
+        """Visible message boxes and modal dialogs (window class #32770 or owned top-level popups)."""
+        found: list[dict[str, Any]] = []
+        enum_proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+        def callback(hwnd: int, _: int) -> bool:
+            if not user32.IsWindowVisible(hwnd):
+                return True
+            cls = ctypes.create_unicode_buffer(64)
+            user32.GetClassNameW(hwnd, cls, 64)
+            owner = user32.GetWindow(hwnd, 4)
+            if cls.value != "#32770" and not owner:
+                return True
+            length = user32.GetWindowTextLengthW(hwnd)
+            buf = ctypes.create_unicode_buffer(length + 1)
+            user32.GetWindowTextW(hwnd, buf, length + 1)
+            pid = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            try:
+                proc = psutil.Process(pid.value).name()
+            except (psutil.Error, OSError):
+                proc = "?"
+            found.append({"handle": int(hwnd), "title": buf.value, "process": proc, "class": cls.value,
+                          "owner": int(owner) if owner else None})
+            return True
+
+        user32.EnumWindows(enum_proc(callback), 0)
+        for dialog in found[:10]:
+            try:
+                elements = self.ui_elements(dialog["handle"], limit=40)
+            except BackendError:
+                elements = []
+            dialog["text"] = [e.name for e in elements if e.control_type in ("Text", "Static") and e.name][:20]
+            dialog["buttons"] = [e.name for e in elements if e.control_type == "Button" and e.name][:10]
+        return found[:10]

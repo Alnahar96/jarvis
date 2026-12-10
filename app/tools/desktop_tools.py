@@ -246,6 +246,41 @@ def analyze_screenshot(ctx: ToolContext, args: AnalyzeArgs) -> dict[str, Any]:
             "sent": "redacted screenshot (black boxes hide detected sensitive text)", "bytes_sent": len(png)}
 
 
+# ------------------------------------------------------------------ 0.4: menus, dialogs, Explorer
+class MenuArgs(ToolArgs):
+    window: str = Field(min_length=1, max_length=200, description="window title fragment, process name or handle")
+
+
+class OpenMenuArgs(MenuArgs):
+    path: list[str] = Field(min_length=1, max_length=4, description="menu path, e.g. ['File'] or ['File', 'Export']")
+
+
+def read_menu(ctx: ToolContext, args: MenuArgs) -> dict[str, Any]:
+    result = hub(ctx).desktop.menu(ctx, args.window, [])
+    result["items"] = [wrap("screen", i, ref="menu") if len(i) > 60 else i for i in result["items"]]
+    return result
+
+
+def open_menu(ctx: ToolContext, args: OpenMenuArgs) -> dict[str, Any]:
+    return hub(ctx).desktop.menu(ctx, args.window, [p[:100] for p in args.path])
+
+
+def list_dialogs(ctx: ToolContext, args: NoArgs) -> dict[str, Any]:
+    result = hub(ctx).desktop.dialogs()
+    for dialog in result["dialogs"]:
+        if dialog.get("text"):
+            dialog["text"] = wrap("screen", "\n".join(dialog["text"]), ref=f"dialog {dialog.get('title', '')}")
+    return result
+
+
+class RevealArgs(ToolArgs):
+    path: str = VirtualPath
+
+
+def reveal_in_explorer(ctx: ToolContext, args: RevealArgs) -> dict[str, Any]:
+    return hub(ctx).desktop.reveal(ctx, args.path)
+
+
 def specs() -> list[ToolSpec]:
     I, C = Permission.ALLOW_WITH_INTENT, Permission.CONFIRM
     return [
@@ -265,6 +300,23 @@ def specs() -> list[ToolSpec]:
              "that its window appeared.", LaunchArgs, launch_app, permission=I, mutating=True, scopes=(AL,),
              automation=True, timeout_s=40, category="desktop",
              summarize=_sum({"en": "Start {app} {path}", "de": "{app} starten {path}", "ar": "تشغيل {app} {path}"}, "app", "path")),
+        make("read_menu", "Read the menu bar of a window (names only, nothing is clicked).", MenuArgs, read_menu,
+             scopes=(SC,), scope_fn=_external, timeout_s=20, category="desktop",
+             summarize=_sum({"en": "Read the menu of window '{window}'", "de": "Menü von Fenster '{window}' lesen",
+                             "ar": "قراءة قائمة النافذة '{window}'"}, "window")),
+        make("open_menu", "Open a menu path in a window through UI Automation and list its items (closes it again).",
+             OpenMenuArgs, open_menu, permission=C, mutating=False, scopes=(DC,), automation=True, timeout_s=25,
+             category="desktop",
+             summarize=_sum({"en": "Open the menu {path} in '{window}'", "de": "Menü {path} in '{window}' öffnen",
+                             "ar": "فتح القائمة {path} في '{window}'"}, "path", "window")),
+        make("list_dialogs", "Open message boxes and dialogs with their text and buttons (read-only).", NoArgs,
+             list_dialogs, scopes=(SC,), scope_fn=_external, timeout_s=20, category="desktop",
+             summarize=_sum({"en": "Read open dialogs", "de": "Offene Dialoge lesen", "ar": "قراءة مربعات الحوار المفتوحة"})),
+        make("reveal_in_explorer", "Show an authorized file (selected) or folder in File Explorer.", RevealArgs,
+             reveal_in_explorer, permission=I, mutating=True, scopes=(AL,), automation=True, timeout_s=30,
+             category="desktop",
+             summarize=_sum({"en": "Show {path} in File Explorer", "de": "{path} im Explorer zeigen",
+                             "ar": "إظهار {path} في مستكشف الملفات"}, "path")),
         make("open_path", "Open an authorized document or folder with its default application.", OpenArgs, open_path,
              permission=I, mutating=True, scopes=(AL,), automation=True, timeout_s=30, category="desktop",
              summarize=_sum({"en": "Open {path}", "de": "{path} öffnen", "ar": "فتح {path}"}, "path")),

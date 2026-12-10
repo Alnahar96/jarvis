@@ -25,6 +25,25 @@ from ..tool_errors import ToolError
 USER_AGENT = "JARVIS-Research/0.4 (personal desktop assistant; fetches only pages the user asked for)"
 
 
+def domain_policy(url: str, settings: Any) -> None:
+    """0.4 network restrictions by the owner: JARVIS_WEB_BLOCKED_DOMAINS always wins; if
+    JARVIS_WEB_ALLOWED_DOMAINS is set, every other domain is refused (applies to fetcher, search and browser)."""
+    host = (urllib.parse.urlsplit(url).hostname or "").lower().rstrip(".")
+
+    def matches(items: str | None) -> bool:
+        for raw in (items or "").split(","):
+            item = raw.strip().lower().lstrip(".")
+            if item and (host == item or host.endswith("." + item)):
+                return True
+        return False
+
+    if matches(getattr(settings, "web_blocked_domains", None)):
+        raise ToolError("domain_blocked_by_owner")
+    allowed = getattr(settings, "web_allowed_domains", None)
+    if allowed and allowed.strip() and not matches(allowed):
+        raise ToolError("domain_not_in_allowlist")
+
+
 def user_agent(contact: str | None) -> str:
     """Wikimedia's User-Agent policy asks API clients for contact details (e-mail or URL); compliant clients get
     higher rate limits. The owner can set JARVIS_WEB_CONTACT; nothing else about them is sent."""
@@ -183,6 +202,7 @@ class SafeFetcher:
         current = url
         for hop in range(6):
             check_url(current)
+            domain_policy(current, self.settings)
             headers = {"User-Agent": user_agent(getattr(self.settings, "web_contact", None)), "Accept": accept,
                        "Accept-Language": "en,de;q=0.8,ar;q=0.6"}
             headers.update(extra_headers or {})

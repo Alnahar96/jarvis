@@ -33,6 +33,11 @@ class MockDesktop:
                             value="Traceback (most recent call last):\n  File \"main.py\", line 3, in <module>\n"
                                   "    print(1/0)\nZeroDivisionError: division by zero")],
         }
+        self.menus: dict[int, dict[str, Any]] = {
+            101: {"File": {"New File": {}, "Open Folder...": {}, "Save": {}, "Exit": {}},
+                  "Edit": {"Undo": {}, "Find": {}}, "Terminal": {"New Terminal": {}, "Run Task...": {}}},
+        }
+        self.dialog_list: list[dict[str, Any]] = []
         self.calls: list[tuple[str, Any]] = []
         self.clipboard = ""
         self.level = 40
@@ -100,6 +105,9 @@ class MockDesktop:
                 for w in self.windows:
                     w.foreground = False
                 self.windows.append(WindowInfo(self.next_handle, title, exe, pid, (50, 50, 1300, 850), foreground=True))
+                self.menus[self.next_handle] = {"File": {"New": {}, "Open...": {}, "Save": {}}, "Edit": {"Undo": {}}}
+                self.elements[self.next_handle] = [UiElement("Text editor", "Document", "editor", (60, 90, 1200, 700),
+                                                             value="")]
                 self.next_handle += 1
 
         threading.Thread(target=appear, daemon=True).start()
@@ -133,6 +141,11 @@ class MockDesktop:
 
     def type_text(self, text: str) -> None:
         self._record("type_text", text)
+        with self._lock:
+            fg = next((w for w in self.windows if w.foreground), None)
+            for element in self.elements.get(fg.handle, []) if fg else []:
+                if element.control_type == "Document":
+                    element.value = (element.value or "") + text
 
     def press_keys(self, keys: list[str]) -> None:
         self._record("press_keys", keys)
@@ -170,3 +183,18 @@ class MockDesktop:
     def clipboard_set(self, text: str) -> None:
         self._record("clipboard_set", text)
         self.clipboard = text
+
+    # ------------------------------------------------------------------ 0.4: menus and dialogs
+    def menu_items(self, handle: int, path: list[str]) -> list[UiElement]:
+        self._record("menu_items", (handle, list(path)))
+        self._get(handle)
+        level: Any = self.menus.get(handle, {})
+        for name in path:
+            if not isinstance(level, dict) or name not in level:
+                raise BackendError("menu_item_not_found")
+            level = level[name]
+        return [UiElement(name, "MenuItem", depth=len(path)) for name in (level or {})]
+
+    def dialogs(self) -> list[dict[str, Any]]:
+        self._record("dialogs")
+        return [dict(d) for d in self.dialog_list]

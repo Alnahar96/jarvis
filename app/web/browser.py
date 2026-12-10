@@ -24,7 +24,7 @@ from typing import Any
 from ..tool_errors import ToolError
 from ..untrusted import injection_signals, wrap
 from ..util import iso
-from .fetch import check_url, is_public_ip, resolve_host
+from .fetch import domain_policy, check_url, is_public_ip, resolve_host
 
 BLOCKED_HOSTS = ("chatgpt.com", "chat.openai.com", "gemini.google.com", "bard.google.com", "claude.ai",
                  "copilot.microsoft.com", "aistudio.google.com/prompts")
@@ -149,6 +149,7 @@ class BrowserController:
             parts = check_url(url)
             if blocked_host(url):
                 raise ToolError("consumer_ai_site_blocked")
+            domain_policy(url, self.settings)
             host = parts.hostname or ""
             allow_private = self.settings.web_allow_private_hosts
             if re.fullmatch(r"[\d.]+|[0-9a-f:]+", host) and not allow_private and not is_public_ip(host):
@@ -192,6 +193,7 @@ class BrowserController:
         check_url(url)
         if blocked_host(url):
             raise ToolError("consumer_ai_site_blocked")
+        domain_policy(url, self.settings)
 
         def task() -> dict[str, Any]:
             self._ensure()

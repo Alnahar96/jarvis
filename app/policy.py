@@ -78,6 +78,8 @@ class TurnContext:
     services: Any = None
     trusted_urls: frozenset[str] = frozenset()  # URLs the owner typed in this message
     run_id: str | None = None
+    # --- 0.4
+    tool_modes: Mapping[str, str] | None = None  # owner's per-tool overrides: "ask" | "off" (tighten only)
 
 
 @dataclass(frozen=True)
@@ -116,6 +118,11 @@ def evaluate(
     if scope_mode == "off":
         return PolicyResult(Decision.DENY, f"scope_off:{culprit}", spec)
 
+    # 0.4 per-tool overrides by the owner (deny-by-default stays: an override can never loosen a decision)
+    tool_mode = (turn.tool_modes or {}).get(spec.name)
+    if tool_mode == "off":
+        return PolicyResult(Decision.DENY, "tool_off", spec)
+
     if spec.guard is not None:
         tightened = spec.guard(args, turn)
         if tightened is not None:
@@ -127,6 +134,8 @@ def evaluate(
 
     if scope_mode == "ask":
         return PolicyResult(Decision.CONFIRM, f"scope_ask:{culprit}", spec, args)
+    if tool_mode == "ask":
+        return PolicyResult(Decision.CONFIRM, "tool_ask", spec, args)
 
     if spec.permission is Permission.ALLOW:
         return PolicyResult(Decision.ALLOW, "allowed", spec, args)

@@ -17,7 +17,7 @@ from .files.manage import FileManager
 from .files.ocr import get_ocr
 from .permissions.cancel import StopController
 from .permissions.paths import FolderError, FolderStore, PathGuard
-from .permissions.scopes import ScopeStore
+from .permissions.scopes import ScopeStore, ToolPermissionStore
 from .runs import RunStore
 from .util import Clock
 
@@ -50,6 +50,7 @@ class ServiceHub:
     sandbox: Any = None
     git: Any = None
     extras: dict[str, Any] = field(default_factory=dict)
+    tool_modes: ToolPermissionStore | None = None
 
     def capabilities(self) -> dict[str, Any]:
         from .files.ocr import ocr_status
@@ -89,6 +90,7 @@ def build_hub(settings: Settings, db: Database, clock: Clock, *, providers: Any 
         files=FileManager(db, clock, guard, settings.data_path("backups")),
         ocr=ocr, providers=providers, budget=budget, usage=usage, audit=audit,
     )
+    hub.tool_modes = ToolPermissionStore(db, clock)
     _ensure_managed_folders(hub)
     hub.runs.fail_stale()
     from .files.embeddings import build_dense

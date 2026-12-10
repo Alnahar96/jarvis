@@ -42,7 +42,7 @@ def run(db: Database, cfg: Settings, name: str, raw: dict, clock=None, key=None,
 
 
 # ------------------------------------------------------------------ schemas
-V4_TOOLS = ["update_plan"]
+V4_TOOLS = ["update_plan", "read_menu", "open_menu", "list_dialogs", "reveal_in_explorer"]
 V3_TOOLS = [
     "analyze_errors", "analyze_project", "analyze_screenshot", "apply_code_change", "ask_documents", "browser_click",
     "browser_fill", "browser_open", "browser_read", "browser_submit", "capture_screen", "compare_documents",

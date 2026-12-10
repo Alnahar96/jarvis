@@ -557,6 +557,27 @@ export async function renderPermissions(container) {
   }
   table.append(body);
   container.append(table);
+  // 0.4: per-tool overrides (can only tighten: always ask, or off)
+  const details = el("details", { className: "tool-perms" });
+  details.append(el("summary", { text: t("tool_permissions") }), el("p", { className: "muted small", text: t("tool_permissions_intro") }));
+  const ttable = el("table", { className: "scopes" });
+  ttable.append(el("thead", {}, el("tr", {}, el("th", { text: t("tool") }), el("th", { text: t("default_rule") }), el("th", { text: t("override") }))));
+  const tbody = el("tbody");
+  for (const tool of data.tools || []) {
+    const sel = el("select", { attrs: { "aria-label": tool.tool } },
+      ...["inherit", "ask", "off"].map((m) => el("option", { text: t(`tool_mode_${m}`), attrs: { value: m } })));
+    sel.value = tool.override;
+    sel.addEventListener("change", async () => {
+      try { await api("PATCH", "/api/permissions/tools", { tool: tool.tool, mode: sel.value }); }
+      catch (err) { alert(err.code); sel.value = tool.override; }
+    });
+    tbody.append(el("tr", {}, el("td", { dir: "ltr", text: tool.tool }),
+      el("td", { className: "muted small", dir: "ltr", text: `${tool.permission}${tool.scopes.length ? ` · ${tool.scopes.join(", ")}` : ""}` }),
+      el("td", {}, sel)));
+  }
+  ttable.append(tbody);
+  details.append(ttable);
+  container.append(details);
   const st = el("p", { className: stop.latched ? "error-text" : "muted", text: stop.latched ? t("stop_latched") : t("stop_ready") });
   container.append(el("h3", { text: t("emergency_stop") }), st);
   if (stop.latched) container.append(button(t("rearm"), "btn", async () => { await rearm(); renderPermissions(container); }));

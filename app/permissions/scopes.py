@@ -150,3 +150,31 @@ def scope_decision(required: set[str], modes: Mapping[str, str] | None) -> tuple
         if _RANK[mode] > _RANK[worst]:
             worst, culprit = mode, scope
     return worst, culprit
+
+
+class ToolPermissionStore:
+    """0.4: per-tool overrides set by the owner. They can only tighten: 'ask' (always confirm) or 'off' (never)."""
+
+    MODES = ("ask", "off")
+
+    def __init__(self, db: Database, clock: Clock) -> None:
+        self._db = db
+        self._clock = clock
+
+    def modes(self) -> dict[str, str]:
+        with self._db.read() as conn:
+            return {r["tool"]: r["mode"] for r in conn.execute("SELECT tool, mode FROM tool_permissions")
+                    if r["mode"] in self.MODES}
+
+    def set(self, tool: str, mode: str) -> dict[str, str]:
+        """mode: 'inherit' removes the override."""
+        with self._db.transaction() as conn:
+            if mode == "inherit":
+                conn.execute("DELETE FROM tool_permissions WHERE tool = ?", (tool,))
+            elif mode in self.MODES:
+                conn.execute("INSERT INTO tool_permissions (tool, mode, updated_at) VALUES (?, ?, ?) ON CONFLICT(tool)"
+                             " DO UPDATE SET mode = excluded.mode, updated_at = excluded.updated_at",
+                             (tool, mode, iso(self._clock())))
+            else:
+                raise ValueError(mode)
+        return self.modes()
