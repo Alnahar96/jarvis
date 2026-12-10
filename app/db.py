@@ -80,6 +80,32 @@ MIGRATIONS: list[str] = [
         output_tokens INTEGER NOT NULL DEFAULT 0
     );
     """,
+    # v2 - release 0.2 / Phase 1.1: runtime settings, per-call usage + cost, audit agent columns
+    """
+    CREATE TABLE app_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE usage_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        timestamp TEXT NOT NULL,
+        day TEXT NOT NULL,
+        request_id TEXT,
+        provider TEXT NOT NULL,
+        model TEXT,
+        purpose TEXT NOT NULL,
+        input_tokens INTEGER NOT NULL DEFAULT 0,
+        output_tokens INTEGER NOT NULL DEFAULT 0,
+        list_cost_usd REAL,
+        billed_cost_usd REAL,
+        billable INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX idx_usage_events_day ON usage_events(day);
+    ALTER TABLE usage_daily ADD COLUMN billed_cost_usd REAL NOT NULL DEFAULT 0;
+    ALTER TABLE audit_events ADD COLUMN agent TEXT;
+    ALTER TABLE audit_events ADD COLUMN item_count INTEGER;
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

@@ -51,6 +51,7 @@ class ToolContext:
     settings: Settings
     clock: Clock
     session_id: str | None = None
+    external_provider: bool = False  # True when results will be sent to a cloud model
 
 
 Handler = Callable[[ToolContext, Any], dict[str, Any]]

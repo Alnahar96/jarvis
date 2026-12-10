@@ -22,8 +22,23 @@ _CSRF_RE = re.compile(r'name="csrf-token" content="([^"]+)"')
 
 
 @pytest.fixture(autouse=True)
-def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
-    """NFR-02: default tests must not reach the internet."""
+def hermetic_env(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
+    """Tests never use the developer's real keys or JARVIS_* settings (except opt-in live tests)."""
+    import os
+
+    if request.node.get_closest_marker("live"):
+        return
+
+    for name in list(os.environ):
+        if name.startswith("JARVIS_") or name in ("GEMINI_API_KEY", "OPENAI_API_KEY", "GOOGLE_API_KEY"):
+            monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
+    """NFR-02: default tests must not reach the internet (opt-in live tests are marked `live`)."""
+    if request.node.get_closest_marker("live"):
+        return
     real_connect = socket.socket.connect
     real_connect_ex = socket.socket.connect_ex
 

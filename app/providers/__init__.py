@@ -1,4 +1,4 @@
-"""Model provider adapters. Release 0.1 ships only the deterministic fake provider."""
+"""Model provider adapters: deterministic fake (offline), Google Gemini, OpenAI."""
 
 from __future__ import annotations
 
@@ -7,12 +7,12 @@ from .base import Provider, ProviderError
 
 
 def build_provider(settings: Settings) -> Provider:
+    """Build the provider configured in the environment (kept for backwards compatibility)."""
     if settings.provider == "fake":
         from .fake import FakeProvider
 
         return FakeProvider()
-    # Settings validation already rejects anything else; keep a defensive error.
-    raise ProviderError("provider_not_configured")
+    raise ProviderError("use ProviderManager for real providers")
 
 
 def describe(provider: Provider) -> dict[str, object]:

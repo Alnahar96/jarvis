@@ -4,14 +4,20 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-SUPPORTED_PROVIDERS = ("fake",)
-PLANNED_PROVIDERS = ("openai", "anthropic")
+SUPPORTED_PROVIDERS = ("fake", "gemini", "openai")
+
+# Defaults verified against official documentation on 2026-12-10 (see docs/PROVIDERS.md).
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash"
+DEFAULT_GEMINI_MODELS = "gemini-3.5-flash,gemini-3.1-flash-lite,gemini-2.5-flash,gemini-2.5-flash-lite"
+DEFAULT_OPENAI_MODEL = "gpt-5.4-mini"
+DEFAULT_OPENAI_MODELS = "gpt-5.4-mini,gpt-5-nano"
 
 
 class Settings(BaseSettings):
@@ -20,6 +26,7 @@ class Settings(BaseSettings):
         env_file=PROJECT_ROOT / ".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        populate_by_name=True,
     )
 
     provider: str = "fake"
@@ -27,6 +34,25 @@ class Settings(BaseSettings):
     db_path: Path = Path("data/jarvis.db")
     host: str = "127.0.0.1"
     port: int = Field(default=8000, ge=1024, le=65535)
+
+    # --- Real providers (Phase 1.1). Keys come only from the environment / private .env.
+    gemini_api_key: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("JARVIS_GEMINI_API_KEY", "GEMINI_API_KEY")
+    )
+    openai_api_key: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("JARVIS_OPENAI_API_KEY", "OPENAI_API_KEY")
+    )
+    gemini_model: str = DEFAULT_GEMINI_MODEL
+    gemini_models: str = DEFAULT_GEMINI_MODELS
+    openai_model: str = DEFAULT_OPENAI_MODEL
+    openai_models: str = DEFAULT_OPENAI_MODELS
+    # The Gemini API cannot tell us whether a key's project has billing enabled; the owner declares it.
+    gemini_tier: Literal["free", "paid"] = "free"
+    # Paid usage is disabled by default. OpenAI API usage is always billed.
+    allow_paid_usage: bool = False
+    daily_cost_limit_usd: float = Field(default=0.0, ge=0.0, le=1000.0)
+    provider_max_retries: int = Field(default=1, ge=0, le=2)
+    temperature: float = Field(default=0.4, ge=0.0, le=1.5)
 
     # Agent loop (blueprint section 05). Hard caps are enforced by the validators' bounds.
     max_tool_rounds: int = Field(default=4, ge=1, le=4)
@@ -47,18 +73,10 @@ class Settings(BaseSettings):
     daily_token_budget: int = Field(default=200_000, ge=0)
     approval_ttl_s: int = Field(default=300, ge=10, le=3600)
 
-    # Optional real provider - reserved, not used in release 0.1.
-    api_key: SecretStr | None = None
-    model: str | None = None
-
     @field_validator("provider")
     @classmethod
     def _check_provider(cls, value: str) -> str:
         value = value.strip().lower()
-        if value in PLANNED_PROVIDERS:
-            raise ValueError(
-                f"provider '{value}' is planned but not implemented in release 0.1; use 'fake'"
-            )
         if value not in SUPPORTED_PROVIDERS:
             raise ValueError(f"unknown provider '{value}'; supported: {', '.join(SUPPORTED_PROVIDERS)}")
         return value
@@ -82,10 +100,35 @@ class Settings(BaseSettings):
             raise ValueError("NFR-01: JARVIS_HOST must be 127.0.0.1 (loopback only)")
         return value
 
+    @model_validator(mode="after")
+    def _check_provider_policy(self) -> Settings:
+        from .providers.policy import provider_problem  # local import avoids a cycle
+
+        problem = provider_problem(self, self.provider)
+        if problem is not None:
+            raise ValueError(problem)
+        return self
+
+    # ------------------------------------------------------------------ helpers
     @property
     def resolved_db_path(self) -> Path:
         path = self.db_path
         return path if path.is_absolute() else PROJECT_ROOT / path
+
+    def model_choices(self, provider: str) -> list[str]:
+        raw = {"gemini": self.gemini_models, "openai": self.openai_models}.get(provider, "")
+        default = self.default_model(provider)
+        models = [m.strip() for m in raw.split(",") if m.strip()]
+        if default and default not in models:
+            models.insert(0, default)
+        return models
+
+    def default_model(self, provider: str) -> str | None:
+        return {"gemini": self.gemini_model, "openai": self.openai_model}.get(provider)
+
+    def api_key(self, provider: str) -> str | None:
+        secret = {"gemini": self.gemini_api_key, "openai": self.openai_api_key}.get(provider)
+        return secret.get_secret_value() if secret is not None else None
 
 
 @lru_cache

@@ -30,6 +30,7 @@ def execute_tool(
     clock: Clock,
     session_id: str | None,
     idempotency_key: str | None = None,
+    external_provider: bool = False,
 ) -> dict[str, Any]:
     attempts = 1 if spec.mutating else 2
     fingerprint = args_fingerprint(spec, args)
@@ -46,7 +47,8 @@ def execute_tool(
                         if row["request_hash"] != fingerprint:
                             raise ToolError("idempotency_conflict")
                         return json.loads(row["result"])
-                ctx = ToolContext(conn=conn, settings=settings, clock=clock, session_id=session_id)
+                ctx = ToolContext(conn=conn, settings=settings, clock=clock, session_id=session_id,
+                                  external_provider=external_provider)
                 result = spec.handler(ctx, args)
                 if key is not None:
                     conn.execute(

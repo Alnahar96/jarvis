@@ -63,6 +63,7 @@ class ApprovalService:
         spec: ToolSpec,
         args: ToolArgs,
         lang: str,
+        reason: str = "confirmation_required",
     ) -> dict[str, Any]:
         """Create a pending action. Raises ToolError if the target does not exist."""
         args_json = _args_json(args)
@@ -90,7 +91,8 @@ class ApprovalService:
                     iso(expires),
                 ),
             )
-        return {"id": approval_id, "summary": summary, "expires_at": iso(expires), "tool": spec.name}
+        return {"id": approval_id, "summary": summary, "expires_at": iso(expires), "tool": spec.name,
+                "reason": reason}
 
     def decide(
         self, *, approval_id: str, session_id: str, decision: str, request_id: str

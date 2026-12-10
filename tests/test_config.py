@@ -15,7 +15,8 @@ def test_defaults_are_safe() -> None:
     assert s.host == "127.0.0.1"
     assert s.max_tool_rounds == 4
     assert s.provider_timeout_s == 30
-    assert s.api_key is None
+    assert s.allow_paid_usage is False
+    assert s.gemini_tier == "free"
     assert s.resolved_db_path == PROJECT_ROOT / "data" / "jarvis.db"
 
 
@@ -25,15 +26,39 @@ def test_only_loopback_bind_is_allowed(host: str) -> None:
         Settings(_env_file=None, host=host)
 
 
-@pytest.mark.parametrize("provider", ["openai", "anthropic"])
-def test_real_providers_are_not_enabled_in_0_1(provider: str) -> None:
-    with pytest.raises(ValidationError, match="not implemented in release 0.1"):
-        Settings(_env_file=None, provider=provider)
+def test_gemini_requires_an_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("JARVIS_GEMINI_API_KEY", raising=False)
+    with pytest.raises(ValidationError, match="needs an API key"):
+        Settings(_env_file=None, provider="gemini")
 
 
-def test_unknown_provider_rejected() -> None:
+def test_gemini_free_tier_is_allowed_without_paid_usage() -> None:
+    s = Settings(_env_file=None, provider="gemini", gemini_api_key="AIza-test-key-123456")
+    assert s.provider == "gemini" and s.allow_paid_usage is False
+
+
+def test_openai_is_billable_and_blocked_by_default() -> None:
+    with pytest.raises(ValidationError, match="billable"):
+        Settings(_env_file=None, provider="openai", openai_api_key="sk-test-1234567890")
+    s = Settings(_env_file=None, provider="openai", openai_api_key="sk-test-1234567890", allow_paid_usage=True)
+    assert s.provider == "openai"
+
+
+def test_gemini_paid_tier_needs_paid_usage_flag() -> None:
+    with pytest.raises(ValidationError, match="billable"):
+        Settings(_env_file=None, provider="gemini", gemini_api_key="AIza-test-key-123456", gemini_tier="paid")
+
+
+def test_standard_env_variable_names_are_accepted(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "AIza-from-standard-env-1234")
+    assert Settings(_env_file=None).api_key("gemini") == "AIza-from-standard-env-1234"
+
+
+@pytest.mark.parametrize("provider", ["something", "anthropic"])
+def test_unknown_provider_rejected(provider: str) -> None:
     with pytest.raises(ValidationError):
-        Settings(_env_file=None, provider="something")
+        Settings(_env_file=None, provider=provider)
 
 
 @pytest.mark.parametrize("tz", ["Mars/Olympus", "../etc/passwd", ""])
@@ -57,7 +82,7 @@ def test_env_variables_are_read(monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
     assert s.resolved_db_path == tmp_path / "x.db"
 
 
-def test_api_key_is_never_rendered() -> None:
-    s = Settings(_env_file=None, api_key="sk-test-1234567890abcdef")
-    assert "sk-test" not in repr(s)
-    assert "sk-test" not in str(s.model_dump())
+def test_api_keys_are_never_rendered() -> None:
+    s = Settings(_env_file=None, gemini_api_key="AIza-secret-1234567890", openai_api_key="sk-test-1234567890abcdef")
+    assert "sk-test" not in repr(s) and "AIza-secret" not in repr(s)
+    assert "sk-test" not in str(s.model_dump()) and "AIza-secret" not in str(s.model_dump())

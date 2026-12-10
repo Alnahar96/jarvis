@@ -205,9 +205,37 @@ def test_confirm_tools_must_show_their_target() -> None:
 
 
 def test_migrations_are_idempotent_and_versioned(tmp_path: Path) -> None:
+    from app.db import SCHEMA_VERSION
+
     database = Database(tmp_path / "m.db")
-    assert database.migrate() == 1
-    assert database.migrate() == 1
-    assert database.schema_version() == 1
+    assert database.migrate() == SCHEMA_VERSION
+    assert database.migrate() == SCHEMA_VERSION
+    assert database.schema_version() == SCHEMA_VERSION
     with database.read() as conn:
         assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+
+
+def test_upgrade_from_release_0_1_preserves_records(tmp_path: Path) -> None:
+    """A database created by v0.1.0 (schema v1) must keep all records after upgrading."""
+    import sqlite3
+
+    from app.db import MIGRATIONS, SCHEMA_VERSION, _statements
+
+    path = tmp_path / "v01.db"
+    conn = sqlite3.connect(path)
+    for stmt in _statements(MIGRATIONS[0]):
+        conn.execute(stmt)
+    conn.execute("PRAGMA user_version = 1")
+    conn.execute("INSERT INTO tasks (title, status, created_at) VALUES ('Study integration', 'open', 'x')")
+    conn.execute("INSERT INTO notes (text, created_at) VALUES ('Prefer Arabic', 'x')")
+    conn.execute("INSERT INTO sessions (id, created_at) VALUES ('s1', 'x')")
+    conn.execute("INSERT INTO messages (session_id, role, content, created_at) VALUES ('s1', 'user', 'hi', 'x')")
+    conn.commit()
+    conn.close()
+
+    database = Database(path)
+    assert database.migrate() == SCHEMA_VERSION
+    with database.read() as c:
+        assert c.execute("SELECT title FROM tasks").fetchone()[0] == "Study integration"
+        assert c.execute("SELECT text FROM notes").fetchone()[0] == "Prefer Arabic"
+        assert c.execute("SELECT content FROM messages").fetchone()[0] == "hi"

@@ -67,6 +67,7 @@ class TurnContext:
 
     direct_user_message: bool
     untrusted_content_in_context: bool = False
+    user_message: str = ""
 
 
 @dataclass(frozen=True)

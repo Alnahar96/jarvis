@@ -22,6 +22,14 @@ ERROR_MESSAGES: dict[str, str] = {
     "budget_exhausted": "The daily model budget is exhausted.",
     "provider_timeout": "The model provider did not respond in time.",
     "provider_error": "The model provider failed.",
+    "provider_rate_limited": "The model provider's rate limit or free-tier quota was reached. Try again later.",
+    "provider_auth_failed": "The model provider rejected the API key. Check your .env file.",
+    "provider_model_not_found": "The configured model is not available for this API key.",
+    "provider_unreachable": "The model provider could not be reached (network).",
+    "provider_blocked": "The model provider blocked this request or response.",
+    "provider_not_allowed": "This provider cannot be activated with the current configuration.",
+    "paid_usage_disabled": "Paid model usage is disabled (JARVIS_ALLOW_PAID_USAGE=false).",
+    "cost_limit_reached": "The daily cost limit for paid model usage was reached.",
     "deadline_exceeded": "The request took too long and was cancelled.",
     "idempotency_conflict": "This Idempotency-Key was already used for a different request.",
     "approval_not_found": "Confirmation not found.",
@@ -35,10 +43,11 @@ ERROR_MESSAGES: dict[str, str] = {
 
 
 class AppError(Exception):
-    def __init__(self, status: int, code: str) -> None:
+    def __init__(self, status: int, code: str, detail: str | None = None) -> None:
         super().__init__(code)
         self.status = status
         self.code = code
+        self.detail = detail  # safe, human-readable explanation (never secrets)
 
 
 def error_payload(code: str, request_id: str | None, **extra: Any) -> dict[str, Any]:

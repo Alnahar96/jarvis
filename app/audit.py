@@ -100,11 +100,13 @@ class AuditLog:
         provider: str | None = None,
         external: bool = False,
         error_code: str | None = None,
+        agent: str | None = None,
+        item_count: int | None = None,
     ) -> None:
         with self._db.transaction() as conn:
             conn.execute(
                 "INSERT INTO audit_events (request_id, event_type, tool, status, provider, external,"
-                " timestamp, error_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                " timestamp, error_code, agent, item_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     request_id,
                     safe_name(event_type),
@@ -114,6 +116,8 @@ class AuditLog:
                     1 if external else 0,
                     iso(self._clock()),
                     safe_name(error_code),
+                    safe_name(agent),
+                    int(item_count) if item_count is not None else None,
                 ),
             )
 
@@ -121,7 +125,7 @@ class AuditLog:
         with self._db.read() as conn:
             rows = conn.execute(
                 "SELECT id, request_id, event_type, tool, status, provider, external, timestamp,"
-                " error_code FROM audit_events ORDER BY id DESC LIMIT ?",
+                " error_code, agent, item_count FROM audit_events ORDER BY id DESC LIMIT ?",
                 (limit,),
             ).fetchall()
         return [{**dict(row), "external": bool(row["external"])} for row in rows]

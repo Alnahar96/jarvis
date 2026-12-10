@@ -32,3 +32,4 @@ app = ["static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["live: opt-in tests that call real provider APIs (skipped unless JARVIS_LIVE_TESTS=1)"]
