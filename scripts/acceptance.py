@@ -1,4 +1,4 @@
-"""Automated acceptance checklist for the 0.2 milestone (standard library only).
+"""Automated acceptance checklist for milestones 0.2 and 0.3 (standard library only).
 
 Runs the automated test suite (offline, mocked providers) and the live process demo, maps the results
 to the milestone's acceptance criteria and prints which criteria are VERIFIED (automated, mocked where
@@ -55,6 +55,61 @@ CRITERIA: list[tuple[str, str, str, list[str]]] = [
       "test_orchestrator::test_unknown_tool_proposal"]),
     ("AC-12", "Final scenario: spoken AR/DE -> real provider -> memories -> agent -> task -> stored -> reply -> audit",
      "automated end-to-end (STT + Gemini mocked; TTS in browser)", ["test_acceptance::"]),
+    # ---------------------------------------------------------------- 0.3
+    ("AC-14", "Security core: scopes enforced in code, authorized folders, traversal/symlink/protected files, STOP",
+     "real integration (filesystem) + automated", ["test_v3_security::"]),
+    ("AC-15", "File intelligence: 16 formats, OCR, incremental index, search by name/content/meaning, summaries",
+     "real integration (real files, Tesseract)", ["test_v3_files::test_every", "test_v3_files::test_ocr",
+                                                  "test_v3_files::test_incremental", "test_v3_files::test_search",
+                                                  "test_v3_files::test_local_summary", "test_v3_files::test_compare",
+                                                  "test_v3_files::test_broken"]),
+    ("AC-16", "File management: verified copy/move/rename, overwrite + delete confirmation, undo, organize preview",
+     "real integration (filesystem, recycle bin)", ["test_v3_files::test_copy", "test_v3_files::test_overwrite",
+                                                   "test_v3_files::test_organize", "test_v3_files::test_upload"]),
+    ("AC-17", "Archives (zip slip, links, bombs) and PDF/DOCX/CSV generation incl. Arabic",
+     "real integration", ["test_v3_files::test_archives", "test_v3_files::test_generated",
+                          "test_v3_files::test_report"]),
+    ("AC-18", "Cloud data boundary: private folder content never sent; secrets redacted", "automated (mocked Gemini)",
+     ["test_v3_files::test_document_text", "test_v3_acceptance::test_scenario_a_private",
+      "test_v3_acceptance::test_scenario_f"]),
+    ("AC-19", "Computer control: allowlist, verification, protected windows, limits, timeouts, STOP",
+     "automated SIMULATION (MockDesktop; Windows backend untested)", ["test_v3_desktop_vision::test_launch",
+                                                                      "test_v3_desktop_vision::test_app_failure",
+                                                                      "test_v3_desktop_vision::test_desktop_control",
+                                                                      "test_v3_desktop_vision::test_keyboard",
+                                                                      "test_v3_desktop_vision::test_action_budget",
+                                                                      "test_v3_desktop_vision::test_emergency",
+                                                                      "test_v3_desktop_vision::test_volume"]),
+    ("AC-20", "Screen vision: approval, OCR, error detection, redaction, retention, cloud only after approval",
+     "automated (rendered screen + real OCR)", ["test_v3_desktop_vision::test_screenshot",
+                                                "test_v3_desktop_vision::test_screen_text",
+                                                "test_v3_desktop_vision::test_cloud_screenshot"]),
+    ("AC-21", "Real screen capture + OCR on an X display (Linux build workspace)", "real integration (Xvfb + Chrome)",
+     ["test_v3_desktop_vision::test_real_screen_capture"]),
+    ("AC-22", "Web research: URL policy, private-address blocking, citations, provenance, injection defence",
+     "automated (simulated web pages; safety checks real)", ["test_v3_web_dev::test_url_policy",
+                                                             "test_v3_web_dev::test_private",
+                                                             "test_v3_web_dev::test_redirects",
+                                                             "test_v3_web_dev::test_research",
+                                                             "test_v3_web_dev::test_injected_page",
+                                                             "test_v3_web_dev::test_gemini_grounded",
+                                                             "test_v3_web_dev::test_search_services"]),
+    ("AC-23", "Controlled browser: separate profile, sensitive fields refused, submit only after approval",
+     "real integration (Playwright + Chrome, local site)", ["test_v3_web_dev::test_real_browser"]),
+    ("AC-24", "Code execution sandbox: isolated copy, no secrets, no network, limits, STOP kills",
+     "real integration (subprocess, rlimits, network namespace on Linux)", ["test_v3_web_dev::test_tests_run",
+                                                                            "test_v3_web_dev::test_sandbox",
+                                                                            "test_v3_web_dev::test_only_fixed",
+                                                                            "test_v3_web_dev::test_code_execution"]),
+    ("AC-25", "Developer tools: diffs before changes, read-only git without hooks, log analysis, version compare",
+     "real integration (git, filesystem)", ["test_v3_web_dev::test_code_changes", "test_v3_web_dev::test_git",
+                                           "test_v3_web_dev::test_error_and_log", "test_v3_web_dev::test_compare",
+                                           "test_v3_files::test_project_analysis"]),
+    ("AC-26", "Runs: state machine, timeline, batch approval per task, cancellation, action budget",
+     "automated", ["test_v3_security::test_run_state", "test_v3_security::test_task_specific",
+                   "test_v3_security::test_cancelled", "test_v3_security::test_action_budget"]),
+    ("AC-27", "Scenarios A-H end to end", "automated end-to-end (Gemini HTTP mocked, desktop simulated)",
+     ["test_v3_acceptance::"]),
 ]
 
 MANUAL = [
@@ -63,6 +118,13 @@ MANUAL = [
     ("MAN-03", "Text-to-speech voices installed on Windows for Arabic/German (Settings > Voice > Test)"),
     ("MAN-04", "Optional local Whisper: pip install -e \".[voice]\" and a first transcription (model download)"),
     ("MAN-05", "Windows install from ZIP, scripts\\check_env.py, restart behaviour, screen reader (NVDA/Narrator)"),
+    ("MAN-06", "Windows desktop backend: list windows, launch VS Code with a folder, focus/minimize (docs/WINDOWS.md)"),
+    ("MAN-07", "Windows overlay STOP window appears during automation and stops it"),
+    ("MAN-08", "Windows screenshot of the active window + OCR (Tesseract or Windows OCR)"),
+    ("MAN-09", "Browser with Microsoft Edge channel (no Playwright download) on Windows"),
+    ("MAN-10", "Sandbox on Windows: Job Object limits; network is only blocked for Python (socket guard)"),
+    ("MAN-11", "Live web search: Wikipedia (free) or Gemini 2.5 grounding with your key"),
+    ("MAN-12", "Live cloud screenshot analysis with your key (redacted image, approval dialog)"),
 ]
 
 
@@ -98,7 +160,7 @@ def main() -> int:
                           encoding="utf-8", errors="replace", check=False)
     demo_ok = demo.returncode == 0
 
-    print("\nMilestone 0.2 acceptance checklist")
+    print("\nMilestones 0.2 + 0.3 acceptance checklist")
     print("=" * 78)
     failed = 0
     for cid, description, kind, selectors in CRITERIA:
@@ -109,6 +171,8 @@ def main() -> int:
         elif any(v == "failed" for v in matched.values()):
             status = "FAILED"
             failed += 1
+        elif all(v == "skipped" for v in matched.values()):
+            status = "BLOCKED"  # environment limitation (e.g. no Tesseract / Xvfb on this machine)
         else:
             status = "VERIFIED"
         passed = sum(v == "passed" for v in matched.values())
@@ -119,7 +183,7 @@ def main() -> int:
     print("-" * 78)
     print(f"All tests: {sum(v == 'passed' for v in results.values())} passed, "
           f"{sum(v == 'failed' for v in results.values())} failed, "
-          f"{sum(v == 'skipped' for v in results.values())} skipped (opt-in live tests) of {total}")
+          f"{sum(v == 'skipped' for v in results.values())} skipped (opt-in live tests / missing tools) of {total}")
     print("\nStill to be checked manually by the owner (not verifiable in an automated, offline run):")
     for cid, description in MANUAL:
         print(f"[MANUAL  ] {cid} {description}")

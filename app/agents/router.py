@@ -66,6 +66,7 @@ _RULES.update({
     "vision": [
         (re.compile(r"\b(screen|screenshot|on my screen|active window|displayed|what do you see)\b"), 2.5),
         (re.compile(r"\b(bildschirm\w*|screenshot|aktive\w* fenster|angezeigt\w*)\b"), 2.5),
+        (re.compile(r"\b(active window|aktive\w* fenster|displayed error|angezeigte\w* \w*fehler)\b|(النافذه النشطه)"), 2.0),
         (re.compile(r"(الشاشه|شاشتي|لقطه شاشه|النافذه النشطه|المعروض)"), 2.5),
     ],
     "browser": [

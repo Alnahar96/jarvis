@@ -454,7 +454,7 @@ def preview_trash(ctx: ToolContext, args: TrashArgs, lang: str) -> dict[str, Any
 
 
 class DuplicatesArgs(PathArgs):
-    min_size_kb: int = Field(default=1, ge=0, le=10_000_000)
+    min_size_kb: int = Field(default=0, ge=0, le=10_000_000)  # 0 = every non-empty file
 
 
 def find_duplicates(ctx: ToolContext, args: DuplicatesArgs) -> dict[str, Any]:

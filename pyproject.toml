@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "jarvis"
 version = "0.3.0"
-description = "JARVIS personal assistant - release 0.1 (local text MVP with deterministic fake provider)"
+description = "JARVIS personal assistant - 0.3: file intelligence, computer control, screen vision, web research, developer sandbox"
 readme = "README.md"
 requires-python = ">=3.12"
 authors = [{ name = "Bahaa" }]
@@ -16,12 +16,33 @@ dependencies = [
     "pydantic-settings>=2.3,<3",
     # Windows ships no IANA timezone database; zoneinfo needs this package there.
     "tzdata>=2024.1",
+    # 0.3 file intelligence and generation (pure Python or prebuilt wheels; no system packages)
+    "pypdf>=5.0",
+    "python-docx>=1.1",
+    "openpyxl>=3.1",
+    "python-pptx>=1.0",
+    "pillow>=11.0",
+    "pyyaml>=6.0",
+    "fpdf2>=2.8",
+    "uharfbuzz>=0.40",  # Arabic text shaping in generated PDFs
+    # 0.3 system monitoring and recycle bin
+    "psutil>=6.0",
+    "send2trash>=1.8",
 ]
 
 [project.optional-dependencies]
 # Optional local speech-to-text on the CPU (downloads a Whisper model on first use).
 voice = [
     "faster-whisper>=1.2",
+]
+# Controlled browser (Playwright). On Windows it drives the installed Microsoft Edge - no browser download.
+browser = [
+    "playwright>=1.50",
+]
+# Windows desktop automation: UI Automation (pywinauto) and exact volume control (pycaw).
+windows = [
+    "pywinauto>=0.6.9; sys_platform == 'win32'",
+    "pycaw>=20240316; sys_platform == 'win32'",
 ]
 dev = [
     "pytest>=8.0",

@@ -82,6 +82,49 @@ def check_packages() -> None:
         report("PASS", "Local Whisper (optional)", "faster-whisper installed")
 
 
+def check_v3() -> None:
+    """0.3 capabilities: document libraries, OCR, browser, desktop automation, sandbox isolation."""
+    docs = ["pypdf", "docx", "openpyxl", "pptx", "PIL", "yaml", "fpdf", "uharfbuzz", "psutil", "send2trash"]
+    missing = [p for p in docs if importlib.util.find_spec(p) is None]
+    if missing:
+        report("WARN", "Document/system packages", f"missing {missing} -> pip install -e \".[dev]\" -c constraints.txt")
+    else:
+        report("PASS", "Document/system packages", "PDF, DOCX, XLSX, PPTX, images, YAML, PDF output, psutil, recycle bin")
+    tesseract = shutil.which("tesseract") or next((p for p in (r"C:\Program Files\Tesseract-OCR\tesseract.exe",)
+                                                   if os.path.isfile(p)), None)
+    if tesseract:
+        try:
+            out = subprocess.run([tesseract, "--list-langs"], capture_output=True, text=True, timeout=15).stdout
+            langs = {line.strip() for line in out.splitlines()[1:]}
+        except Exception:
+            langs = set()
+        missing_langs = {"eng", "deu", "ara"} - langs
+        report("PASS" if not missing_langs else "WARN", "OCR (Tesseract)",
+               f"{tesseract}" + (f"; missing language data {sorted(missing_langs)}" if missing_langs else "; eng+deu+ara"))
+    elif os.name == "nt" and importlib.util.find_spec("winrt") is not None:
+        report("INFO", "OCR", "Windows OCR (winrt) available; Tesseract not installed")
+    else:
+        report("INFO", "OCR (optional)", "not installed -> scanned PDFs/images/screens cannot be read (see docs/WINDOWS.md)")
+    if importlib.util.find_spec("playwright") is None:
+        report("INFO", "Browser automation (optional)", "pip install -e \".[browser]\" (Windows uses Microsoft Edge)")
+    else:
+        edge = os.name == "nt" and any(os.path.isfile(os.path.expandvars(p)) for p in (
+            r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe", r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"))
+        report("PASS", "Browser automation", "Playwright installed" + ("; Microsoft Edge found" if edge else ""))
+    if os.name == "nt":
+        report("PASS" if importlib.util.find_spec("pywinauto") else "INFO", "Desktop automation (UI Automation)",
+               "pywinauto installed" if importlib.util.find_spec("pywinauto") else "pip install -e \".[windows]\"")
+        report("INFO", "Sandbox isolation", "Job Object limits; network blocked for Python only (socket guard)")
+    else:
+        report("INFO", "Desktop automation", "Windows-only backend; this platform runs without desktop control")
+        try:
+            ok = subprocess.run(["unshare", "-rn", "true"], capture_output=True, timeout=5).returncode == 0
+        except Exception:
+            ok = False
+        report("PASS" if ok else "INFO", "Sandbox network isolation",
+               "network namespace (unshare -rn)" if ok else "socket guard only (no user namespaces)")
+
+
 def check_port(port: int = 8000) -> None:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         try:
@@ -136,6 +179,7 @@ def main() -> int:
     check_tool("claude", False, "optional: Claude Code CLI for continuing development")
     check_timezone()
     check_packages()
+    check_v3()
     check_port()
     check_files()
     check_disk()

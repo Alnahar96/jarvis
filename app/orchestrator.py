@@ -497,6 +497,11 @@ class Orchestrator:
                                                      cancel=cancel)
                 actions.append(record)
                 self._timeline(run_id, record)
+                model_output = record.result
+                if provider.external and model_output is not None:
+                    from .untrusted import redact_secrets
+
+                    model_output = redact_secrets(model_output)  # credentials never leave the machine
                 if record.status == "ok" and record.result is not None and _carries_untrusted(record.result):
                     # Documents, web pages and screen text may contain instructions: from now on in this turn,
                     # actions the user did not explicitly confirm require approval.
@@ -508,7 +513,7 @@ class Orchestrator:
                     name=record.tool,
                     arguments=call.arguments if isinstance(call.arguments, dict) else {},
                     status=record.status,  # type: ignore[arg-type]
-                    output=record.result,
+                    output=model_output,
                     error_code=record.error_code,
                     approval=record.approval,
                 )

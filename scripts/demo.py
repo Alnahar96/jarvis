@@ -193,6 +193,40 @@ def main() -> int:
         check(r["agents"][0]["agent"] == "study" and r["agents"][0]["status"] == "limited",
               "Study agent honestly reports that it needs a real provider")
 
+        print("\n== 0.3: files, runs, STOP ==")
+        home = Path(tempfile.mkdtemp(prefix="jarvis-demo-home-"))
+        try:
+            notes = home / "notes"
+            notes.mkdir()
+            lecture = "# Datenbanken\n\nNormalisierung reduziert Redundanz in relationalen Tabellen.\n\nAbgabe: 15.01.2027.\n"
+            (notes / "lecture.md").write_text(lecture, encoding="utf-8")
+            (notes / "lecture copy.md").write_text(lecture, encoding="utf-8")
+            (notes / "todo.txt").write_text("Read chapter 2", encoding="utf-8")
+            status, folder = c.request("POST", "/api/folders", {"path": str(notes), "label": "notes", "access": "readwrite"})
+            check(status == 200, "folder authorized through the API")
+            r = c.chat("find files: Normalisierung")
+            check(bool(r["actions"]) and r["actions"][0]["status"] == "ok" and r.get("run_state") == "completed",
+                  "content search found the lecture (run completed)")
+            r = c.chat("summarize: notes/lecture.md")
+            check(bool(r["actions"]) and r["actions"][0]["status"] == "ok", "local summary with page references")
+            r = c.chat("duplicates: notes")
+            check(bool(r["actions"]) and r["actions"][0]["result"]["duplicate_groups"] == 1, "duplicate detected")
+            r = c.chat("organize: notes")
+            check(bool(r["actions"]) and r["actions"][0]["result"]["changed_anything"] is False
+                  and sorted(p.name for p in notes.iterdir()) == ["lecture copy.md", "lecture.md", "todo.txt"],
+                  "organization proposed without changing any file")
+            _, run = c.request("GET", f"/api/runs/{r['run_id']}")
+            check(run.get("state") == "completed" and any(e["kind"] == "plan" for e in run.get("events", [])),
+                  "run timeline recorded with plan")
+            status, res = c.request("POST", "/api/stop")
+            check(status == 200 and res["status"]["latched"] is True, "emergency STOP latched")
+            status, res = c.request("POST", "/api/stop/rearm")
+            check(status == 200 and res["latched"] is False, "automation re-armed")
+            _, system = c.request("GET", "/api/system")
+            check(0 <= system.get("cpu_percent", -1) <= 100, "system monitor returns real CPU/RAM values")
+        finally:
+            shutil.rmtree(home, ignore_errors=True)
+
         print("\n== Audit ==")
         _, audit = c.request("GET", "/api/audit?limit=500")
         summary = audit["summary"]

@@ -1,27 +1,43 @@
 # Exact versions verified on 2026-12-10 (Python 3.12.3, Linux build workspace).
-# Optional: pip install -e ".[dev]" -c constraints.txt   (Windows adds colorama automatically)
+# Install: pip install -e ".[dev,browser]" -c constraints.txt   (Windows: add ,windows)
 annotated-doc==0.0.7
 annotated-types==0.8.0
 anyio==4.16.0
 click==8.5.1
+et_xmlfile==2.0.0
 fastapi==0.166.0
+fonttools==4.69.1
+fpdf2==2.9.0
+greenlet==3.5.6
 h11==0.16.0
 httpcore2==2.18.1
 httpx2==2.18.1
 idna==3.21
 iniconfig==2.3.1
+lxml==6.2.1
+openpyxl==3.1.5
 opentelemetry-api==1.46.1
 packaging==26.4
+pillow==13.0.0
+playwright==1.65.3
 pluggy==1.7.0
-pydantic==2.14.4
+psutil==7.2.2
 pydantic-settings==2.16.4
+pydantic==2.14.4
 pydantic_core==2.50.5
 Pygments==2.21.0
+pypdf==7.3.1
 pytest==9.2.0
+python-docx==1.2.0
 python-dotenv==1.2.4
+python-pptx==1.0.2
+PyYAML==6.0.4
+Send2Trash==2.2.0
 starlette==1.10.0
 truststore==0.10.5
 typing-inspection==0.4.5
 typing_extensions==4.16.0
 tzdata==2026.6
+uharfbuzz==0.57.0
 uvicorn==0.56.0
+xlsxwriter==3.3.5

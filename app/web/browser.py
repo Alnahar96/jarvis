@@ -118,7 +118,11 @@ class BrowserController:
                 raise ToolError("browser_unavailable") from None
             self._pw = sync_playwright().start()
             kwargs: dict[str, Any] = {"headless": self.settings.browser_headless, "accept_downloads": False,
-                                      "java_script_enabled": True, "locale": "en-US"}
+                                      "java_script_enabled": True, "locale": "en-US",
+                                      # No background traffic from JARVIS's browser (updates, sync, telemetry).
+                                      "args": ["--disable-background-networking", "--disable-component-update",
+                                               "--disable-sync", "--no-first-run", "--disable-default-apps",
+                                               "--metrics-recording-only", "--disable-domain-reliability"]}
             if self.settings.browser_executable:
                 kwargs["executable_path"] = self.settings.browser_executable
             elif self._channel():
