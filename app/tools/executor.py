@@ -43,7 +43,7 @@ def execute_tool(
     extra = {"services": services, "request_id": request_id, "run_id": run_id, "cancel": cancel, "lang": lang,
              "db": db, "approved": approved, "preview": preview}
     if not spec.transactional:
-        return _execute_direct(db, spec, args, settings=settings, clock=clock, session_id=session_id,
+        return _execute_direct(spec, args, settings=settings, clock=clock, session_id=session_id,
                                idempotency_key=idempotency_key, external_provider=external_provider, **extra)
     attempts = 1 if spec.mutating else 2
     fingerprint = args_fingerprint(spec, args)
@@ -77,11 +77,12 @@ def execute_tool(
     raise ToolError("transient_failure")  # pragma: no cover - loop always returns or raises
 
 
-def _execute_direct(db: Database, spec: ToolSpec, args: ToolArgs, *, settings: Settings, clock: Clock,
+def _execute_direct(spec: ToolSpec, args: ToolArgs, *, settings: Settings, clock: Clock,
                     session_id: str | None, idempotency_key: str | None, external_provider: bool,
                     **extra: Any) -> dict[str, Any]:
     """0.3 tools with external effects (files, desktop, browser, sandbox) run outside a DB transaction,
     usually in a worker thread, so a slow action never holds the database lock or blocks STOP."""
+    db: Database = extra["db"]
     fingerprint = args_fingerprint(spec, args)
     key = f"tool:{idempotency_key}" if (spec.mutating and idempotency_key) else None
     if key is not None:

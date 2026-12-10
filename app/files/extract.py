@@ -12,6 +12,7 @@ import csv
 import io
 import json
 import re
+import warnings
 import zipfile
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
@@ -122,10 +123,12 @@ def extract(path: Path, *, ocr: Any = None, ocr_languages: str = "eng+deu+ara") 
         "csv": _csv, "json": _json, "xml": _xml, "yaml": _yaml, "html": _html, "code": _code, "image": _image,
     }[kind]
     try:
-        result = handler(path, ocr=ocr, langs=ocr_languages)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            result = handler(path, ocr=ocr, langs=ocr_languages)
     except ExtractionError:
         raise
-    except Image.DecompressionBombError:
+    except (Image.DecompressionBombError, Image.DecompressionBombWarning):
         raise ExtractionError("image_too_large") from None
     except (zipfile.BadZipFile, KeyError):
         raise ExtractionError("corrupt_file") from None

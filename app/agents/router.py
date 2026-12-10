@@ -53,6 +53,7 @@ _RULES.update({
                     r"archiv|entpacken)\b"), 2.0),
         (re.compile(r"(ملف|ملفات|مجلد|مستند|مستندات|مكرر|نظم|رتب|انقل|انسخ|ارشيف)"), 2.0),
         (re.compile(r"\b(duplicates?|duplikat\w*|organi[sz]e (my |the )?(files|folder|documents)|ordnerstruktur)\b|(مكرره|الملفات المكرره)"), 3.0),
+        (re.compile(r"\b(pdf|docx|xlsx|pptx|txt|md|csv|json|xml|ya?ml|html?|zip|png|jpe?g)\b"), 2.0),
     ],
     "computer_control": [
         (re.compile(r"\b(open|launch|start) (vs ?code|visual studio code|notepad|explorer|calculator|word|excel|"

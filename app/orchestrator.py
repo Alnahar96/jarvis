@@ -481,7 +481,7 @@ class Orchestrator:
 
             round_results: list[ToolResult] = []
             for index, call in enumerate(response.tool_calls):
-                total_actions = len(actions) + (self._run_action_count(run_id) if run_id else 0)
+                total_actions = max(len(actions), self._run_action_count(run_id) if run_id else 0)
                 if index >= settings.max_calls_per_round:
                     record = self._deny(call, round_no, "too_many_calls", request_id, config.agent)
                 elif total_actions >= settings.max_actions_per_run:

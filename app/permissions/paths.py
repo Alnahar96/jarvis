@@ -20,6 +20,7 @@ import fnmatch
 import os
 import re
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -152,7 +153,10 @@ class FolderStore:
         anchor = Path(real).anchor
         if _norm(real) == _norm(anchor) or _norm(real) == _norm(str(Path.home())):
             raise FolderError("folder_too_broad")
+        temp = os.path.realpath(tempfile.gettempdir())
         for root in system_roots():
+            if _inside(real, temp) and not _inside(temp, real):
+                continue  # %LOCALAPPDATA%\Temp on Windows is not a system folder
             if _inside(real, root) or _inside(root, real):
                 raise FolderError("system_folder_not_allowed")
         if not managed:

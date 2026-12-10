@@ -105,8 +105,9 @@ def structured_info(chunks: list[dict[str, Any]]) -> dict[str, Any]:
         for pattern in _DATE_PATTERNS:
             for match in pattern.finditer(text):
                 line = _line_around(text, match.start())
-                entry = {"date": match.group(0), "context": line[:160], "page": page}
-                (deadlines if _DEADLINE.search(line) else dates).append(entry)
+                window = " ".join(text[max(0, match.start() - 120):match.end() + 20].split())  # wrapped PDF lines
+                entry = {"date": match.group(0), "context": (line if len(line) > 30 else window)[:160], "page": page}
+                (deadlines if _DEADLINE.search(window) else dates).append(entry)
         emails.update(_EMAIL.findall(text))
         urls.update(u.rstrip(".,;") for u in _URL.findall(text))
         for match in _AMOUNT.finditer(text):
