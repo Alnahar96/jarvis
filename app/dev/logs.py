@@ -57,11 +57,11 @@ def parse_errors(text: str, *, limit: int = 10) -> list[dict[str, Any]]:
     findings: list[dict[str, Any]] = []
     if "Traceback (most recent call last)" in text or _PY_FRAME.search(text):
         for block in re.split(r"(?=Traceback \(most recent call last\))", text):
+            frame_matches = list(_PY_FRAME.finditer(block))
             frames = [{"file": m["file"], "line": int(m["line"]), "function": (m["func"] or "").strip()}
-                      for m in _PY_FRAME.finditer(block)]
-            exc = None
-            for match in _PY_EXC.finditer(block):
-                exc = match
+                      for m in frame_matches]
+            tail_start = frame_matches[-1].end() if frame_matches else 0
+            exc = _PY_EXC.search(block, tail_start)  # the first exception line after the last frame
             if exc or frames:
                 etype = exc["type"] if exc else "UnknownError"
                 findings.append({"language": "python", "type": etype, "message": (exc["msg"] or "").strip()[:300] if exc else "",

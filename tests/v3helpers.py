@@ -45,16 +45,17 @@ def text(value: str) -> ProviderResponse:
 
 class V3:
     def __init__(self, tmp_path: Path, provider: Any = None, *, desktop: Any = None, capture: Any = None,
-                 search_transport: Any = None, browser_factory: Any = None, **overrides: Any) -> None:
+                 search_transport: Any = None, browser_factory: Any = None, transport: Any = None,
+                 **overrides: Any) -> None:
         self.home = tmp_path / "home"
-        self.home.mkdir(exist_ok=True)
+        self.home.mkdir(parents=True, exist_ok=True)
         options = {**V3_DEFAULTS, **overrides}
         self.settings = Settings(_env_file=None, db_path=tmp_path / "data" / "jarvis.db", **options)
         self.desktop = desktop if desktop is not None else (MockDesktop() if options["desktop_backend"] == "mock" else None)
         self.clock = FakeClock()
         self.app = create_app(self.settings, provider=provider, clock=self.clock, desktop_backend=self.desktop,
                               capture_backend=capture, search_transport=search_transport,
-                              browser_factory=browser_factory)
+                              browser_factory=browser_factory, transport=transport)
         self.b = Browser(self.app)
         self.hub = self.app.state.services.hub
 

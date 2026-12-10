@@ -191,13 +191,37 @@ class BrowserController:
 
         def task() -> dict[str, Any]:
             self._ensure()
+            self._settle()
+            response = None
             try:
                 response = self._page.goto(url, wait_until="domcontentloaded")
             except Exception as exc:  # noqa: BLE001
-                raise ToolError(f"navigation_failed:{type(exc).__name__}") from None
+                message = str(exc)
+                self.last_error = message.splitlines()[0][:200]
+                if f'interrupted by another navigation to "{url}"' in message:
+                    self._page.wait_for_load_state("domcontentloaded")  # it is loading the very page we asked for
+                else:
+                    self._settle(force=True)
+                    code = "blocked_by_jarvis" if "ERR_BLOCKED_BY_CLIENT" in message else type(exc).__name__
+                    raise ToolError(f"navigation_failed:{code}") from None
             return self._snapshot(response.status if response else None, max_chars)
 
         return self._run(task)
+
+    def _settle(self, force: bool = False) -> None:
+        """After a refused navigation Chrome commits an error page asynchronously; wait until the tab is quiet
+        on about:blank so that it cannot interrupt the next navigation."""
+        page = self._page
+        if page is None or not (force or page.url.startswith("chrome-error://")):
+            return
+        for _ in range(5):
+            try:
+                page.wait_for_timeout(150)
+                page.goto("about:blank", wait_until="load")
+                if page.url == "about:blank":
+                    return
+            except Exception:  # noqa: BLE001 - interrupted by the error page: try again
+                continue
 
     def read(self, *, max_chars: int = 5000) -> dict[str, Any]:
         def task() -> dict[str, Any]:
@@ -226,7 +250,8 @@ class BrowserController:
 
     def _field(self, page: Any, field: str) -> Any:
         info = next((f for f in page.evaluate(FORMS_JS)
-                     if field in (str(f["index"]), f["name"], f["id"], f["label"], f["placeholder"])), None)
+                     if field in (str(f["index"]), f["name"], f["id"], f["label"], f["placeholder"], f["text"])
+                     and field != ""), None)
         if info is None:
             raise ToolError("field_not_found")
         if info["type"] == "password" or SENSITIVE_FIELD.search(" ".join(str(info.get(k, "")) for k in

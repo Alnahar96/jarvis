@@ -9,7 +9,7 @@ import os
 import time
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import ConfigDict, Field
 
 from ..dev import git
 from ..dev.logs import analyze_log, parse_errors
@@ -132,6 +132,7 @@ def compare_versions(ctx: ToolContext, args: CompareArgs) -> dict[str, Any]:
 
 
 class ProposeArgs(PathArgs):
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=False)  # keep exact text
     new_content: str = Field(max_length=200_000)
     description: str = Field(min_length=3, max_length=500)
 

@@ -82,6 +82,7 @@ _RULES.update({
 _RULES["study"].append((re.compile(r"\b(universit\w*|uni|lecture notes|slides|vorlesung\w*|skript|folien)\b|(جامع\w*|محاضر\w*)"), 2.5))
 _RULES["developer"].append((re.compile(r"\b(project structure|repository|repo|run (the )?tests|unit tests|pytest|"
                                        r"projektstruktur|tests ausfuhren)\b|(المشروع|الاختبارات)"), 2.0))
+_RULES["research"].append((re.compile(r"\bhttps?\b|\bwww\b|\b(download|herunterladen)\b|(نزل|تنزيل)"), 2.0))
 _RULES["research"].append((re.compile(r"\b(report with (sources|citations)|technical topic|bericht mit quellen)\b|"
                                       r"(تقرير مع مصادر|ابحث في الانترنت)"), 2.5))
 _PRIORITY = ["personal_assistant", "memory", "study", "computer_control", "vision", "system", "developer",

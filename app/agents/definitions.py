@@ -139,7 +139,7 @@ AGENTS: dict[str, AgentSpec] = {
                                  "propose_organization", "organize_folder", "inspect_archive", "create_folder",
                                  "write_text_file", "copy_file", "move_file", "rename_file", "trash_files",
                                  "undo_file_batch", "create_zip", "extract_archive", "generate_document",
-                                 "create_report", "open_path"}),
+                                 "create_report", "open_path", "download_file"}),
         instructions=("You are the File agent. Use virtual paths '<label>/...'. Read/summarize locally first, quote "
                       "page numbers. For reorganizations call propose_organization first and show the plan; "
                       "organize_folder, trash_files and overwrites ask the owner. Report only what tools confirmed "

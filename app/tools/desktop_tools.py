@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import ConfigDict, Field
 
 from ..dev.logs import parse_errors
 from ..policy import Permission
@@ -121,6 +121,7 @@ def invoke_control(ctx: ToolContext, args: InvokeArgs) -> dict[str, Any]:
 
 
 class SetTextArgs(InvokeArgs):
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=False)  # keep exact text
     text: str = Field(max_length=5000)
 
 
@@ -129,6 +130,7 @@ def set_control_text(ctx: ToolContext, args: SetTextArgs) -> dict[str, Any]:
 
 
 class TypeArgs(ToolArgs):
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=False)  # keep exact text
     text: str = Field(min_length=1, max_length=2000)
 
 
@@ -171,6 +173,7 @@ def read_clipboard(ctx: ToolContext, args: NoArgs) -> dict[str, Any]:
 
 
 class ClipArgs(ToolArgs):
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=False)  # keep exact text
     text: str = Field(min_length=1, max_length=50000)
 
 

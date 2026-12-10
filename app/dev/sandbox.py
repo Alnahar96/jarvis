@@ -249,9 +249,13 @@ class Sandbox:
             if proc.poll() is None:
                 _kill_tree(proc, job)
             thread.join(5)
+            if proc.stdout is not None:
+                proc.stdout.close()
             with self._lock:
                 self._procs.pop(run_id, None)
             shutil.rmtree(work, ignore_errors=True)
+        if not timed_out and ((cancel is not None and cancel.cancelled) or self.hub.stop.latched):
+            cancelled = True  # killed by STOP (possibly before the polling loop noticed)
         text = output.decode("utf-8", "replace")
         summary = _pytest_summary(text) if template == "pytest" else {}
         return {"command": [Path(cmd[0]).name, *cmd[1:]], "template": template, "exit_code": proc.returncode,

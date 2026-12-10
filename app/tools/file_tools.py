@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import ConfigDict, Field
 
 from ..files import analysis, archive, code, generate
 from ..files.manage import Op, file_info, ops_from_json, plan_hash
@@ -389,6 +389,7 @@ def create_folder(ctx: ToolContext, args: CreateFolderArgs) -> dict[str, Any]:
 
 
 class WriteArgs(PathArgs):
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=False)  # keep exact text
     content: str = Field(max_length=200_000)
     overwrite: bool = False
 
@@ -531,6 +532,7 @@ def inspect_archive(ctx: ToolContext, args: PathArgs) -> dict[str, Any]:
 
 
 class GenerateArgs(PathArgs):
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=False)  # keep exact text
     format: Literal["pdf", "docx", "csv", "md"]
     title: str = Field(min_length=1, max_length=200)
     content: str | None = Field(default=None, max_length=100_000)

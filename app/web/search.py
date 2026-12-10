@@ -119,7 +119,7 @@ class SearchService:
         billable = self.settings.gemini_tier == "paid"
         self._reserve(billable=billable, request_id=request_id, provider="gemini")
         provider = GeminiProvider(self.settings.api_key("gemini") or "", self.settings.search_gemini_model,
-                                  transport=getattr(self.hub.providers, "transport", None) if self.hub.providers else None)
+                                  transport=getattr(self.hub.providers, "_transport", None) if self.hub.providers else None)
         try:
             result = asyncio.run(provider.grounded_search(query, model=self.settings.search_gemini_model))
         except Exception as exc:  # noqa: BLE001 - provider errors carry codes

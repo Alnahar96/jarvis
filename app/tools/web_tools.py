@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import ConfigDict, Field
 
 from ..policy import Permission
 from ..tool_errors import ToolError
@@ -80,6 +80,7 @@ def download_file(ctx: ToolContext, args: DownloadArgs) -> dict[str, Any]:
 
 
 class ReportArgs(ToolArgs):
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=False)  # keep exact text
     path: str = VirtualPath
     format: Literal["pdf", "docx", "md"] = "md"
     title: str = Field(min_length=3, max_length=200)
@@ -131,6 +132,7 @@ def browser_read(ctx: ToolContext, args: NoArgs) -> dict[str, Any]:
 
 
 class FillArgs(ToolArgs):
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=False)  # keep exact text
     field: str = Field(min_length=1, max_length=120, description="field index, name, id, label or placeholder")
     value: str = Field(max_length=2000)
 
