@@ -1,7 +1,7 @@
-# Troubleshooting (0.3)
+# Troubleshooting (0.4)
 
-Windows-specific install problems: [WINDOWS.md](WINDOWS.md#troubleshooting). Start with
-`.venv\Scripts\python scripts\check_env.py` — it reports Python, packages, Tesseract and languages, the browser,
+Windows install/start problems: [WINDOWS_SETUP.md](WINDOWS_SETUP.md#troubleshooting). Start with
+`diagnose.ps1` (report without keys) or `.venv\Scripts\python scripts\check_env.py` — it reports Python, packages, Tesseract and languages, the browser,
 pywinauto and sandbox isolation.
 
 ## Where to look
@@ -35,10 +35,23 @@ pywinauto and sandbox isolation.
 | `unverified_url` (approval) | the model wants a URL that came from a document/page, not from you | approve only if you recognise it |
 | `captcha_detected` / `captcha_detected_not_bypassed` | the site wants a human check | open it yourself; JARVIS does not solve CAPTCHAs |
 | `consumer_ai_site_blocked` | consumer AI web apps are not automated | use the official API provider settings |
-| `code_execution_unavailable` (reason: isolation) | `JARVIS_CODE_REQUIRE_NETWORK_ISOLATION=true` but no OS-level isolation | see WINDOWS.md (sandbox) |
+| `code_execution_unavailable` (reason: isolation) | `JARVIS_CODE_REQUIRE_NETWORK_ISOLATION=true` but no OS-level isolation | see WINDOWS_SETUP.md (sandbox) |
 | `code_execution_unavailable` (reason: disabled) | `JARVIS_CODE_EXECUTION=off` | set `approval` |
 | `needs_real_provider` | free text for this agent needs Gemini/OpenAI | use the offline commands (`help`) or activate Gemini |
-| Approval "expired" | approvals are valid for `JARVIS_APPROVAL_TTL_S` (5 min) | ask again |
+| Approval "expired" | approvals are valid for `JARVIS_APPROVAL_TTL_S` (5 min) | press **Continue**: the task goes on and the model is told the action was not approved |
+| Task **Paused** (step limit / time limit / model calls) | the request reached a per-request limit | **Continue** in the timeline; raise `JARVIS_MAX_TOOL_ROUNDS` / `JARVIS_REQUEST_DEADLINE_S` if it happens often |
+| Task **Paused** (AI provider not responding) | provider failed twice | check the provider (Settings → Test), then **Continue** |
+| Task **Paused** (interrupted by a restart) | JARVIS stopped while the task ran | check what was done (timeline), then **Continue**; calls that were running are reported as `interrupted_unknown_outcome` |
+| `repeated_failed_call` / `repeated_call` | loop protection: the same call failed before / would repeat a change | the model must change its approach; do the step yourself if it is really needed twice |
+| `repeated_failures` (task failed) | three steps in a row failed or were refused | read the timeline; fix the cause (permission, folder, file) and ask again |
+| `run_limit_reached` | whole-task budget (rounds, model calls, tokens, time) | split the task, or raise `JARVIS_RUN_MAX_*` |
+| `run_busy` (409) | the task is already running | wait; the timeline updates |
+| `approval_pending` (409) on Continue | an approval of this task is still open | decide it first |
+| `tool_off` / approval "You asked to confirm this tool every time" | your per-tool rule | Permissions → Per-tool rules |
+| `domain_blocked_by_owner` / `domain_not_in_allowlist` | your `JARVIS_WEB_BLOCKED_DOMAINS` / `JARVIS_WEB_ALLOWED_DOMAINS` | adjust `.env`, restart |
+| `no_menu_bar` / `menu_item_not_found` | the app has no UI Automation menu bar (e.g. ribbon apps) / the name differs | read the menu first (`read_menu`), use the exact item names |
+| Cross-language search finds nothing offline | no model to translate and no multilingual model | use Gemini/Ollama, or `install.ps1 -Embeddings` + `JARVIS_EMBEDDINGS=local` |
+| Ollama: `provider_unreachable` | Ollama not running / wrong URL | start Ollama; `JARVIS_OLLAMA_URL`; `ollama list` for the model name |
 | `plan_changed_since_approval` / `file_changed_since_proposal` | files changed after the proposal | create a new proposal |
 
 ## Index and search

@@ -1,16 +1,21 @@
-# Known limitations and outstanding blockers (0.3.0)
+# Known limitations and outstanding blockers (0.4.0)
 
 ## Outstanding blockers (need the owner)
-1. **Not run on Windows.** Built and tested on Linux (Python 3.12.3). The Windows desktop backend
-   (`app/desktop/windows.py`), the STOP overlay, Windows OCR, Job Object limits and the Edge browser channel are
-   implemented but **untested**; their logic is covered by simulated tests only. Run MAN-05 … MAN-10.
+1. **Not run on Windows.** Built and tested on Linux (Python 3.12.3). The PowerShell scripts (`install.ps1`,
+   `start.ps1`, `stop.ps1`, `configure.ps1`, `diagnose.ps1`) were **not executed** (no PowerShell in the build
+   workspace; installing it was not permitted). The Windows desktop backend incl. the new menu/dialog functions,
+   the STOP overlay, Windows OCR, Job Object limits and the Edge channel are implemented but **untested**; their
+   logic is covered by simulated tests only. Run MAN-05 … MAN-10, MAN-13 and `scripts\windows_acceptance.py`.
 2. **No live provider verification.** No API keys were available and the workspace cannot reach Google/OpenAI.
-   Gemini/OpenAI chat, vision (`describe_image`) and Gemini grounding are verified against the documented request
-   formats with mocked HTTP only. Run MAN-01, MAN-11, MAN-12.
+   Gemini/OpenAI chat, vision, Gemini grounding and Ollama are verified against the documented request formats with
+   mocked HTTP only. How well a real model plans, uses `update_plan` and continues after approvals is untested
+   (MAN-01, MAN-11, MAN-12, MAN-15, MAN-16).
 3. **No live web search.** The workspace proxy blocks most sites (pypi.org returned a "Client Challenge" page,
    github.com 403). Fetcher, research and the browser were verified with local test servers and real DNS/socket
    checks, not against the public internet.
 4. **No real speech evaluation** (unchanged from 0.2).
+5. **Multilingual embedding model not downloaded** (Hugging Face blocked in the workspace): the dense retrieval
+   path is tested with a simulated embedder only (MAN-17).
 
 ## Files
 - "Search by meaning" uses the local hashing embeddings (morphological, character n-grams): it finds related
@@ -20,7 +25,9 @@
   need a real model and a folder marked "cloud AI may read".
 - Table detection in PDFs is heuristic (aligned text); complex tables may come out as plain text.
 - OCR quality depends on scan quality; Arabic OCR with Tesseract is usable for clean print, poor for handwriting.
-- The index is updated on demand (search/index button), not by a background file watcher.
+- Background watching is polling-based (default every 300 s, time-budgeted passes) and only for folders marked
+  "watch"; very large folders may need several passes after big changes.
+- Without a real model or the optional multilingual model, an Arabic query does not find a German-only document.
 - Deleting uses the OS recycle bin; restoring from it is manual (JARVIS shows what to restore).
 - Files larger than `JARVIS_FILE_MAX_MB` (50 MB) and indexes beyond `JARVIS_INDEX_MAX_FILES` (5000) are skipped.
 
@@ -36,7 +43,8 @@
 - Mouse clicks by coordinates are less reliable than UI Automation; DPI scaling on Windows is untested.
 
 ## Web and browser
-- Free search is Wikipedia only (DE/EN/AR). General web search needs Gemini grounding (gemini-2.5-flash/-lite on
+- Free search is Wikipedia only (DE/EN/AR). Wikimedia rate-limits anonymous API clients (2026 policy); set
+  `JARVIS_WEB_CONTACT` for a policy-compliant User-Agent with higher limits. General web search needs Gemini grounding (gemini-2.5-flash/-lite on
   the free tier; not Gemini 3 on the free tier), a self-hosted SearXNG, or Brave (billable, off by default).
 - Pages that need JavaScript are read by the controlled browser, not the fetcher.
 - Sites with CAPTCHAs or bot challenges are reported, never solved.
@@ -50,11 +58,16 @@
   limits; it is **not** a security boundary against deliberately malicious code.
 - Proposed code changes are kept in memory until applied; they are lost when JARVIS restarts.
 
-## Orchestration
-- After an approval, the result is shown and recorded, but the model does not automatically continue the task
-  with that result (continuation after approvals is a candidate for the next milestone).
+## Orchestration / execution engine
+- Runs never resume automatically after a restart: they wait as "paused (interrupted)" until you press Continue.
+- A run continues with the provider family that started it; switching provider mid-task is unsupported.
+- With the offline grammar there is no continuation after approvals (nothing to plan with); decisions settle the run.
+- Calls that were executing during a crash have an unknown outcome; the model is told so but cannot always verify it.
+- Loop protection is heuristic: a legitimately repeated identical action (e.g. pressing the same button twice) is
+  refused - the model must vary arguments or you run the second step yourself.
 - Default routing is keyword-based (`rules`); ambiguous requests go to the Personal Assistant.
-- No streaming: the timeline refreshes by polling while a request runs.
+- No streaming: the timeline refreshes by polling while a request runs; a request stays open until the run pauses,
+  waits for approval or ends (default deadline 120 s per request).
 
 ## Unchanged from 0.2
 - Free-tier quotas are per Google project and only visible in AI Studio; JARVIS's limits are local estimates.

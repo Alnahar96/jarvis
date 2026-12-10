@@ -1,4 +1,4 @@
-# Permissions: scopes, agents and tools (0.3)
+# Permissions: scopes, per-tool rules, agents and tools (0.4)
 
 Every tool call passes the same server-side checks, in this order (`app/policy.py`):
 
@@ -6,7 +6,7 @@ Every tool call passes the same server-side checks, in this order (`app/policy.p
 2. **Arguments** validated by a strict Pydantic model (`extra="forbid"`, lengths, patterns, enums).
 3. **Agent allow-list** - an agent can only use the tools listed for it (it can never call another agent).
 4. **Emergency stop** - tools marked *STOP-gated* are refused while STOP is latched.
-5. **Scopes** - the owner's mode per capability: `off` denies, `ask` requires approval, `allow` passes.
+5. **Scopes** - the owner's mode per capability: `off` denies, `ask` requires approval, `allow` passes. **Per-tool rules** (0.4) can additionally switch a single tool off or make it always ask.
    Argument-dependent scopes are added in code (e.g. `EXTERNAL_DATA_TRANSFER` when screen text would go to a cloud model).
 6. **Guards** - argument checks that can only tighten (overwrite → confirm; URL not from you/search/page links → confirm).
 7. **Permission level** - `ALLOW`; `INTENT` (allowed for your direct request, but escalated to approval as soon as
@@ -38,6 +38,13 @@ Document text reaches a cloud model only for folders you marked **"cloud AI may 
 otherwise tools return metadata with `content_withheld`. Credentials found in any tool output are redacted before a
 cloud call (`app/untrusted.py: redact_secrets`).
 
+## Per-tool rules (0.4)
+Besides the 11 scopes, the owner can make single tools stricter in Permissions → *Per-tool rules*:
+**always ask** (every call needs approval) or **off** (always refused, reason `tool_off`). There is no setting that
+loosens a rule: a tool's own level (e.g. CONFIRM for deletions) and the scope modes always still apply.
+Policy order: deny-list → argument validation → agent allow-list → DENY level → STOP latch → scope off → **tool off**
+→ guards → scope ask → **tool ask** → permission level (+ untrusted-content escalation).
+
 ## Agents
 
 | Agent | Responsibility | Timeout | Free text needs a real model |
@@ -57,7 +64,7 @@ cloud call (`app/untrusted.py: redact_secrets`).
 "Free text needs a real model": with the offline fake provider only the documented grammar commands work
 (`docs/COMMAND_GRAMMAR.md`); other requests to these agents get an honest "needs a real AI provider" reply.
 Limits per user turn: ≤ 12 model calls (`JARVIS_AGENTS_MAX_PROVIDER_CALLS`), ≤ 6 tool rounds per agent
-(`JARVIS_MAX_TOOL_ROUNDS`, hard cap 10), ≤ 4 calls per round, ≤ 25 tool calls per task (`JARVIS_MAX_ACTIONS_PER_RUN`).
+(`JARVIS_MAX_TOOL_ROUNDS` per request segment, default 10, hard cap 25; whole run: `JARVIS_RUN_MAX_ROUNDS` 40), ≤ 4 calls per round, ≤ 25 tool calls per task (`JARVIS_MAX_ACTIONS_PER_RUN`).
 Desktop automation additionally: ≤ 25 actions per task, per-action timeout, repetition detection.
 
 ## Tool matrix (generated from the code)
@@ -116,6 +123,7 @@ Brw = browser, Sys = system.
 | `launch_app` | INTENT · STOP-gated | APP_LAUNCH | yes |  |  |  |  |  |  | ✓ |  |  |  |
 | `list_apps` | ALLOW | – | – |  |  |  |  |  |  | ✓ |  |  |  |
 | `list_authorized_folders` | ALLOW | – | – |  |  | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |
+| `list_dialogs` | ALLOW | SCREEN_CAPTURE (+EXTERNAL_DATA_TRANSFER with a cloud model) | – |  |  |  |  |  |  | ✓ | ✓ |  |  |
 | `list_folder` | ALLOW | FILE_READ | – |  |  |  |  | ✓ | ✓ | ✓ |  |  |  |
 | `list_memories` | ALLOW | – | – |  | ✓ | ✓ |  | ✓ |  |  |  |  |  |
 | `list_notes` | ALLOW | – | – | ✓ | ✓ | ✓ |  |  |  |  |  |  |  |
@@ -124,15 +132,18 @@ Brw = browser, Sys = system.
 | `locate_on_screen` | ALLOW | – | – |  |  |  |  |  |  |  | ✓ |  |  |
 | `mouse_click` | CONFIRM · STOP-gated | DESKTOP_CONTROL | yes |  |  |  |  |  |  | ✓ |  |  |  |
 | `move_file` | INTENT | FILE_WRITE | yes |  |  |  |  |  | ✓ |  |  |  |  |
+| `open_menu` | CONFIRM · STOP-gated | DESKTOP_CONTROL | – |  |  |  |  |  |  | ✓ |  |  |  |
 | `open_path` | INTENT · STOP-gated | APP_LAUNCH | yes |  |  |  |  |  | ✓ | ✓ |  |  |  |
-| `organize_folder` | CONFIRM | FILE_WRITE (+EXTERNAL_DATA_TRANSFER with a cloud model) (+FILE_DELETE if trash_duplicates) | yes |  |  |  |  |  | ✓ |  |  |  |  |
+| `organize_folder` | CONFIRM | FILE_WRITE (+argument-dependent) | yes |  |  |  |  |  | ✓ |  |  |  |  |
 | `press_keys` | CONFIRM · STOP-gated | DESKTOP_CONTROL | yes |  |  |  |  |  |  | ✓ |  |  |  |
 | `propose_code_change` | ALLOW | FILE_READ | – |  |  |  |  | ✓ |  |  |  |  |  |
 | `propose_organization` | ALLOW | FILE_READ | – |  |  |  |  |  | ✓ |  |  |  |  |
-| `read_clipboard` | CONFIRM |  (+EXTERNAL_DATA_TRANSFER with a cloud model) | – |  |  |  |  |  |  | ✓ |  |  |  |
+| `read_clipboard` | CONFIRM | – (+argument-dependent) | – |  |  |  |  |  |  | ✓ |  |  |  |
 | `read_document` | ALLOW | FILE_READ | – |  |  | ✓ | ✓ | ✓ | ✓ |  |  |  |  |
+| `read_menu` | ALLOW | SCREEN_CAPTURE (+EXTERNAL_DATA_TRANSFER with a cloud model) | – |  |  |  |  |  |  | ✓ | ✓ |  |  |
 | `rename_file` | INTENT | FILE_WRITE | yes |  |  |  |  |  | ✓ |  |  |  |  |
 | `research_topic` | ALLOW | BROWSER_READ, NETWORK_ACCESS | – |  |  | ✓ |  |  |  |  |  |  |  |
+| `reveal_in_explorer` | INTENT · STOP-gated | APP_LAUNCH | yes |  |  |  |  |  | ✓ | ✓ |  |  |  |
 | `run_tests` | CONFIRM · STOP-gated | CODE_EXECUTION | – |  |  |  |  | ✓ |  |  |  |  |  |
 | `running_apps` | ALLOW | – | – |  |  |  |  |  |  | ✓ |  |  | ✓ |
 | `save_memory` | INTENT | – | yes | ✓ | ✓ |  | ✓ | ✓ |  |  |  |  |  |
@@ -147,6 +158,7 @@ Brw = browser, Sys = system.
 | `trash_files` | CONFIRM | FILE_DELETE | yes |  |  |  |  |  | ✓ |  |  |  |  |
 | `type_text` | CONFIRM · STOP-gated | DESKTOP_CONTROL | yes |  |  |  |  |  |  | ✓ |  |  |  |
 | `undo_file_batch` | CONFIRM | FILE_WRITE | yes |  |  |  |  |  | ✓ |  |  |  |  |
+| `update_plan` | ALLOW | – | – | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `web_search` | ALLOW | NETWORK_ACCESS | – |  |  | ✓ |  |  |  |  |  |  |  |
 | `window_elements` | ALLOW | SCREEN_CAPTURE (+EXTERNAL_DATA_TRANSFER with a cloud model) | – |  |  |  |  |  |  | ✓ | ✓ |  |  |
 | `window_state` | CONFIRM · STOP-gated | DESKTOP_CONTROL | yes |  |  |  |  |  |  | ✓ |  |  |  |

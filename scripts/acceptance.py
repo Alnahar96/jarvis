@@ -137,7 +137,7 @@ MANUAL = [
     ("MAN-03", "Text-to-speech voices installed on Windows for Arabic/German (Settings > Voice > Test)"),
     ("MAN-04", "Optional local Whisper: pip install -e \".[voice]\" and a first transcription (model download)"),
     ("MAN-05", "Windows install from ZIP, scripts\\check_env.py, restart behaviour, screen reader (NVDA/Narrator)"),
-    ("MAN-06", "Windows desktop backend: list windows, launch VS Code with a folder, focus/minimize (docs/WINDOWS.md)"),
+    ("MAN-06", "Windows desktop backend: list windows, launch VS Code with a folder, focus/minimize (docs/WINDOWS_SETUP.md)"),
     ("MAN-07", "Windows overlay STOP window appears during automation and stops it"),
     ("MAN-08", "Windows screenshot of the active window + OCR (Tesseract or Windows OCR)"),
     ("MAN-09", "Browser with Microsoft Edge channel (no Playwright download) on Windows"),

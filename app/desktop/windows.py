@@ -4,7 +4,7 @@ Structured UI Automation (pywinauto "uia" backend: InvokePattern / ValuePattern)
 coordinate clicks. Nothing here elevates privileges, touches the secure desktop (UAC prompts, lock screen)
 or injects into other processes; Windows' UIPI simply blocks input into elevated windows, and we report that.
 
-STATUS: implemented for Windows 10/11 but NOT executed in the Linux build workspace - see docs/WINDOWS.md for
+STATUS: implemented for Windows 10/11 but NOT executed in the Linux build workspace - see docs/WINDOWS_SETUP.md for
 the local verification steps.
 """
 

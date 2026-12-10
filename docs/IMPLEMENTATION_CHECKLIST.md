@@ -55,8 +55,8 @@ Legend: [x] done and verified by executed tests/demo · [~] done, needs owner ve
 ## Later phases
 - [x] Milestone 0.2 (owner-approved scope: provider integration, voice, memory, agents) — see ACCEPTANCE.md
 - [x] Milestone 0.3 (owner-approved: computer intelligence and tool execution) — see below
-- [ ] Not approved / not started: Gmail/Calendar, scheduled/background automation, smart home, remote access,
-      continuation after approvals, persistent file watcher
+- [x] Milestone 0.4 (owner-approved: persistent context-aware desktop assistant) — see the end
+- [ ] Not approved / not started: Gmail/Calendar, scheduled automation, smart home, remote access
 
 ## Milestone 0.3 — checklist ([x] done and tested · [~] implemented, untested or partial · [ ] not done)
 ### 1 Preservation
@@ -105,3 +105,16 @@ Legend: [x] done and verified by executed tests/demo · [~] done, needs owner ve
 ### 13 Acceptance scenarios A–H
 - [x] Automated end to end (Gemini HTTP mocked, desktop simulated) — `tests/test_v3_acceptance.py`
 - [ ] Real Windows/Gemini run — owner (MAN-01 … MAN-12)
+
+## Milestone 0.4 — checklist ([x] done and tested · [~] implemented, untested or simulated only)
+- [x] Phase 1 engine: plan, execute, approvals, **auto-resume**, validate, replan, limits, report — `test_v4_engine.py`
+- [x] Phase 1 persistent state, cancel, pause, resume, timeouts, retry limits, budgets, **restart recovery**, loop prevention
+- [~] Phase 2 Windows: menus, dialogs, Explorer, Office paths (simulated tests; Windows untested); STOP unchanged
+- [x] Phase 3 watcher, incremental indexing, deletions, chunk metadata, hybrid RRF, citations, duplicates, summaries, comparison
+- [~] Phase 3 multilingual embeddings (model download blocked here; simulated) · [x] cross-language via model translations (mocked AI)
+- [x] Phase 4 extraction, dates, source checks, PDF discovery/analysis, structured reports, PDF/DOCX export with links
+- [~] Phase 4 real internet search (blocked here) · [x] pricing claims verified 2026-12-10 (Brave billable, Gemini 2.5 grounding free tier, Wikipedia free with rate limits)
+- [x] Phase 5 workflows 1-7 (mocked AI, simulated desktop) — `test_v4_workflows.py`, `test_v4_research.py`
+- [x] Phase 6 per-tool rules, domain lists, deny-by-default summary, documented limits (SECURITY.md)
+- [~] Phase 7 install/start/stop/configure/diagnose PowerShell scripts (not executed) · [x] wizard, diagnostics, Ollama (mocked)
+- [x] Phase 8 tests (473 passed), Windows acceptance script, manual instructions, labels

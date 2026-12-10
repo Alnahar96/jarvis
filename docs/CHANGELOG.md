@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.4.0 — 2026-12-10 (Persistent, context-aware desktop assistant)
+### Added
+- **Execution engine**: runs are checkpointed after every round (`runs.engine_json`, migration v5). A pending
+  approval stops the run; the decision's real result is stored and the task **continues automatically**
+  (rejections and expiries are reported to the model). Pause / Continue, automatic pause at request deadline, step
+  limit, call budget or provider failure (after one retry); **restart recovery** (`paused (interrupted)`, in-flight
+  calls reported as `interrupted_unknown_outcome`). `update_plan` tool for plans and replans; loop protection
+  (no repeated failed calls, no duplicate mutating calls, stop after consecutive failed rounds); whole-run budgets
+  (rounds, model calls, tokens, active time); final report (actions, verified, failures, approvals, artifacts with
+  download links). UI: Pause/Continue, task plan, report card, continuation replies.
+- **Knowledge system**: background watcher for folders marked "watch"; hybrid search with Reciprocal Rank Fusion;
+  cross-language retrieval via model translations (`also_queries`) and optional local multilingual embeddings
+  (`.[embeddings]`, fastembed/ONNX); persistent vectors; artifact download endpoint.
+- **Research**: publication dates (meta, JSON-LD, `<time>`, PDF metadata, Last-Modified), retrieval-based source
+  checks (HTTPS, status, same site, age, hash, topic overlap between independent sites), public PDF reading and
+  discovery, research reports as PDF/DOCX with clickable source links, Wikimedia contact User-Agent option.
+- **Windows**: read menus, open menus (approval), detect dialogs/message boxes, reveal files in Explorer, Office
+  x86 paths; `scripts/windows_acceptance.py` (real checks W-01 … W-15 on Windows).
+- **Security**: per-tool rules (always ask / off, tighten only), owner domain block/allow lists for fetcher and
+  browser, deny-by-default summary in SECURITY.md.
+- **Windows setup**: `install.ps1`, `start.ps1`, `stop.ps1`, `configure.ps1`, `diagnose.ps1`; first-run setup
+  wizard (EN/DE/AR, hidden API key input, `.env` only); diagnostics without secrets; optional **Ollama** local
+  provider; `check_env.py` 0.4 checks.
+- Tests: engine, knowledge, research, desktop/security, setup, Ollama, Windows script dry run, workflows 1-7;
+  acceptance criteria AC-28 … AC-35, UI-03; manual checks MAN-13 … MAN-17; `scripts/ui_check.py`.
+- Docs: WINDOWS_SETUP.md (renamed from WINDOWS.md), SECURITY.md (renamed from SECURITY_PRIVACY.md), USER_GUIDE.md,
+  ADRs 0015-0017; ARCHITECTURE with engine sequence, run state machine and knowledge diagrams.
+
+### Changed
+- `max_tool_rounds` is now per request segment (default 10, cap 25); a run pauses at the limit instead of ending.
+- Provider failures after steps were taken pause the run (resumable) instead of ending it as partial.
+- Explicit file-search requests ("find files", "Dateien suchen", "ابحث عن ملفات") route to the File agent.
+- Chrome in the X11 test runs without network.
+
+### Verification
+- Linux build workspace: 473 automated tests passed (see docs/TEST_REPORT.md). Not verified: anything on Windows
+  (scripts, desktop backend, overlay, OCR, Edge, sandbox limits), live Gemini/OpenAI/Ollama, live internet search,
+  the multilingual model download, real speech.
+
 ## 0.3.0 — 2026-12-10 (Computer intelligence and autonomous tool execution)
 ### Added
 - **Security architecture**: 11 permission scopes (FILE_READ … EXTERNAL_DATA_TRANSFER) with off/ask/allow modes

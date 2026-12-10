@@ -1,7 +1,17 @@
-# Runbook — JARVIS 0.3 (Windows PowerShell)
+# Runbook — JARVIS 0.4 (Windows PowerShell)
 
-Installation and troubleshooting: see [WINDOWS.md](WINDOWS.md). Providers: [PROVIDERS.md](PROVIDERS.md). Voice: [VOICE.md](VOICE.md).
+Installation and troubleshooting: see [WINDOWS_SETUP.md](WINDOWS_SETUP.md). Providers: [PROVIDERS.md](PROVIDERS.md). Voice: [VOICE.md](VOICE.md).
 Problems: [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
+
+## Daily operation (0.4)
+| Task | Command |
+|---|---|
+| Start (hidden, opens the browser) | `powershell -ExecutionPolicy Bypass -File .\start.ps1` |
+| Stop | `powershell -ExecutionPolicy Bypass -File .\stop.ps1` (running tasks become "paused (interrupted)") |
+| Change provider / key / first folder | `.\configure.ps1` |
+| Diagnostics without secrets | `.\diagnose.ps1` → `data\diagnostics-*.txt` |
+| Logs | `data\logs\jarvis-*.out.log` / `*.err.log` (20 newest kept) |
+| Windows self-test | `.venv\Scripts\python scripts\windows_acceptance.py` |
 
 All commands run from the project folder. Activation of the venv is not required: call
 `.venv\Scripts\python` directly (this avoids PowerShell execution-policy problems).
@@ -35,6 +45,9 @@ After a restart, reload the browser tab: each launch creates new session/CSRF to
   | `data\screens` | redacted screenshots | `JARVIS_SCREENSHOT_RETENTION_HOURS` (24 h); deleted at startup and whenever screenshots are listed |
   | `data\browser-profile` | JARVIS's own browser profile (cookies of sites it visited) | delete the folder to reset |
   | `data\sandbox`, `data\sandbox-venvs` | disposable project copies / test environments | removed after each run (venvs kept for reuse) |
+  | `data\models` | multilingual search model (only with `JARVIS_EMBEDDINGS=local`) | delete to free space; downloads again on use |
+  | `data\logs`, `data\jarvis.pid` | logs and PID of `start.ps1` | 20 newest logs kept |
+  | `data\diagnostics-*.txt`, `data\windows-acceptance-*.md` | reports you create | until you delete them |
 - Your own files stay where they are; JARVIS stores only an index (text chunks) of authorized folders in the
   database. Removing a folder in Files removes its index.
 - **Backup:** stop JARVIS, then copy `data\jarvis.db` to a private location (not into the repo).

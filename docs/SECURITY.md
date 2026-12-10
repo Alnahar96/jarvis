@@ -1,4 +1,4 @@
-# Security and privacy (0.3)
+# Security and privacy (0.4)
 
 ## Principles
 1. **The server decides.** Models propose tool calls; `policy.evaluate` and the tools enforce scopes, approvals,
@@ -18,6 +18,11 @@
 |---|---|
 | Centralized authorization before every tool | `app/policy.py` (scopes, guards, permissions, STOP) + agent allow-lists |
 | Least privilege / explicit consent | default scope modes; per-folder access & cloud flag; approvals with preview |
+| Deny by default | unknown tools, unauthorized folders, protected files, DESKTOP_CONTROL, non-allowlisted apps and (optionally) non-allowlisted domains are refused; nothing is readable before a folder is added |
+| Per-folder and per-tool permissions (0.4) | folder access level + cloud flag + watch flag; per-tool rules *always ask* / *off* (tighten only) |
+| Reversible operations | file journal + undo, backups before overwrites/code changes, recycle bin; approvals show previews |
+| Network restrictions (0.4) | SSRF-safe fetcher (public IPs only), owner domain block/allow lists for fetcher and browser, consumer-AI sites blocked, sandbox without network |
+| Resource and token budgets (0.4) | per request: rounds, model calls, deadline; per run: rounds, model calls, tokens, active time; daily cloud budgets |
 | Confirmation expiration | `JARVIS_APPROVAL_TTL_S` (300 s), one-time, session-bound, argument hash, plan hash |
 | Task-specific authorization | approvals belong to a run; "approve all for this task" decides only that run's actions |
 | Tool argument validation | Pydantic models with `extra="forbid"`, limits and patterns |
@@ -39,7 +44,32 @@
 - **Never accessed**: credential stores, browser password/cookie databases, SSH/cloud keys, password-manager files,
   registry hives, JARVIS's own `.env` and data directory (protected even inside authorized folders).
 
+## 0.4 additions
+- **Resumable runs**: checkpoints (`runs.engine_json`) stay in the local database. A resumed run gets the real outcome
+  of every decision; rejected actions are reported as `rejected_by_owner` and are not retried unchanged; calls that
+  were running during a crash are reported as `interrupted_unknown_outcome`. Runs never resume automatically after a
+  restart.
+- **Loop protection** refuses repeated failed calls and duplicate mutating calls; consecutive failures stop the run.
+- **Setup**: API keys are typed hidden into the setup wizard, stored only in `.env` (with `.env.bak`), never printed;
+  diagnostics report only "set / not set" and pass through secret redaction.
+- **Downloads of artifacts** are served as `attachment` with `application/octet-stream` and `nosniff`, only from
+  authorized folders, so nothing from a folder is rendered in JARVIS's origin.
+- **Web**: Wikimedia asks API clients for a contact in the User-Agent; JARVIS sends one only if you set
+  `JARVIS_WEB_CONTACT`. Public PDFs are read in memory with size limits.
+- **Ollama**: local by default; a non-local `JARVIS_OLLAMA_URL` is treated as an external provider.
+
 ## Residual risks (accepted, documented)
+- **Python-level restrictions are not an operating-system security boundary.** On Windows the sandbox blocks
+  network only through a Python socket guard (code can bypass it, e.g. via subprocesses or native libraries) and
+  limits memory/process count with a Job Object; it is meant for your own projects' tests, not for untrusted code.
+  On Linux the network namespace is OS-level, but the process still runs as your user on a copy of the project.
+- Path checks, allowlists and policies run inside the JARVIS process. Malware running as your Windows user could
+  read the same files and drive the desktop itself; JARVIS does not protect against a compromised account.
+- The database (including run checkpoints, document text chunks and memories) is not encrypted at rest; use
+  BitLocker / device encryption.
+- Model-proposed plans are only as good as the model; approvals show exactly what will happen, but approving
+  without reading is still possible.
+- Domain lists match host names; a site can redirect, but every hop is re-checked.
 - The sandbox is not a security boundary against malicious code; on Windows network blocking covers Python only.
 - A model with an authorized, cloud-shared folder can read and summarize anything in that folder for the cloud.
 - OCR-based redaction misses text OCR cannot read (tiny fonts, images of text in odd fonts).

@@ -1,4 +1,4 @@
-# Threat model — release 0.3 (files, computer control, screen, web, developer sandbox)
+# Threat model — release 0.4 (resumable tasks, knowledge system, research, Windows setup)
 
 No claim of production-grade security is made. This has not been independently reviewed.
 
@@ -78,7 +78,24 @@ provider budgets/money.
 | Unapproved code changes / publishing | changes shown as diffs, applied only after approval with backup; no push/publish tool exists | `test_code_changes_are_proposed_as_diffs_and_applied_only_after_approval` |
 | Unexpected costs from search/vision | default search Wikipedia (free); Brave classified billable; grounding counted against the budget; vision calls approved | `test_search_services_respect_the_zero_euro_budget` |
 
-## Known limitations (accepted for 0.3)
+## Additional threats in 0.4
+
+| Threat | Control | Evidence |
+|---|---|---|
+| Resumed task acts on stale or forged approval results | results stored with the approval in the DB; pending results replaced only from `pending_actions`; expired → `approval_expired`; session-bound resume | `test_expired_approval_is_reported_when_the_run_is_resumed`, `test_resume_is_refused_for_other_sessions_and_finished_runs` |
+| Duplicate side effects after a crash or retry | "in flight" checkpoint → `interrupted_unknown_outcome`; identical mutating calls run once; idempotency keys include the cumulative round | `test_restart_recovery_resumes_an_interrupted_run_without_repeating_steps`, `test_identical_mutating_call_is_never_executed_twice` |
+| Runaway agent loops / cost | repeated-failure refusal, failed-round stop, whole-run budgets (rounds, calls, tokens, time), per-request pause | `test_loop_protection_stops_a_model_repeating_the_same_call`, `test_whole_run_budget_stops_the_run_with_a_report` |
+| Model ignores a rejection | rejected call marked as failed for loop protection; engine rule "never attempt a rejected action another way" | `test_rejection_is_reported_to_the_model_and_the_run_completes_without_the_action` |
+| Artifact download used for XSS / exfiltration | only authorized folders, protected names refused, attachment + octet-stream + nosniff | `test_artifact_download_is_an_attachment_and_respects_folder_authorization` |
+| Background watcher reads more than allowed | only folders marked watch + index_enabled; same path guard; local only; time-budgeted | `test_watched_folder_picks_up_new_changed_and_deleted_files` |
+| Cross-language queries leak documents | only the query text is translated by the model; documents stay local; dense embeddings are local | `test_search_tool_passes_model_translations_as_variants` |
+| Injected text in dialogs/menus | dialog text wrapped as untrusted; reading menus does not click; opening menus needs approval | `test_dialog_text_is_untrusted_and_protected_dialogs_are_flagged` |
+| Owner wants a tool or site never used | per-tool rules (off/ask, tighten only), domain block/allow lists checked per redirect hop and in the browser | `test_per_tool_overrides_only_tighten`, `test_owner_domain_lists_restrict_every_web_path` |
+| API key exposure during setup / support | hidden input, `.env` only, never printed; diagnostics "set/not set" + redaction | `test_wizard_writes_gemini_settings_without_echoing_the_key`, `test_diagnostics_never_contain_keys` |
+| Stop script kills a foreign process | PID file + executable path + `-m app` command line verified before a tree kill | code review (PowerShell not executable in the build workspace) |
+| Local model endpoint on another host | non-local `JARVIS_OLLAMA_URL` → provider counts as external (cloud rules) | `test_remote_ollama_counts_as_external` |
+
+## Known limitations (accepted for 0.4)
 - Provider behaviour is verified with mocks only (no live API access during development).
 - Free-tier Gemini data may be used by Google to improve products (disclosed in the UI and docs).
 - **Same-user local processes are trusted.** Any program running under the owner's Windows account can
@@ -90,7 +107,7 @@ provider budgets/money.
 - No retention/cleanup yet for audit rows, idempotency keys and expired approvals (planned with backup/export).
 - Screen-reader testing has not been performed; only keyboard navigation and automated checks.
 - Sensitive-data detection is heuristic.
-- Tested on Linux (Python 3.12.3), **not yet on the owner's Windows laptop**. The Windows desktop backend,
+- Tested on Linux (Python 3.12.3), **not yet on the owner's Windows laptop**; the PowerShell scripts were not executed. The Windows desktop backend,
   overlay, Windows OCR, Job Object limits and the Edge channel are implemented but untested.
 - On Windows the code sandbox blocks network only for Python code (socket guard); it is not a security boundary
   against deliberately malicious code. Set `JARVIS_CODE_REQUIRE_NETWORK_ISOLATION=true` to refuse such runs.

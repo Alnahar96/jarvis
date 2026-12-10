@@ -104,7 +104,7 @@ def check_v3() -> None:
     elif os.name == "nt" and importlib.util.find_spec("winrt") is not None:
         report("INFO", "OCR", "Windows OCR (winrt) available; Tesseract not installed")
     else:
-        report("INFO", "OCR (optional)", "not installed -> scanned PDFs/images/screens cannot be read (see docs/WINDOWS.md)")
+        report("INFO", "OCR (optional)", "not installed -> scanned PDFs/images/screens cannot be read (see docs/WINDOWS_SETUP.md)")
     if importlib.util.find_spec("playwright") is None:
         report("INFO", "Browser automation (optional)", "pip install -e \".[browser]\" (Windows uses Microsoft Edge)")
     else:

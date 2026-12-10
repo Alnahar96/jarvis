@@ -1,4 +1,4 @@
-# Acceptance checklist — milestones 0.2 + 0.3
+# Acceptance checklist — milestones 0.2 + 0.3 + 0.4
 
 Automated part: `.venv\Scripts\python scripts\acceptance.py` (runs the full offline suite + live process demo
 and prints this checklist with real results). Evidence types: **automated** = real code paths, no network;
@@ -38,11 +38,20 @@ real-world verification on Windows.
 | AC-26 | Runs: state machine, timeline, batch approval per task, cancellation, action budget | automated | VERIFIED |
 | AC-27 | Scenarios A–H end to end | Gemini HTTP mocked, desktop simulated | VERIFIED (mocked/simulated) |
 | UI-02 | 0.3 dashboard: STOP, timeline, approval previews, files, control, permissions, EN/DE/AR, mobile | headless Chrome 158 (18 checks) | VERIFIED |
+| AC-28 | Execution engine: approvals stop and resume the run with real results, plans/replans, loop protection, pause/resume, budgets, report | automated, AI responses mocked | VERIFIED (mocked AI) |
+| AC-29 | Restart recovery: interrupted runs paused and resumed without repeating completed steps; approvals decided after a restart continue the task | real process state + DB, AI mocked | VERIFIED (mocked AI) |
+| AC-30 | Knowledge: watched folders, hybrid RRF search, cross-language retrieval, persistent vectors | real files + SQLite; multilingual model **simulated** | VERIFIED (model simulated) |
+| AC-31 | Research: publication dates, source checks, PDF discovery/reading, PDF/DOCX reports with clickable links | real document generation; web **simulated** | VERIFIED (web simulated) |
+| AC-32 | Desktop menus/dialogs/Explorer; per-tool rules; domain lists | desktop **simulated**; policy automated | VERIFIED (simulation) |
+| AC-33 | Setup wizard (hidden keys, .env only), diagnostics without secrets, Windows acceptance script dry run | automated; **PowerShell scripts not executed** | VERIFIED (Python parts only) |
+| AC-34 | Optional Ollama provider: documented request shape, free, local | Ollama HTTP **mocked** | VERIFIED (mocked) |
+| AC-35 | Personal-assistant workflows 1-7 end to end | AI mocked, desktop simulated, OCR/files/sandbox real | VERIFIED (mocked/simulated) |
+| UI-03 | 0.4 UI: approval → continuation, report + download, pause → Continue, per-tool rules, Arabic RTL, mobile | headless Chrome 158 (`scripts/ui_check.py`, 12 checks) | VERIFIED |
 | MAN-01 | Live Gemini call with the owner's key | `pytest -m live` | **PENDING (owner)** |
 | MAN-02 | Real Arabic/German speech recognition quality | microphone + Chrome/Edge | **PENDING (owner)** |
 | MAN-03 | TTS voices on Windows | Settings → Voice → Test | **PENDING (owner)** |
 | MAN-04 | Local Whisper with a real model | `pip install -e ".[voice]"` | **PENDING (owner)** |
-| MAN-05 | Windows install, restart, screen reader | docs/WINDOWS.md | **PENDING (owner)** |
+| MAN-05 | Windows install, restart, screen reader | docs/WINDOWS_SETUP.md | **PENDING (owner)** |
 | MAN-06 | Windows desktop backend: list windows, launch VS Code with a folder, focus/minimize | see below | **PENDING (owner)** |
 | MAN-07 | Overlay STOP window appears during automation and stops it | see below | **PENDING (owner)** |
 | MAN-08 | Screenshot of the active window + OCR (Tesseract or Windows OCR) | see below | **PENDING (owner)** |
@@ -50,6 +59,11 @@ real-world verification on Windows.
 | MAN-10 | Sandbox on Windows (Job Object limits; Python-only network block) | see below | **PENDING (owner)** |
 | MAN-11 | Live web search (Wikipedia, or Gemini 2.5 grounding with your key) | see below | **PENDING (owner)** |
 | MAN-12 | Live cloud screenshot analysis with your key | see below | **PENDING (owner)** |
+| MAN-13 | install.ps1, start.ps1, stop.ps1, configure.ps1, diagnose.ps1 on Windows | docs/WINDOWS_SETUP.md | **PENDING (owner)** |
+| MAN-14 | `scripts\windows_acceptance.py` (W-01 … W-15) | see below | **PENDING (owner)** |
+| MAN-15 | A real multi-step task with Gemini (plan → approvals → continuation → report) | see below | **PENDING (owner)** |
+| MAN-16 | Optional: Ollama with a local model | see below | **PENDING (owner)** |
+| MAN-17 | Optional: multilingual search model (AR ↔ DE) | see below | **PENDING (owner)** |
 
 ## Final acceptance scenario — manual run (after MAN-01)
 1. `.env`: Gemini key, `JARVIS_PROVIDER=gemini`. Start JARVIS, open Chrome/Edge.
@@ -61,7 +75,7 @@ real-world verification on Windows.
    agent_route → memory_retrieval → provider_call (gemini, EXTERNAL) → tool_call → agent_run → memory_write.
 
 ## 0.3 manual verification on Windows (MAN-06 … MAN-12)
-Prerequisite: installed as in docs/WINDOWS.md with `.[dev,browser,windows]`, JARVIS running, a test folder
+Prerequisite: installed as in docs/WINDOWS_SETUP.md with `.[dev,browser,windows]`, JARVIS running, a test folder
 such as `C:\Users\<you>\Documents\jarvis-test` authorized as **read-write** (Files → Add folder).
 
 Offline (fake provider) commands are exact; the steps marked *Gemini* need a real model because the fake
@@ -78,3 +92,13 @@ provider only understands the fixed grammar in docs/COMMAND_GRAMMAR.md.
 | MAN-12 | *Gemini:* "take a screenshot of the active window and ask the cloud AI what the error means" → approve the capture, then the **external transfer** | only the redacted, downscaled image is sent; Audit shows `external_transfer` |
 
 Report results (and anything odd) back; failures become the first tasks of the next session.
+
+## 0.4 manual verification on Windows (MAN-13 … MAN-17)
+| ID | Steps | Expected |
+|---|---|---|
+| MAN-13 | Fresh folder: `powershell -ExecutionPolicy Bypass -File .\install.ps1 -Shortcut` → answer the wizard → `.\start.ps1` → browser opens → `.\stop.ps1` → `.\start.ps1` again → `.\diagnose.ps1` | no administrator prompt (except an optional Tesseract installer); `/health` OK; stop leaves no `python.exe` of JARVIS in Task Manager; diagnostics file without keys |
+| MAN-14 | `.venv\Scripts\python scripts\windows_acceptance.py` (answer y to the steps you accept) | report `data\windows-acceptance-*.md`, ideally all PASS; send it back |
+| MAN-15 | Gemini active. Add your study folder (cloud AI may read: your choice). Ask: "Finde meine Vorlesungs-PDFs zu Statistik, vergleiche sie und schreibe einen Lernbericht auf Deutsch und Arabisch als DOCX." Approve the document | Timeline shows the model's plan; after Confirm the task continues without a new message; report lists `jarvis-output/...docx`; the DOCX opens in Word with right-to-left Arabic |
+| MAN-15b | During a long task press **Pause**, then **Continue**; during another, run `stop.ps1`, `start.ps1`, then **Continue** | paused / interrupted runs continue; completed steps are not repeated |
+| MAN-16 | Install Ollama, `ollama pull qwen3:4b` (or another tool-capable model), wizard → 3, ask "Erstelle eine Aufgabe: Statistik lernen" | task created; provider badge `ollama`, external false; slow but working (small models may pick tools less reliably) |
+| MAN-17 | `install.ps1 -Embeddings`, `JARVIS_EMBEDDINGS=local`, restart, re-index a folder with a German PDF, search in Arabic (Files → search) | first use downloads the model once; the German PDF is found; `http://127.0.0.1:8000/api/capabilities` shows `knowledge.embeddings.active: true` |

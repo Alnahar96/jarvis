@@ -1,4 +1,4 @@
-# Agents — responsibilities and permission matrix (0.3)
+# Agents — responsibilities and permission matrix (0.4)
 
 Source of truth: `app/agents/definitions.py` (also served at `GET /api/agents`).
 
@@ -27,14 +27,18 @@ Source of truth: `app/agents/definitions.py` (also served at `GET /api/agents`).
 | Study | university material: overviews, summaries, deadlines, Q&A, study plans | study_material, search_files, read_document, summarize_document, ask_documents, extract_info, extract_tables, compare_documents, create_report, generate_document, list_authorized_folders, get_time, create_task, list_tasks, complete_task, search_memory, save_memory† | 180 s | yes |
 | Developer | repositories, issues, logs, git (read-only), diffs, approved tests | analyze_project, find_code_issues, documentation_gaps, explain_code, analyze_errors, compare_versions, git_status, git_diff, git_log, propose_code_change, apply_code_change*, run_tests*, install_dependencies*, create_project_report, list_folder, read_document, search_files, list_authorized_folders, search_memory, save_memory†, list_memories | 300 s | yes |
 | File Intelligence | search, read, analyze, organize and generate files | search_files, read_document, summarize_document, ask_documents, extract_info, extract_tables, compare_documents, study_material, file_info, list_folder, index_folder, find_duplicates, propose_organization, organize_folder*, copy_file, move_file, rename_file, create_folder, write_text_file, trash_files*, undo_file_batch*, create_zip, inspect_archive, extract_archive, generate_document, create_report, download_file, open_path, list_authorized_folders | 300 s | yes |
-| Computer Control | apps, windows, UI Automation, keyboard/mouse, volume, clipboard | launch_app, open_path, list_apps, running_apps, list_windows, window_elements, focus_window, window_state, invoke_control, set_control_text, type_text, press_keys, mouse_click, set_volume, read_clipboard*, copy_to_clipboard, analyze_project, list_folder, list_authorized_folders | 180 s | yes |
-| Vision | screenshots, OCR, error explanation, locating controls | capture_screen, locate_on_screen, analyze_screenshot*, analyze_errors, list_windows, window_elements | 120 s | yes |
+| Computer Control | apps, windows, UI Automation, keyboard/mouse, volume, clipboard | launch_app, open_path, list_apps, running_apps, list_windows, window_elements, focus_window, window_state, invoke_control, set_control_text, type_text, press_keys, mouse_click, set_volume, read_clipboard*, copy_to_clipboard, read_menu, open_menu*, list_dialogs, reveal_in_explorer, analyze_project, list_folder, list_authorized_folders | 180 s | yes |
+| Vision | screenshots, OCR, error explanation, locating controls | capture_screen, locate_on_screen, analyze_screenshot*, analyze_errors, list_windows, window_elements, read_menu, list_dialogs | 120 s | yes |
 | Browser | controlled browser (own profile), reading, supervised forms | browser_open, browser_read, browser_fill, browser_click, browser_submit*, fetch_page, download_file | 180 s | yes |
 | System | resources, processes, windows, time | system_status, running_apps, list_windows, get_time | 30 s | yes |
 
 \* always requires confirmation (or is gated by an "ask" scope by default — see PERMISSIONS.md) ·
 † requires consent unless the user explicitly asked to remember; sensitive content always requires consent;
 secrets are refused. In offline (fake) mode the fixed commands of docs/COMMAND_GRAMMAR.md work for every agent.
+
+All working agents also have `update_plan` (0.4): it records the task plan and its revisions in the timeline and
+changes nothing else. Agents run inside the resumable execution engine (ADR 0015): a round with a pending approval
+stops the agent; after the decision the same agent continues with the real result.
 
 ## Permission levels and scopes
 Tool permission levels (ALLOW, ALLOW with direct user intent, CONFIRM, DENY) and the 11 scopes are listed per

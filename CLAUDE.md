@@ -8,9 +8,10 @@
 - `docs/ACCEPTANCE.md` + `scripts/acceptance.py` define the acceptance criteria. ADRs live in `docs/adr/`.
 
 ## Current state
-- Release **0.3.0**. Owner verification pending (MAN-01 … MAN-12: Windows desktop backend, overlay, OCR, Edge,
-  sandbox on Windows, live Gemini/search/vision, real speech). Fix what it reveals first; the next milestone needs
-  explicit owner approval.
+- Release **0.4.0**. Owner verification pending (MAN-01 … MAN-17: Windows install scripts, windows_acceptance.py,
+  desktop backend, overlay, OCR, Edge, sandbox on Windows, live Gemini/search/vision, a real multi-step task,
+  Ollama, multilingual model, real speech). Fix what it reveals first; the next milestone needs explicit owner
+  approval.
 - Out of scope until approved: smart home, scheduled/background automation, Gmail/Calendar, remote access,
   any shell or arbitrary command execution, credential/password access, automatic purchases/messages/form
   submission, publishing or pushing code.
@@ -36,7 +37,7 @@ $env:JARVIS_LIVE_TESTS="1"; .venv\Scripts\python -m pytest -q -m live   # opt-in
 ```
 
 ## Architecture (see docs/ARCHITECTURE.md)
-main.py (API) · api_v3.py · security.py · orchestrator.py (bounded loop, runs, timeline) · agents/ · policy.py ·
+main.py (API) · api_v3.py · security.py · orchestrator.py (resumable loop) · engine.py · agents/ · policy.py ·
 approvals.py · runs.py · hub.py (ServiceHub) · untrusted.py · permissions/ (scopes, paths, cancel) ·
 files/ · desktop/ · vision/ · web/ · dev/ · providers/ · memory/ · voice/ · tools/ · budget.py · audit.py ·
 static/ (ES modules, no build step). Permission matrix: docs/PERMISSIONS.md (regenerate when tools change).
@@ -57,6 +58,11 @@ static/ (ES modules, no build step). Permission matrix: docs/PERMISSIONS.md (reg
   approved, STOP must always work. Browser: own profile, no credential fields, no CAPTCHA solving, submit only
   after approval, no consumer AI web apps.
 - Report an action as done only when a tool result confirms it.
+- Execution engine (0.4): never ask the model again while an approval of its round is pending; continue only with
+  results stored on the approval; checkpoint before executing calls; never auto-resume runs after a restart;
+  keep loop protection and whole-run budgets. New engine features need restart-recovery tests.
+- PowerShell scripts must stay Windows PowerShell 5.1 compatible, ASCII-only, per-user (no admin), and run native
+  probes with `Invoke-Probe` (stderr quirk).
 - Destructive actions use the approval protocol. Sensitive memories need consent; secrets are never stored.
 - Paid usage stays off unless the owner enables it in `.env`. Never add automatic provider failover.
 - Cloud models receive only authorized, non-sensitive memories, bounded in size, as untrusted data.

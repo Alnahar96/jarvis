@@ -1,0 +1,77 @@
+# JARVIS user guide (0.4)
+
+JARVIS runs on your computer at `http://127.0.0.1:8000` (start it with `start.ps1`). You talk to it in English,
+German or Arabic; the interface language is switched top right (EN / DE / ع).
+
+## 1. How a task works
+1. You write (or say) what you want: *"Find my statistics lecture PDFs, compare them and write a study report in
+   German and Arabic."*
+2. JARVIS picks a specialised agent, recalls relevant memories and - with a real AI model - writes a short **plan**
+   (Timeline tab → *Task plan*).
+3. It works step by step with tools. Reading your authorized folders or the web happens directly; anything that
+   changes something, controls the computer, runs code or sends your data to a cloud service **asks you first**.
+4. An approval card shows exactly what will happen (file list, diff, command, text). **Confirm** or **Cancel**. The
+   task then **continues by itself** with the real result - you do not have to ask again.
+5. At the end you get an answer and a **report** (Timeline tab): actions done/verified/failed, approvals, and the
+   files created, with download links. JARVIS only reports something as done when a tool result confirms it.
+
+**Pause / Continue / Cancel** are in the Timeline tab. A task also pauses by itself when a request takes too long or
+reaches its step limit, when the AI service does not answer, or when JARVIS was restarted - press **Continue**.
+The red **STOP** button (or `Ctrl+Alt+S`) stops all automation immediately; re-arm it from the banner.
+
+Offline (no AI service) only fixed commands work - type `help`, `hilfe` or `مساعدة` (e.g. `find files: Klausur`,
+`organize: inbox`, `research: Augsburg`).
+
+## 2. Files and your knowledge
+- **Files → Add folder**: nothing is readable until you add a folder. Choose *read-only* or *read-write*, and
+  whether a cloud AI may read its contents (off by default: then only file names and local summaries are used).
+- **Watch for changes**: JARVIS re-indexes new, changed and deleted files in that folder every 5 minutes, locally.
+- Search finds files by name, extension, words and meaning, and cites **file + page/slide/sheet**. With a real model
+  it also searches across languages (an Arabic question finds a German script). With the optional multilingual
+  model (`install.ps1 -Embeddings`) this works without any AI service.
+- Ask about documents: *"Was sind die Abgabefristen in meinen Uni-Unterlagen?"*, *"Compare Skript.pdf and
+  Folien.pptx"*, *"لخّص Datenbanken.pdf بالعربية"*.
+- Organize: *"Find duplicates in Downloads and propose a folder structure"* → you see the full plan → Confirm.
+  Every change is journaled: **Files → History → Undo**. Deleted files go to the Windows recycle bin.
+- Reports: generated PDF/DOCX/CSV/Markdown files land in `jarvis-output` (download from the report card).
+
+## 3. Internet research
+*"Research the current state of WebAssembly outside the browser and write a cited PDF report."* JARVIS searches
+(Wikipedia by default - free; Gemini web grounding with your key), reads the pages and linked public PDFs, records
+URL, retrieval time, publication date (when the page declares one) and a hash, and checks HTTPS, status and overlap
+between independent sites. The source list in the report has clickable links. These checks concern *where* a claim
+comes from, not whether it is true - read the cited passages for important decisions. Pages asking for a CAPTCHA
+are reported, never solved.
+
+## 4. Computer control (Windows)
+Off until you allow it: **Permissions → DESKTOP_CONTROL → ask**. Then: *"Open VS Code with my project folder"*,
+*"Read the menu of the Notepad window"*, *"Which dialog is open?"*, *"Show report.pdf in Explorer"*. Every keystroke,
+click and menu action is approved individually and shows the exact text. JARVIS only controls apps on your allowlist
+(Computer → Apps), never terminals, password managers, security prompts or administrator windows, and a red
+**STOP JARVIS** bar is visible while it acts. Screenshots are taken only when you ask, OCR runs locally, and a
+screenshot goes to a cloud AI only after a separate approval.
+
+## 5. Developer help
+*"Inspect my project code/demo, find problems and fix them."* → analysis, issue list, a proposed change as a diff →
+Confirm → the change is applied with a backup → *run the tests* → Confirm → tests run in a disposable copy with
+limits. JARVIS never pushes or publishes code.
+
+## 6. Permissions in one screen
+**Permissions**: 11 capabilities (*off / ask / allow*), **per-tool rules** (make a single tool *always ask* or
+*off*), the emergency stop, and the action history. Nothing there can loosen JARVIS's built-in safety rules.
+
+## 7. AI providers and costs
+| Provider | Cost | Where your text goes |
+|---|---|---|
+| Offline (fake) | free | nowhere |
+| Gemini free tier | free within Google's limits | Google; free-tier prompts may be used to improve Google's products |
+| Ollama (local model) | free | stays on your PC (local URL) |
+| OpenAI | paid per request (needs `JARVIS_ALLOW_PAID_USAGE=true` + daily limit) | OpenAI (sent with store=false) |
+
+JARVIS never switches to a paid provider by itself; daily request/token/cost limits stop cloud calls. An AI
+subscription (Gemini app, ChatGPT Plus) does **not** include API access.
+
+## 8. Privacy at a glance
+Your files, index, screenshots, task checkpoints and reports stay in the JARVIS folder (`data\`). Cloud models see
+only what you allowed (folder flag, approved screenshots, shared memories); credentials in tool results are removed
+before anything leaves. See [SECURITY.md](SECURITY.md) for details and the remaining limits.

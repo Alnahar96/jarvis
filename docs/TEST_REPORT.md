@@ -1,89 +1,78 @@
-# Test report — release 0.3.0 (2026-12-10)
+# Test report — release 0.4.0 (2026-12-10)
 
 ## Environment
 | Item | Value |
 |---|---|
 | Machine | Linux build workspace (container), Python 3.12.3, no GPU |
-| Real programs used | SQLite (FTS5), Tesseract 5.3.4 (eng/deu/ara), Xvfb, Chrome for Testing 158 + Playwright 1.65, git, Linux user/network namespaces (`unshare -rn`) |
-| Not available | Windows, a physical display/microphone, Gemini/OpenAI keys, general internet (proxy allows package registries only) |
+| Real programs used | SQLite (FTS5), Tesseract 5.3.4 (eng/deu/ara), Xvfb, Chrome 158 + Playwright 1.65, git, Linux user/network namespaces |
+| Not available | Windows, PowerShell (installing it was not permitted), a display/microphone, Gemini/OpenAI keys, Ollama, Hugging Face downloads, general internet (proxy allows package registries only) |
+
+## Evidence types used below
+- **Real execution** - the real component ran (files, OCR, SQLite, sandbox processes, git, Chrome, document generation).
+- **Mocked AI responses** - the model's replies are scripted; JARVIS's provider adapters, policy, engine and tools run for real.
+- **Simulated execution** - the Windows desktop (`MockDesktop`), screen pixels (rendered image), web pages (local
+  transport), the multilingual embedding model (concept embedder) are stand-ins.
+- **Untested Windows functionality / manual verification / API credentials needed** - listed at the end.
 
 ## Commands and results
 | Command | Result |
 |---|---|
-| `python -m pytest -q -W error` | **422 passed, 0 failed, 2 skipped** in 60 s (skipped: opt-in live Gemini/OpenAI tests) |
-| `python scripts/acceptance.py` | **AUTOMATED CRITERIA MET** — AC-01 … AC-27 VERIFIED; MAN-01 … MAN-12 left for the owner |
-| `python scripts/demo.py` | **26/26** checks (live server process, restart, files, organize proposal unchanged on disk, run timeline, STOP/re-arm) |
-| UI check (headless Chrome 158, Playwright) | **18/18** (STOP, timeline, approval preview, files, computer, permissions, Arabic RTL, mobile width; no console errors) |
+| `python -m pytest -q` | **473 passed, 0 failed, 2 skipped** (the 2 skipped are opt-in live provider tests) |
+| `python scripts/acceptance.py` | **AUTOMATED CRITERIA MET** - AC-01 … AC-35 VERIFIED (each with its evidence type); MAN-01 … MAN-17 pending |
+| `python scripts/demo.py` | **26/26** checks (live server process, restart, files, STOP, timeline) |
+| `python scripts/ui_check.py` | **12/12** browser checks (approval → automatic continuation, report + download, pause → Continue, per-tool rules, Arabic RTL, phone width, no console errors) |
+| `python scripts/windows_acceptance.py --simulate` | dry run of the Windows checks with the simulated backend (tested in `test_v4_windows_script.py`; **not** a Windows result) |
 | `ruff check --select F,E9,B006,B008 app tests scripts` | clean (includes the untested Windows modules) |
-| Clean install from `jarvis-0.3.0.zip` (fresh venv, `pip install -e ".[dev,browser]" -c constraints.txt`) | acceptance: AUTOMATED CRITERIA MET, 422 passed, 0 failed, 2 skipped |
-| Upgrade with real data | database created by the **0.2.0 release code** (schema 3: a task, notes, memories) opened by 0.3.0 → schema 4, all records present, new task created, managed folders added |
-| Cold start / memory | 0.58 s to `/health`, RSS 64 MB |
-| Fake-mode latency incl. HTTP (demo, n=15) | median 45 ms, p95 61 ms |
+| Cold start / memory | 0.56 s to `/health`, RSS 65 MB |
+| Fake-mode latency incl. HTTP (demo, n=15) | median 59 ms, p95 78 ms (more database writes per round for checkpoints) |
+| Clean install from the zip | see the final delivery note (fresh venv + `pip install -e ".[dev,browser]" -c constraints.txt` + acceptance) |
 
-## Tests per area
-| File | Tests | Area | Evidence type |
+## New tests in 0.4 (50)
+| File | Tests | What | Evidence |
 |---|---|---|---|
-| test_v3_security.py | 30 | scopes, folders, path guard, symlinks, protected files, STOP, runs, budgets, injection | automated + real filesystem |
-| test_v3_files.py | 36 | 16 formats, OCR, index, search, summaries, tables, compare, file management, undo, archives, generation, cloud boundary | real files, real Tesseract |
-| test_v3_desktop_vision.py | 16 | computer control engine, allowlist, protected windows, verification, limits, STOP; screenshots, redaction, retention, cloud approval; real X11 capture | **simulated desktop** (MockDesktop); X11 capture real on Linux |
-| test_v3_web_dev.py | 29 | URL policy, SSRF, redirects, search services/budget, research citations, downloads, real browser, sandbox, git, code changes, logs | mocked HTTP; real DNS/socket checks; real Playwright/Chrome on local pages; real subprocess sandbox |
-| test_v3_acceptance.py | 10 | scenarios A–H end to end | Gemini HTTP mocked, desktop simulated |
-| 0.1/0.2 suites (15 files) | 301 | regression: API, security, policy, tools, orchestrator, agents, memory, voice, providers, redaction | automated, providers mocked |
-| test_live_providers.py | 3 | opt-in live calls | 2 skipped (no key); run with `JARVIS_LIVE_TESTS=1` |
+| test_v4_engine.py | 15 | approval stop + automatic continuation, rejection/expiry reported, plan + replan, repeated failed call refused, duplicate mutating call refused, owner pause/resume, decide-all, run budget, **restart recovery**, legacy runs, resume authorization, fake-provider settlement, checkpoint round trip incl. Gemini signatures, artifact download security | mocked AI; real DB, tools, files |
+| test_v4_knowledge.py | 7 | query variants across languages, dense embeddings (simulated), fallback when the model is missing, RRF fusion, **folder watcher** (new/changed/deleted), watcher lifecycle, tool wiring | real files + SQLite; model simulated |
+| test_v4_research.py | 3 | dates from meta/JSON-LD/PDF, source checks, PDF discovery and reading, **PDF and DOCX reports with clickable links** | real generation (PDF annotations and DOCX hyperlinks checked); web simulated |
+| test_v4_control_security.py | 6 | read menu (no clicks), open menu (approval), dialogs untrusted + protected flag, reveal in Explorer, **per-tool rules**, **domain lists incl. redirects** | desktop simulated; policy real |
+| test_v4_setup.py | 6 | setup wizard (keys hidden, .env only, backup, folder authorization, OpenAI consent + cap), unsafe folder refused, .env injection refused, diagnostics without keys | real file writes |
+| test_v4_ollama.py | 5 | documented request/response shape, free + selectable, remote URL = external, model check, malformed arguments refused | Ollama HTTP mocked |
+| test_v4_windows_script.py | 2 | Windows acceptance script dry run and read-only mode | simulated backend; real sandbox step |
+| test_v4_workflows.py | 6 | workflows 1, 2, 4, 5, 6, 7 end to end (workflow 3 in test_v4_research) | mocked AI (real Gemini adapter), simulated desktop, real OCR/files/sandbox |
 
-Required test topics → where they are covered: file parsing (`test_v3_files`), filesystem permissions and path
-traversal (`test_v3_security`), malicious archives (`test_archives_are_created_and_extracted_safely`), document
-prompt injection (scenario H), browser prompt injection (`test_injected_page_cannot_make_jarvis_exfiltrate_or_read_unauthorized_files`),
-desktop automation (`test_v3_desktop_vision`, simulated), screenshot privacy (redaction/retention/cloud approval
-tests), orchestration and cancellation (`test_v3_security` runs/STOP, scenarios), permission enforcement
-(policy/scope tests), code-execution isolation (sandbox tests), multilingual interaction (scenarios A, G; Arabic OCR,
-Arabic PDF/DOCX generation), resource consumption (demo, sandbox limits, action budgets), budget enforcement
-(`test_search_services_respect_the_zero_euro_budget`, 0.2 budget tests).
+Regression: the 422 tests of 0.1-0.3 still pass; 10 of them were updated deliberately for the new semantics (round limit per
+request, pause instead of partial failure, loop protection, approval stops the model) - see CHANGELOG "Changed".
 
 ## Capability labels
 | Capability | Label |
 |---|---|
-| Permission scopes, folders, path guard, STOP, runs/timeline, approvals | Verified with real integration (filesystem) / automated |
-| File extraction (all formats), OCR with Tesseract, index, search, summaries, file management, archives, generation | Verified with real integration (Linux) |
-| Windows OCR engine | Implemented but untested |
-| Computer control engine (policies, limits, verification logic) | Verified through automated simulation |
-| Windows desktop backend, STOP overlay window, volume via pycaw | Implemented but untested |
-| System resource monitoring (psutil) | Verified with real integration (Linux) |
-| Screen capture + OCR + error detection | Verified with real integration on Linux/X11; Windows capture untested |
-| Gemini/OpenAI image analysis | Verified through automated simulation (documented request format, mocked HTTP) |
-| Web fetcher safety (SSRF, redirects, limits) | Verified with real integration (DNS/sockets) + mocked pages |
-| Live web search and fetching of public sites | Blocked by environment limitations |
-| Controlled browser (Playwright) | Verified with real integration (Chrome 158, local pages); Edge channel untested |
-| Code sandbox (Linux namespaces, rlimits) | Verified with real integration (Linux) |
-| Code sandbox on Windows (Job Object, socket guard) | Implemented but untested |
-| Git inspection, diffs, code-change approval | Verified with real integration |
-| Scenarios A–H | Verified through automated simulation (Gemini mocked, desktop simulated, speech not real) |
-| Real Gemini/OpenAI connectivity, real speech | Blocked by environment limitations (no keys, no internet, no microphone) |
-| Continuation of a task after an approval; background file watcher | Not implemented |
+| Execution engine: continuation after approvals, pause/resume, restart recovery, loop protection, budgets, reports | Verified through automated simulation (AI responses mocked; engine, DB and tools real) |
+| Real model planning quality (Gemini/OpenAI/Ollama following `update_plan` and continuing sensibly) | Requires API credentials / manual verification (MAN-15, MAN-16) |
+| File understanding, OCR, index, hybrid search, watcher, duplicates, summaries, comparison, citations | Verified with real execution (Linux) |
+| Cross-language retrieval via model translations | Verified through automated simulation (translations scripted) |
+| Multilingual embedding model | Implemented; model download blocked here - simulated embedder only (MAN-17) |
+| Research dates, source checks, PDF reading, PDF/DOCX reports with links | Verified with real execution for parsing/generation; web simulated |
+| Live internet search | Blocked by environment limitations; needs network (Wikipedia) or a key (Gemini grounding) |
+| Windows desktop: windows, UI Automation, menus, dialogs, Explorer, input, clipboard, volume, overlay | Untested Windows functionality (simulated logic verified; `windows_acceptance.py` W-03 … W-13) |
+| Screenshot + OCR | Verified with real execution on Linux/X11; Windows capture untested |
+| Controlled browser | Verified with real execution (Chrome 158, local pages); Edge channel untested |
+| Sandbox | Verified with real execution on Linux (namespaces, rlimits); Windows Job Object/socket guard untested (W-14) |
+| Per-tool rules, domain lists, permissions, approvals | Verified with real execution (policy and API) |
+| install.ps1 / start.ps1 / stop.ps1 / configure.ps1 / diagnose.ps1 | Untested Windows functionality (not executed; reviewed only) - MAN-13 |
+| Setup wizard, diagnostics | Verified with real execution (Python) |
+| Ollama provider | Verified through mocked HTTP; real local model needs manual verification (MAN-16) |
+| Voice | Unchanged from 0.2: mocked; real speech needs manual verification (MAN-02 … MAN-04) |
 
-## Defects found during testing (all fixed and covered by tests)
-1. Scenario F sent a project diff containing a fake `sk-live` key to the cloud model → outbound secret redaction.
-2. `find_duplicates` ignored files below 1 KB by default → default 0.
-3. Python traceback parser picked a JavaScript error from mixed logs → uses the last frame's exception.
-4. Playwright "interrupted by another navigation" after a blocked request → navigation settling.
-5. STOP-killed sandbox runs were reported as failures, not cancellations; unclosed pipes → fixed.
-6. Action budget counted actions twice across rounds → `max()` of run and turn counts.
-7. Whitespace stripping removed trailing newlines from written file content → per-model config.
-8. Pillow decompression-bomb warnings escaped as warnings → reported as `image_too_large`.
-9. Deadlines split across PDF line breaks were missed → context window detection.
-10. Routing misses (`.md` files to Memory, "windows" plural, URLs, "active window", "open VS Code") → rules.
-11. UI: duplicate i18n key, capture button disabled by a `null` attribute → fixed.
-12. Bot-challenge pages (e.g. "Client Challenge") were not detected as challenges → detection extended.
-
-## Observations
-- During one full acceptance run the workspace proxy recorded 3 refused connection attempts to `www.google.com`.
-  Not reproduced when the browser, X11 and remaining tests were run separately; most likely background traffic of
-  the raw Chrome instance in the X11 capture test. That test now starts Chrome with more background features
-  disabled. JARVIS's own browser starts with Playwright's defaults plus background networking, sync, component
-  updates and domain reliability disabled. Tests do not depend on internet access.
-- A manual HTTPS fetch through the proxy returned a bot-challenge page for pypi.org and 403 for github.com; these
-  are reported by JARVIS as `captcha_detected` / HTTP errors, never as content.
+## Defects found and fixed during 0.4 testing
+1. The research source check used the key-term helper with the wrong return type (crashed research) → fixed.
+2. Arabic "ابحث عن ملفات …" routed to the personal assistant (date words outweighed "files") → explicit file-search rule.
+3. Tests from 0.3 asserted that the model is told "pending approval" - by design no longer true; updated.
+4. The X11 test's Chrome made background connections to www.google.com through the workspace proxy → the test browser
+   now has no network at all.
+5. Continuation replies showed the wrong provider badge in the UI → provider info added to continuation responses.
+6. The report counted `update_plan` bookkeeping as actions → excluded.
+7. UI check: waiting via `wait_for_function` violated JARVIS's own CSP (no eval) → the check uses locators instead
+   (the CSP stays strict).
 
 ## What still needs a real run (owner)
-MAN-01 … MAN-12 in [ACCEPTANCE.md](ACCEPTANCE.md): Windows install, desktop backend, overlay, OCR on Windows, Edge,
-Windows sandbox, live Gemini (chat, grounding, vision), real microphone and voices.
+MAN-01 … MAN-17 in [ACCEPTANCE.md](ACCEPTANCE.md); start with MAN-13 (installation) and MAN-14
+(`scripts\windows_acceptance.py`), then MAN-15 (a real multi-step task with Gemini).

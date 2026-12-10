@@ -1,4 +1,4 @@
-# Architecture (0.3)
+# Architecture (0.4)
 
 A local modular monolith: one Python process (FastAPI + uvicorn) bound to `127.0.0.1`, SQLite (WAL) for all state,
 a static ES-module UI, optional helper processes (Tesseract, Playwright/Edge, the sandboxed test runner, the STOP
@@ -11,63 +11,117 @@ flowchart LR
   subgraph Server["JARVIS process"]
     API["main.py + api_v3.py<br/>security middleware"] --> ORCH["orchestrator.py<br/>router · plan · bounded loops"]
     ORCH --> AGENTS["agents/<br/>11 agents, tool allow-lists"]
-    ORCH --> POLICY["policy.py + permissions/<br/>scopes · guards · approvals"]
-    POLICY --> TOOLS["tools/<br/>83 typed tools"]
+    ORCH --> ENGINE["engine.py<br/>checkpoints · resume · report"]
+    ORCH --> POLICY["policy.py + permissions/<br/>scopes · per-tool rules · guards · approvals"]
+    POLICY --> TOOLS["tools/<br/>88 typed tools"]
     TOOLS --> HUB["hub.py ServiceHub"]
-    HUB --> FILES["files/<br/>extract · ocr · index · analysis · code · manage · archive · generate"]
+    HUB --> FILES["files/<br/>extract · ocr · index (RRF) · embeddings · watcher · analysis · manage · generate"]
     HUB --> DESK["desktop/<br/>engine · windows · mock · system · overlay"]
     HUB --> VIS["vision/screen.py<br/>capture · OCR · redaction · retention"]
     HUB --> WEB["web/<br/>fetch · search · research · browser"]
     HUB --> DEV["dev/<br/>sandbox · git · logs"]
     HUB --> RUNS["runs.py<br/>state machine + timeline"]
     HUB --> STOP["permissions/cancel.py<br/>tokens + emergency stop"]
-    ORCH --> PROV["providers/<br/>fake · gemini · openai"]
+    ORCH --> PROV["providers/<br/>fake · gemini · openai · ollama"]
     ORCH --> MEM["memory/"]
     API --> VOICE["voice/"]
   end
-  FILES --> DB[("SQLite v4")]
+  FILES --> DB[("SQLite v5")]
   RUNS --> DB
   PROV -- "HTTPS, budgeted" --> CLOUD["Gemini / OpenAI API"]
+  PROV -- "HTTP localhost" --> OLLAMA["Ollama (optional, local)"]
   WEB -- "HTTPS, public hosts only" --> NET["search API · public pages"]
   DESK -- "user32 / UI Automation" --> OS["Windows desktop"]
   DEV -- "subprocess, limits" --> SBX["sandbox copy"]
   FILES -- "path guard" --> FOLDERS["authorized folders"]
 ```
 
-## A request with tools and an approval
+## A task with tools, an approval and the continuation (0.4 execution engine)
 ```mermaid
 sequenceDiagram
   participant U as Owner (UI)
   participant A as API
-  participant O as Orchestrator
-  participant M as Model (Gemini/fake)
-  participant P as Policy + scopes
+  participant O as Orchestrator / engine
+  participant M as Model (Gemini / Ollama / OpenAI / offline grammar)
+  participant P as Policy (scopes, per-tool rules)
   participant T as Tool (worker thread)
-  participant R as Runs/timeline
+  participant R as Runs (state, timeline, engine_json)
   U->>A: POST /api/chat
   A->>R: run = pending
   A->>O: run_turn(run_id, cancel token)
-  O->>R: planning (route, memories, plan)
-  O->>M: request (agent's tools only, untrusted data wrapped)
-  M-->>O: tool calls
-  loop each call (≤4 per round, ≤6 rounds, ≤25 per task)
-    O->>P: evaluate(tool, args, scopes, stop, untrusted?)
-    alt allowed
-      O->>T: execute (timeout, cancel token, path guard)
-      T-->>O: result {verified: true/false/null}
-      O->>R: tool + verify events
-    else needs approval
-      O->>R: approval_requested (preview stored)
-    else denied
-      O->>R: tool denied (reason)
+  O->>R: planning (route, memories, plan); checkpoint
+  loop rounds (≤10 per request, ≤40 per run, budgets for calls/tokens/time)
+    O->>M: request (agent tools + update_plan, engine rules and notes, untrusted data wrapped)
+    M-->>O: tool calls (or final answer)
+    O->>R: checkpoint "in flight" (restart safety)
+    loop each call (≤4 per round, ≤25 actions per run)
+      O->>P: evaluate + loop protection (no repeated failed / identical mutating calls)
+      alt allowed
+        O->>T: execute (timeout, cancel token, path guard)
+        T-->>O: result {verified, artifacts}
+      else needs approval
+        O->>R: approval_requested (preview)
+      else denied
+        O->>R: denied (reason)
+      end
+    end
+    O->>R: round recorded, checkpoint
+    alt approval pending
+      O-->>A: stop: awaiting_approval (model is NOT asked again yet)
     end
   end
-  O->>M: results (secrets redacted for cloud models)
-  M-->>O: reply text
-  A->>R: completed / awaiting_approval / failed / cancelled
-  U->>A: Confirm (one approval or "approve all for this task")
-  A->>T: execute exact approved arguments (plan hash re-checked)
-  A->>R: verify → completed
+  A-->>U: reply, run state
+  U->>A: Confirm / Reject (or "approve all for this task")
+  A->>T: execute exact approved arguments (plan hash re-checked); result stored with the approval
+  A->>O: continue_after_decision(run)
+  O->>R: replace "waiting" results by real results (approved/rejected/expired), resumed
+  O->>M: continue the same conversation (thought signatures preserved)
+  M-->>O: next steps ... final answer
+  O->>R: completed / failed + report (actions, verified, artifacts, approvals, limits)
+  A-->>U: continuation reply + "Files: ..."
+```
+
+Pause (owner, request deadline, step or call limit) checkpoints the run as `paused`; **Continue** in the timeline
+resumes it. After an application restart, runs that were executing become `paused (interrupted)`; calls that were
+running at that moment are reported to the model as `interrupted_unknown_outcome`, so nothing is silently repeated.
+
+## Run state machine
+```mermaid
+stateDiagram-v2
+  [*] --> pending
+  pending --> planning
+  planning --> executing
+  executing --> verifying
+  verifying --> executing
+  executing --> awaiting_approval
+  awaiting_approval --> executing: decision (auto-continue)
+  executing --> paused: pause / deadline / limit / restart
+  awaiting_approval --> paused
+  paused --> executing: Continue
+  executing --> completed
+  executing --> failed: repeated failures / run budget / errors
+  pending --> cancelled
+  executing --> cancelled: STOP / cancel
+  paused --> cancelled
+  completed --> [*]
+  failed --> [*]
+  cancelled --> [*]
+```
+
+## Knowledge system (0.4)
+```mermaid
+flowchart LR
+  F[Authorized folders] -->|scan on demand / watcher every 300 s for 'watch' folders| X[Extraction + OCR]
+  X --> C[Chunks with page/slide/sheet refs]
+  C --> FTS[(FTS5 BM25)]
+  C --> H[(local hashing vectors)]
+  C -->|optional JARVIS_EMBEDDINGS=local| D[(multilingual vectors - fastembed/ONNX)]
+  Q[Query + model translations also_queries] --> R{Reciprocal rank fusion}
+  FTS --> R
+  H --> R
+  D --> R
+  N[file names] --> R
+  R --> S[Hits with path, page, snippet, match types incl. cross_language]
 ```
 
 ## What leaves the machine (data flow)
@@ -79,13 +133,17 @@ flowchart TB
     D3["file index, journal, audit, runs"]
     D4["credentials, browser passwords, protected files (never read)"]
     D5["sandbox copies (deleted after each run)"]
+    D6["run checkpoints (engine_json), reports, document vectors (0.4)"]
+    D7["prompts to a local Ollama model (0.4, local URL)"]
   end
   subgraph Gated["Leaves only with your authorization"]
     G1["excerpts from folders marked 'cloud AI may read'"] --> AI["active cloud model"]
     G2["screen text / screenshot / clipboard: per-action approval (EXTERNAL_DATA_TRANSFER)"] --> AI
     G3["memories marked shareable"] --> AI
     G4["search queries (configured service)"] --> S["search API (Wikipedia / Google via Gemini / Brave / SearXNG)"]
-    G5["HTTP GET of public pages (URL from you, search results or page links)"] --> W["public websites"]
+    G5["HTTP GET of public pages and PDFs (URL from you, search results or page links; owner domain lists)"] --> W["public websites"]
+    G6["optional contact in the User-Agent (JARVIS_WEB_CONTACT)"] --> S
+    G7["one-time model download for multilingual search (JARVIS_EMBEDDINGS=local)"] --> HF["Hugging Face (download only)"]
   end
   AI -. "every outbound tool result passes redact_secrets()" .- G1
 ```
@@ -93,9 +151,10 @@ flowchart TB
 ## Key design points
 - **The model proposes, the server decides** (unchanged since 0.1). 0.3 adds owner-set scopes, an automation STOP
   latch, untrusted-content escalation and per-tool guards — all in `policy.evaluate` (see [PERMISSIONS.md](PERMISSIONS.md)).
-- **Runs**: every chat turn is a run with states `pending → planning → executing ⇄ verifying →
-  awaiting_approval / completed / failed / cancelled` and a timeline (`run_events`). A run is *completed* only when
-  tool results say so; all-denied or all-failed turns end as *failed* (`main._finish_run`).
+- **Runs** (0.4: resumable): every chat turn is a run with states `pending → planning → executing ⇄ verifying →
+  awaiting_approval / paused / completed / failed / cancelled`, a timeline (`run_events`) and a checkpoint
+  (`runs.engine_json`). A run is *completed* only when tool results say so; all-denied or all-failed runs end as
+  *failed* (`Orchestrator.finalize`). See ADR 0015.
 - **Tools outside transactions** (ADR 0011): file, desktop, browser and sandbox tools run in worker threads with a
   timeout and a child cancel token, so STOP and the UI stay responsive and SQLite is never locked for long.
 - **Virtual paths** (ADR 0012): tools see `<label>/<relative path>`; `permissions/paths.py` resolves them and rejects
@@ -104,6 +163,21 @@ flowchart TB
   local; the model gets compact results, never whole documents (budget `JARVIS_DOC_CONTEXT_MAX_CHARS`).
 - **Platform split**: `desktop/base.py` defines the interface; `windows.py` (ctypes + pywinauto) is the real backend,
   `mock.py` the simulation used by tests and demos.
+
+## Module map (new in 0.4)
+| Module | Purpose |
+|---|---|
+| `app/engine.py` | persisted engine state (EngineState/LoopState), round (de)serialization, artifacts, final report |
+| `app/orchestrator.py` | `run_turn` → `drive` → `run_loop`; `resume`, `continue_after_decision`, `finalize` |
+| `app/tools/engine_tools.py` | `update_plan` (plan/replan bookkeeping, no side effects) |
+| `app/files/embeddings.py` | optional dense multilingual embeddings (fastembed) |
+| `app/files/watcher.py` | background re-indexing of watched folders (polling, time-budgeted) |
+| `app/web/meta.py` | publication dates, retrieval-based source checks |
+| `app/providers/ollama.py` | optional local model provider |
+| `app/permissions/scopes.py` | `ToolPermissionStore` (per-tool rules) |
+| `app/setup.py`, `app/diagnose.py` | first-run wizard, diagnostics without secrets |
+| `install.ps1`, `start.ps1`, `stop.ps1`, `configure.ps1`, `diagnose.ps1` | Windows setup and operation |
+| `scripts/windows_acceptance.py`, `scripts/ui_check.py` | real Windows checks, browser UI checks |
 
 ## Module map (new in 0.3)
 | Module | Purpose |
@@ -124,5 +198,5 @@ flowchart TB
 | `static/dashboard.js` | dashboard UI |
 
 Architecture of the subsystems in detail: [FILE_INTELLIGENCE.md](FILE_INTELLIGENCE.md), [COMPUTER_CONTROL.md](COMPUTER_CONTROL.md),
-[SECURITY_PRIVACY.md](SECURITY_PRIVACY.md). Earlier layers: [PROVIDERS.md](PROVIDERS.md), [MEMORY.md](MEMORY.md),
+[SECURITY.md](SECURITY.md). Earlier layers: [PROVIDERS.md](PROVIDERS.md), [MEMORY.md](MEMORY.md),
 [VOICE.md](VOICE.md), [AGENTS.md](AGENTS.md).
