@@ -52,3 +52,4 @@ class VoiceSettingsPatch(BaseModel):
     tts_rate: float | None = Field(default=None, ge=0.5, le=2.0)
     voices: VoiceVoices | None = None
     auto_send: bool | None = None
+    browser_on_device: bool | None = None

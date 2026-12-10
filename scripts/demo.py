@@ -152,6 +152,9 @@ def main() -> int:
         r = c.chat("Save an explicit note: Prefer Arabic")
         note_id = r["actions"][0]["result"]["note_id"] if r["actions"] else None
         check(note_id is not None, "note saved")
+        check(bool(r.get("agents")) and r["agents"][0]["agent"] == "memory", "routed to the Memory agent")
+        r = c.chat("search memory: arabic")
+        check("Prefer Arabic" in r["reply"], "memory search finds the note (FTS5 + local embeddings)")
         session_id = c.session_id
 
         print("\n== Restarting the server process ==")
@@ -164,7 +167,7 @@ def main() -> int:
         r = c.chat("List tasks and notes")
         check("Study integration" in r["reply"] and "Prefer Arabic" in r["reply"], "task and note survived restart")
         _, hist = c.request("GET", f"/api/sessions/{session_id}/messages")
-        check(len(hist.get("messages", [])) == 10, f"conversation history survived restart ({len(hist.get('messages', []))} messages)")
+        check(len(hist.get("messages", [])) == 12, f"conversation history survived restart ({len(hist.get('messages', []))} messages)")
         r = c.chat(f"complete task {task_id}")
         check(bool(r["actions"]) and r["actions"][0]["result"]["status"] == "done", "task marked complete")
         r = c.chat(f"delete note {note_id}")
@@ -186,6 +189,9 @@ def main() -> int:
         check(r["reply"].startswith("الساعة الآن"), "Arabic reply")
         r = c.chat("Wie spät ist es?")
         check(r["reply"].startswith("Es ist"), "German reply")
+        r = c.chat("Explain integration by parts for my exam")
+        check(r["agents"][0]["agent"] == "study" and r["agents"][0]["status"] == "limited",
+              "Study agent honestly reports that it needs a real provider")
 
         print("\n== Audit ==")
         _, audit = c.request("GET", "/api/audit?limit=500")

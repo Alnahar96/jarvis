@@ -41,6 +41,10 @@ export const STRINGS = {
     lang_ar: "Arabic", lang_de: "German", lang_en: "English", limited: "limited",
     engine_browser: "Browser (Web Speech API)", engine_local_whisper: "Local Whisper (this computer)",
     engine_gemini: "Gemini (cloud)", engine_off: "Off", engine_off_line: "offline, nothing leaves this computer",
+    ondevice_option: "Browser engine: prefer on-device recognition (audio stays on this computer)",
+    ondevice_title: "On-device speech recognition", ondevice_badge: "browser · on-device",
+    ondevice_download: "Your browser can recognize {lang} on this computer after a one-time language-pack download from the browser vendor. Download it now?",
+    ondevice_unavailable: "On-device recognition is not available for {lang}; cloud recognition would be used.",
   },
   de: {
     skip: "Zur Eingabe springen", settings: "Einstellungen", memory: "Gedächtnis", tasks: "Aufgaben", close: "Schließen",
@@ -83,6 +87,10 @@ export const STRINGS = {
     lang_ar: "Arabisch", lang_de: "Deutsch", lang_en: "Englisch", limited: "eingeschränkt",
     engine_browser: "Browser (Web Speech API)", engine_local_whisper: "Lokales Whisper (dieser Computer)",
     engine_gemini: "Gemini (Cloud)", engine_off: "Aus", engine_off_line: "offline, nichts verlässt diesen Computer",
+    ondevice_option: "Browser-Engine: Erkennung auf dem Gerät bevorzugen (Audio bleibt auf diesem Computer)",
+    ondevice_title: "Spracherkennung auf dem Gerät", ondevice_badge: "Browser · auf dem Gerät",
+    ondevice_download: "Dein Browser kann {lang} nach einem einmaligen Download eines Sprachpakets vom Browser-Anbieter lokal erkennen. Jetzt herunterladen?",
+    ondevice_unavailable: "Lokale Erkennung ist für {lang} nicht verfügbar; es würde die Cloud-Erkennung genutzt.",
   },
   ar: {
     skip: "الانتقال إلى خانة الرسالة", settings: "الإعدادات", memory: "الذاكرة", tasks: "المهام", close: "إغلاق",
@@ -125,6 +133,10 @@ export const STRINGS = {
     lang_ar: "العربية", lang_de: "الألمانية", lang_en: "الإنجليزية", limited: "محدود",
     engine_browser: "المتصفح (Web Speech API)", engine_local_whisper: "Whisper محلي (هذا الحاسوب)",
     engine_gemini: "Gemini (سحابي)", engine_off: "إيقاف", engine_off_line: "دون اتصال، لا شيء يغادر هذا الحاسوب",
+    ondevice_option: "محرك المتصفح: تفضيل التعرف على الجهاز نفسه (يبقى الصوت على هذا الحاسوب)",
+    ondevice_title: "التعرف على الكلام على الجهاز", ondevice_badge: "المتصفح · على الجهاز",
+    ondevice_download: "يستطيع متصفحك التعرف على {lang} على هذا الحاسوب بعد تنزيل حزمة لغة لمرة واحدة من مزوّد المتصفح. هل تريد التنزيل الآن؟",
+    ondevice_unavailable: "التعرف على الجهاز غير متاح لـ{lang}؛ سيُستخدم التعرف السحابي.",
   },
 };
 

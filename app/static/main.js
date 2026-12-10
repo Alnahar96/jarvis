@@ -1,7 +1,7 @@
 // JARVIS UI. All user/model content is inserted with textContent (never innerHTML).
 import { api, newKey, setSessionEndedHandler } from "./api.js";
 import { language, setLanguage, t } from "./i18n.js";
-import { VoiceInput, browserRecognitionAvailable, recordingAvailable, speak, stopSpeaking, voicesFor, listVoices } from "./voice.js";
+import { VoiceInput, browserRecognitionAvailable, installOnDevice, onDeviceStatus, recordingAvailable, speak, stopSpeaking, voicesFor, listVoices } from "./voice.js";
 
 const $ = (id) => document.getElementById(id);
 const SESSION_KEY = "jarvis.session_id";
@@ -321,9 +321,21 @@ async function toggleMic() {
   const engine = currentEngine();
   const problem = engineProblem(engine);
   if (problem) { $("exec-status").textContent = t("voice_unsupported", { reason: problem }); $("message").focus(); return; }
-  if (!(await ensureDisclosure(engine))) return;
+  let onDevice = false;
+  if (engine === "browser" && state.voicePrefs?.browser_on_device !== false) {
+    const lang = voiceLanguage();
+    let status = await onDeviceStatus(lang);
+    if (status === "downloadable" || status === "downloading") {
+      const ok = await confirmDialog({ title: t("ondevice_title"), text: t("ondevice_download", { lang: t(`lang_${lang}`) }), yes: t("agree") });
+      if (ok && (await installOnDevice(lang))) status = "available";
+    }
+    onDevice = status === "available";
+    if (!onDevice && status !== "unsupported") $("exec-status").textContent = t("ondevice_unavailable", { lang: t(`lang_${lang}`) });
+  }
+  if (!onDevice && !(await ensureDisclosure(engine))) return;
   state.voice.maxSeconds = state.voiceConfig?.max_seconds || 60;
-  state.voice.start({ engine, language: engine === "browser" ? voiceLanguage() : (state.voicePrefs?.language || "auto") });
+  state.voice.start({ engine, onDevice, language: engine === "browser" ? voiceLanguage() : (state.voicePrefs?.language || "auto") });
+  if (engine === "browser") $("rec-engine").textContent = onDevice ? t("ondevice_badge") : "browser · cloud";
 }
 $("mic").addEventListener("click", toggleMic);
 $("rec-cancel").addEventListener("click", () => { state.voice.cancel(); $("message").value = ""; });
@@ -487,6 +499,8 @@ async function renderSettings() {
   engineSel.addEventListener("change", showEngine); showEngine();
   const langSel = select([["auto", t("auto")], ["ar", t("lang_ar")], ["de", t("lang_de")], ["en", t("lang_en")]], prefs.language);
   const ttsSel = select([["off", t("tts_off")], ["voice_only", t("tts_voice_only")], ["always", t("tts_always")]], prefs.tts_mode);
+  const onDeviceBox = el("input", { attrs: { type: "checkbox" } });
+  onDeviceBox.checked = prefs.browser_on_device !== false;
   const rate = el("input", { attrs: { type: "range", min: "0.5", max: "2", step: "0.1", value: String(prefs.tts_rate) } });
   const voiceSels = {};
   const voiceFields = ["ar", "de", "en"].map((lang) => {
@@ -510,12 +524,15 @@ async function renderSettings() {
     try {
       const res = await api("PATCH", "/api/voice/settings", {
         stt_engine: engineSel.value, language: langSel.value, tts_mode: ttsSel.value, tts_rate: Number(rate.value),
+        browser_on_device: onDeviceBox.checked,
         voices: { ar: voiceSels.ar.value, de: voiceSels.de.value, en: voiceSels.en.value },
       });
       state.voiceConfig = res; state.voicePrefs = res.preferences; vmsg.textContent = t("saved");
     } catch (err) { vmsg.textContent = `${err.message} ${err.detail || ""}`; }
   });
-  vsec.append(field(t("stt_engine"), engineSel), engineInfo, field(t("voice_lang"), langSel), field(t("tts_mode"), ttsSel),
+  vsec.append(field(t("stt_engine"), engineSel), engineInfo,
+    el("label", { className: "check" }, onDeviceBox, t("ondevice_option")),
+    field(t("voice_lang"), langSel), field(t("tts_mode"), ttsSel),
     field(t("tts_rate"), rate), ...voiceFields, el("div", { className: "actions" }, vsave), vmsg);
   body.appendChild(vsec);
 

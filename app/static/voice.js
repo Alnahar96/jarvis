@@ -4,6 +4,20 @@ import { api } from "./api.js";
 
 export const LANG_TAGS = { ar: "ar-SA", de: "de-DE", en: "en-US" };
 
+// On-device recognition status for a language: "available" | "downloadable" | "downloading" | "unavailable" | "unsupported".
+export async function onDeviceStatus(lang) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR || typeof SR.available !== "function" || !("processLocally" in SR.prototype)) return "unsupported";
+  try { return await SR.available({ langs: [LANG_TAGS[lang] || lang], processLocally: true }); }
+  catch (_) { return "unsupported"; }
+}
+
+export async function installOnDevice(lang) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  try { return Boolean(await SR.install({ langs: [LANG_TAGS[lang] || lang], processLocally: true })); }
+  catch (_) { return false; }
+}
+
 export function browserRecognitionAvailable() {
   return Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
 }
@@ -49,9 +63,9 @@ export class VoiceInput {
     this.active = false;
   }
 
-  async start({ engine, language }) {
+  async start({ engine, language, onDevice = false }) {
     if (this.active) return;
-    this.engine = engine; this.language = language; this.cancelled = false;
+    this.engine = engine; this.language = language; this.cancelled = false; this.onDevice = onDevice;
     if (engine === "browser") return this._startBrowser();
     return this._startRecorder();
   }
@@ -61,6 +75,7 @@ export class VoiceInput {
     if (!SR) { this.onError("unsupported"); return; }
     const rec = new SR();
     rec.lang = LANG_TAGS[this.language] || this.language || "en-US";
+    if (this.onDevice && "processLocally" in rec) rec.processLocally = true;  // audio stays on this device
     rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
     let finalText = "";
     rec.onresult = (event) => {

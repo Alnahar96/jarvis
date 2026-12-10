@@ -23,11 +23,14 @@ DEFAULT_VOICE = {
     "tts_rate": 1.0,
     "voices": {"ar": "", "de": "", "en": ""},
     "auto_send": True,
+    # Browser engine: prefer on-device recognition (Web Speech API processLocally) when the browser supports it.
+    "browser_on_device": True,
 }
 
 BROWSER_DISCLOSURE = (
-    "Browser speech recognition is provided by your browser. In Chrome audio is sent to Google, "
-    "in Edge to Microsoft; JARVIS cannot see or control that. Firefox has no built-in support."
+    "Browser speech recognition is provided by your browser. With 'on-device' enabled and a supported browser "
+    "(Chrome/Edge 139+, per caniuse) audio stays on this computer after a one-time language-pack download. "
+    "Otherwise Chrome sends audio to Google and Edge to Microsoft; JARVIS cannot see or control that."
 )
 
 
