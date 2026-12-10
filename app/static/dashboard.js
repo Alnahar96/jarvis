@@ -83,7 +83,7 @@ async function rearm() {
 const state = { caps: null, runTimer: null, runId: null, sessionId: null, folders: [], cwd: null };
 
 // ------------------------------------------------------------------ execution timeline
-const STATE_ORDER = ["pending", "planning", "executing", "verifying", "awaiting_approval", "completed", "failed", "cancelled"];
+const STATE_ORDER = ["pending", "planning", "executing", "verifying", "awaiting_approval", "paused", "completed", "failed", "cancelled"];
 
 export function renderRun(run) {
   const box = $("timeline");
@@ -93,16 +93,28 @@ export function renderRun(run) {
   const head = el("div", { className: "run-head" });
   head.append(el("span", { className: `run-state state-${run.state}`, text: t(`state_${run.state}`) }),
     el("span", { className: "muted", dir: "auto", text: run.goal }));
+  if (["planning", "executing", "verifying"].includes(run.state)) {
+    head.append(button(t("pause_task"), "btn btn-quiet", async () => {
+      await api("POST", `/api/runs/${run.id}/pause`); refreshRun(run.id);
+    }));
+  }
+  const pendingNow = (run.approvals || []).some((a) => a.status === "pending");
+  if (run.resumable && !pendingNow) {
+    head.append(button(t("resume_task"), "btn btn-primary", () => resumeRun(run.id)));
+  }
   if (!["completed", "failed", "cancelled"].includes(run.state)) {
     head.append(button(t("cancel_task"), "btn btn-quiet", async () => {
       await api("POST", `/api/runs/${run.id}/cancel`); refreshRun(run.id);
     }));
   }
   box.append(head);
+  if (run.state === "paused" && run.paused_reason) {
+    box.append(el("p", { className: "muted", text: `${t("paused_because")}: ${t(`reason_${run.paused_reason}`)}` }));
+  }
   const steps = el("ol", { className: "state-steps", attrs: { "aria-label": t("states") } });
   const reached = new Set(run.events.filter((e) => e.kind === "state").map((e) => e.state));
   for (const s of STATE_ORDER) {
-    if (["failed", "cancelled", "awaiting_approval"].includes(s) && !reached.has(s)) continue;
+    if (["failed", "cancelled", "awaiting_approval", "paused"].includes(s) && !reached.has(s)) continue;
     steps.append(el("li", { className: reached.has(s) ? (s === run.state ? "current" : "done") : "", text: t(`state_${s}`) }));
   }
   box.append(steps);
@@ -118,6 +130,19 @@ export function renderRun(run) {
     }
     box.append(plan);
   }
+  const modelPlan = run.plan && run.plan.model_plan;
+  if (modelPlan && modelPlan.steps) {
+    const plan = el("div", { className: "plan" });
+    plan.append(el("h3", { text: `${t("task_plan")}${modelPlan.version > 1 ? ` (v${modelPlan.version})` : ""}` }));
+    const ol = el("ol", { className: "model-plan" });
+    for (const step of modelPlan.steps) {
+      ol.append(el("li", { className: `step-${step.status}`, dir: "auto", text: `${step.title} · ${t(`step_${step.status}`)}` }));
+    }
+    plan.append(ol);
+    if (modelPlan.reason) plan.append(el("p", { className: "muted small", dir: "auto", text: modelPlan.reason }));
+    box.append(plan);
+  }
+  if (run.report) box.append(renderReport(run.report));
   const list = el("ol", { className: "timeline-list" });
   for (const ev of run.events) {
     if (ev.kind === "state" || ev.kind === "plan") continue;
@@ -138,6 +163,38 @@ export function renderRun(run) {
       button(t("reject_all_task"), "btn", () => decideAll(run.id, "reject")));
     box.append(row);
   }
+}
+
+function renderReport(report) {
+  const card = el("div", { className: "report-card" });
+  card.append(el("h3", { text: t("report") }));
+  const a = report.actions || {};
+  card.append(el("p", { text: t("report_counts", { ok: a.ok || 0, verified: a.verified || 0, failed: a.failed || 0 }) }));
+  if (report.artifacts && report.artifacts.length) {
+    const ul = el("ul", { className: "artifacts" });
+    for (const path of report.artifacts) {
+      const link = el("a", { text: path, dir: "auto", attrs: { href: `/api/files/download?path=${encodeURIComponent(path)}`, download: "" } });
+      ul.append(el("li", {}, link));
+    }
+    card.append(el("p", { className: "muted small", text: t("report_files") }), ul);
+  }
+  if (report.limitations && report.limitations.length) {
+    card.append(el("p", { className: "muted small", text: `${t("report_open")}: ${report.limitations.join(", ")}` }));
+  }
+  const meta = [`${t("resumes")}: ${report.resumes || 0}`, `${t("model_calls")}: ${report.provider_calls || 0}`];
+  if (report.tokens) meta.push(`${t("tokens")}: ${report.tokens}`);
+  card.append(el("p", { className: "muted small", text: meta.join(" · ") }));
+  return card;
+}
+
+async function resumeRun(runId) {
+  try {
+    const res = await api("POST", `/api/runs/${runId}/resume`, { session_id: state.sessionId });
+    document.dispatchEvent(new CustomEvent("jarvis:continued", { detail: res }));
+  } catch (err) {
+    document.dispatchEvent(new CustomEvent("jarvis:continued", { detail: { error: err.message } }));
+  }
+  refreshRun(runId);
 }
 
 async function decideAll(runId, decision) {

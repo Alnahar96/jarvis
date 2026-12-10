@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ..memory.sensitivity import classify
 from ..policy import Permission
-from . import desktop_tools, dev_tools, file_tools, history, memory_tools, notes, tasks, time_tool, web_tools
+from . import desktop_tools, dev_tools, engine_tools, file_tools, history, memory_tools, notes, tasks, time_tool, web_tools
 from .registry import ToolArgs, ToolContext, ToolError, ToolRegistry, ToolSpec, TransientToolError
 
 
@@ -120,7 +120,7 @@ def build_default_registry() -> ToolRegistry:
         summarize=memory_tools.summarize_forget_memory,
     ))
     # 0.3: files, developer, desktop/vision, web. Every one passes the same policy, scopes and approvals.
-    for module in (file_tools, dev_tools, desktop_tools, web_tools):
+    for module in (file_tools, dev_tools, desktop_tools, web_tools, engine_tools):
         for spec in module.specs():
             registry.register(spec)
     return registry

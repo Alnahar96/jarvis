@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import json
 import logging
 import re
@@ -307,6 +309,7 @@ def create_app(
             )
         except ProviderFailure as failure:
             runs.transition(run_id, "failed", error_code=failure.code, strict=False)
+            s.orchestrator.store_report(run_id, None)
             raise AppError(failure.http_status, failure.code) from None
         except Exception:
             runs.transition(run_id, "failed", error_code="internal_error", strict=False)
@@ -314,7 +317,7 @@ def create_app(
         finally:
             s.hub.stop.release(run_id)
             s.hub.desktop.end(run_id)
-        run_state = _finish_run(runs, run_id, outcome, token)
+        run_state = s.orchestrator.finalize(run_id, outcome, token)
 
         active = s.providers.active()
         source = active.name if outcome.reply_source == "provider" else "system"
@@ -332,6 +335,8 @@ def create_app(
             "memories_used": outcome.memories_used,
             "run_id": run_id,
             "run_state": run_state,
+            "awaiting_approval": outcome.awaiting,
+            "paused": outcome.paused,
         }
         with s.db.transaction() as conn:
             if session_exists(conn, session_id):
@@ -348,12 +353,14 @@ def create_app(
 
     # ---------------------------------------------------------------- approvals
     @app.post("/api/approvals/{approval_id}")
-    def decide_approval(approval_id: ApprovalId, payload: ApprovalDecisionRequest, request: Request) -> dict[str, Any]:
+    async def decide_approval(approval_id: ApprovalId, payload: ApprovalDecisionRequest,
+                              request: Request) -> dict[str, Any]:
         s = _services(request)
         rid = _rid(request)
         _rate_limit(s, rid)
-        outcome = s.approvals.decide(
-            approval_id=approval_id, session_id=payload.session_id, decision=payload.decision, request_id=rid,
+        outcome = await asyncio.to_thread(
+            s.approvals.decide, approval_id=approval_id, session_id=payload.session_id, decision=payload.decision,
+            request_id=rid,
         )
         cleared = outcome.tool == "clear_history" and outcome.action_status == "ok"
         if not cleared:
@@ -361,7 +368,7 @@ def create_app(
                 if session_exists(conn, outcome.session_id):
                     add_message(conn, session_id=outcome.session_id, role="assistant", content=outcome.reply,
                                 source="system", request_id=rid, clock=s.clock)
-        return {
+        body: dict[str, Any] = {
             "request_id": rid,
             "approval_id": outcome.approval_id,
             "session_id": outcome.session_id,
@@ -375,8 +382,14 @@ def create_app(
                 "error_code": outcome.error_code,
             },
         }
+        run_id = s.approvals.run_of(outcome.approval_id)
+        if run_id and not cleared:
+            from .api_v3 import continue_run
 
-    # ---------------------------------------------------------------- providers & usage
+            body.update(await continue_run(s, run_id, rid, outcome.session_id))
+        return body
+
+    # ---------------------------------------------------------------- providers & usage    # ---------------------------------------------------------------- providers & usage
     @app.get("/api/providers")
     def get_providers(request: Request) -> dict[str, Any]:
         return _services(request).providers.status()
@@ -613,27 +626,6 @@ def _memory_refusal(exc: MemoryRefused, content: str) -> AppError:
     if exc.code == "consent_required":
         return AppError(409, "consent_required", detail=classify(content).category or "sensitive")
     return AppError(422, exc.code)
-
-
-def _finish_run(runs: Any, run_id: str, outcome: Any, token: Any) -> str:
-    """Final run state: only tool results decide (never the model's wording)."""
-    if token.cancelled or outcome.error_code == "cancelled":
-        state, code = "cancelled", token.reason or "cancelled"
-    elif any(a.status == "pending_approval" for a in outcome.actions):
-        state, code = "awaiting_approval", None
-    elif outcome.partial or outcome.error_code:
-        state, code = "failed", outcome.error_code
-    elif outcome.actions and not any(a.status == "ok" for a in outcome.actions):
-        # Every requested action was denied or failed: the task did not get done.
-        state, code = "failed", next((a.error_code for a in outcome.actions if a.error_code), "no_action_succeeded")
-    else:
-        state, code = "completed", None
-    if runs.state(run_id) == "planning" and state == "awaiting_approval":
-        runs.transition(run_id, "executing", strict=False)
-    runs.transition(run_id, state, error_code=code, strict=False)
-    if runs.state(run_id) not in ("completed", "failed", "cancelled", "awaiting_approval"):
-        runs.transition(run_id, "failed", error_code=code or "invalid_state", strict=False)
-    return runs.state(run_id) or state
 
 
 async def _maybe_summarize(s: Services, session_id: str, request_id: str) -> None:

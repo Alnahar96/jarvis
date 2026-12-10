@@ -1,11 +1,13 @@
-"""Task execution runs (0.3): a state machine and an execution timeline per user request.
+"""Task execution runs: a state machine, an execution timeline and (0.4) the persisted engine state.
 
     pending -> planning -> executing <-> verifying -> completed
-                    \\          \\-> awaiting_approval -> executing ...
-                     \\-> failed / cancelled (from any non-terminal state)
+                    \\          \\-> awaiting_approval -> executing ...   (resumed automatically after decisions)
+                     \\          \\-> paused -> executing ...              (pause, deadline, restart; resumed by the owner)
+                      \\-> failed / cancelled (from any non-terminal state)
 
 A run is "completed" only after every executed action returned a tool result; an action that needs approval
-keeps the run in awaiting_approval until the owner decides. The timeline (run_events) is what the UI shows.
+keeps the run in awaiting_approval until the owner decides. The timeline (run_events) is what the UI shows;
+`engine_json` is everything needed to continue the run after an approval, a pause or an application restart.
 """
 
 from __future__ import annotations
@@ -16,14 +18,17 @@ from typing import Any
 from .db import Database
 from .util import Clock, iso
 
-STATES = ("pending", "planning", "awaiting_approval", "executing", "verifying", "completed", "failed", "cancelled")
+STATES = ("pending", "planning", "awaiting_approval", "executing", "verifying", "paused", "completed", "failed",
+          "cancelled")
 TERMINAL = frozenset({"completed", "failed", "cancelled"})
 TRANSITIONS: dict[str, frozenset[str]] = {
     "pending": frozenset({"planning", "failed", "cancelled"}),
-    "planning": frozenset({"executing", "completed", "failed", "cancelled"}),
-    "executing": frozenset({"executing", "verifying", "awaiting_approval", "completed", "failed", "cancelled"}),
-    "verifying": frozenset({"executing", "awaiting_approval", "completed", "failed", "cancelled"}),
-    "awaiting_approval": frozenset({"executing", "completed", "failed", "cancelled"}),
+    "planning": frozenset({"executing", "paused", "completed", "failed", "cancelled"}),
+    "executing": frozenset({"executing", "verifying", "awaiting_approval", "paused", "completed", "failed",
+                            "cancelled"}),
+    "verifying": frozenset({"executing", "awaiting_approval", "paused", "completed", "failed", "cancelled"}),
+    "awaiting_approval": frozenset({"executing", "paused", "completed", "failed", "cancelled"}),
+    "paused": frozenset({"executing", "planning", "failed", "cancelled"}),
     "completed": frozenset(),
     "failed": frozenset(),
     "cancelled": frozenset(),
@@ -106,6 +111,14 @@ class RunStore:
                          (json.dumps(plan, ensure_ascii=False), iso(self._clock()), run_id))
         self.event(run_id, "plan", detail=plan)
 
+    def expire_approvals(self, run_id: str) -> int:
+        """Pending approvals of a run whose time ran out become 'expired' (they can never be executed)."""
+        now = iso(self._clock())
+        with self._db.transaction() as conn:
+            cur = conn.execute("UPDATE pending_actions SET status = 'expired', decided_at = ? WHERE run_id = ? AND"
+                               " status = 'pending' AND expires_at <= ?", (now, run_id, now))
+        return cur.rowcount
+
     def pending_approvals(self, run_id: str) -> int:
         with self._db.read() as conn:
             return int(conn.execute("SELECT COUNT(*) FROM pending_actions WHERE run_id = ? AND status = 'pending'",
@@ -140,13 +153,74 @@ class RunStore:
         return self.get(row["id"]) if row else None
 
     def fail_stale(self) -> int:
-        """At startup: runs that were in flight when the process stopped can never finish."""
+        """At startup: runs that were in flight when the process stopped. Runs with a saved engine state are
+        paused (the owner can resume them); runs without one can never finish and fail."""
         now = iso(self._clock())
         with self._db.transaction() as conn:
-            cur = conn.execute("UPDATE runs SET state = 'failed', error_code = 'interrupted', finished_at = ?,"
-                               " updated_at = ? WHERE state IN ('pending', 'planning', 'executing', 'verifying')",
-                               (now, now))
-        return cur.rowcount
+            stale = conn.execute("SELECT id, engine_json FROM runs WHERE state IN ('pending', 'planning',"
+                                 " 'executing', 'verifying')").fetchall()
+            for row in stale:
+                if row["engine_json"]:
+                    conn.execute("UPDATE runs SET state = 'paused', paused_reason = 'interrupted', pause_requested = 0,"
+                                 " updated_at = ? WHERE id = ?", (now, row["id"]))
+                    conn.execute("INSERT INTO run_events (run_id, ts, kind, state, status) VALUES (?, ?, 'state',"
+                                 " 'paused', 'interrupted')", (row["id"], now))
+                else:
+                    conn.execute("UPDATE runs SET state = 'failed', error_code = 'interrupted', finished_at = ?,"
+                                 " updated_at = ? WHERE id = ?", (now, now, row["id"]))
+            conn.execute("UPDATE runs SET pause_requested = 0 WHERE pause_requested = 1 AND state IN ('paused',"
+                         " 'completed', 'failed', 'cancelled')")
+        return len(stale)
+
+    # ------------------------------------------------------------------ 0.4: engine persistence
+    def save_engine(self, run_id: str, state: dict[str, Any], *, provider_calls: int | None = None,
+                    tokens: int | None = None, rounds: int | None = None) -> None:
+        with self._db.transaction() as conn:
+            conn.execute("UPDATE runs SET engine_json = ?, updated_at = ?, provider_calls = COALESCE(?, provider_calls),"
+                         " tokens = COALESCE(?, tokens), rounds = COALESCE(?, rounds) WHERE id = ?",
+                         (json.dumps(state, ensure_ascii=False, default=str), iso(self._clock()), provider_calls,
+                          tokens, rounds, run_id))
+
+    def load_engine(self, run_id: str) -> dict[str, Any] | None:
+        with self._db.read() as conn:
+            row = conn.execute("SELECT engine_json FROM runs WHERE id = ?", (run_id,)).fetchone()
+        return json.loads(row["engine_json"]) if row and row["engine_json"] else None
+
+    def set_report(self, run_id: str, report: dict[str, Any]) -> None:
+        with self._db.transaction() as conn:
+            conn.execute("UPDATE runs SET report_json = ?, updated_at = ? WHERE id = ?",
+                         (json.dumps(report, ensure_ascii=False, default=str), iso(self._clock()), run_id))
+
+    def request_pause(self, run_id: str) -> bool:
+        with self._db.transaction() as conn:
+            cur = conn.execute("UPDATE runs SET pause_requested = 1, updated_at = ? WHERE id = ? AND state IN"
+                               " ('planning', 'executing', 'verifying')", (iso(self._clock()), run_id))
+        return cur.rowcount == 1
+
+    def pause_requested(self, run_id: str | None) -> bool:
+        if not run_id:
+            return False
+        with self._db.read() as conn:
+            row = conn.execute("SELECT pause_requested FROM runs WHERE id = ?", (run_id,)).fetchone()
+        return bool(row and row["pause_requested"])
+
+    def pause(self, run_id: str, reason: str) -> bool:
+        ok = self.transition(run_id, "paused", error_code=None, strict=False)
+        with self._db.transaction() as conn:
+            conn.execute("UPDATE runs SET paused_reason = ?, pause_requested = 0 WHERE id = ?", (reason, run_id))
+        self.event(run_id, "paused", status=reason)
+        return ok
+
+    def mark_resumed(self, run_id: str, reason: str) -> None:
+        with self._db.transaction() as conn:
+            conn.execute("UPDATE runs SET resume_count = resume_count + 1, paused_reason = NULL, pause_requested = 0,"
+                         " updated_at = ? WHERE id = ?", (iso(self._clock()), run_id))
+        self.event(run_id, "resumed", status=reason)
+
+    def row(self, run_id: str) -> dict[str, Any] | None:
+        with self._db.read() as conn:
+            row = conn.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+        return dict(row) if row else None
 
     @staticmethod
     def _public(row: Any) -> dict[str, Any]:
@@ -156,4 +230,8 @@ class RunStore:
             "input_mode": row["input_mode"], "language": row["language"], "error_code": row["error_code"],
             "action_count": row["action_count"], "created_at": row["created_at"], "updated_at": row["updated_at"],
             "finished_at": row["finished_at"], "request_id": row["request_id"],
+            "paused_reason": row["paused_reason"], "resume_count": row["resume_count"],
+            "provider_calls": row["provider_calls"], "tokens": row["tokens"], "rounds": row["rounds"],
+            "resumable": row["state"] in ("paused", "awaiting_approval") and bool(row["engine_json"]),
+            "report": json.loads(row["report_json"]) if row["report_json"] else None,
         }

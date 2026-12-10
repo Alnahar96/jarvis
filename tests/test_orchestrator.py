@@ -45,14 +45,33 @@ def browser_for(tmp_path: Path, provider: Scripted, **settings: object) -> Brows
     return Browser(create_app(make_settings(tmp_path, **settings), provider=provider, clock=FakeClock()))
 
 
-def test_loop_stops_after_max_tool_rounds(tmp_path: Path) -> None:
-    provider = Scripted(call("get_time"))  # a model that never stops calling tools
-    b = browser_for(tmp_path, provider, max_tool_rounds=4)
+def test_loop_protection_stops_a_model_repeating_the_same_call(tmp_path: Path) -> None:
+    provider = Scripted(call("get_time"))  # a model that never stops calling the same tool
+    b = browser_for(tmp_path, provider)
     reply = b.ok("loop forever")
-    assert reply["partial"] is True and reply["error_code"] == "max_tool_rounds"
-    assert len(reply["actions"]) == 4
-    assert len(provider.requests) == 5  # 4 tool rounds + 1 call whose proposal is refused
-    assert reply["reply_source"] == "system"
+    assert reply["partial"] is True and reply["error_code"] == "repeated_failures"
+    assert [a["status"] for a in reply["actions"]] == ["ok", "ok", "denied", "denied", "denied"]
+    assert {a["error_code"] for a in reply["actions"][2:]} == {"repeated_call"}
+    assert len(provider.requests) == 5 and reply["reply_source"] == "system"
+    assert reply["run_state"] == "failed"
+    # the model was told to change its approach before the run was stopped
+    assert "Execution engine notes" in provider.requests[3].system
+
+
+def test_round_limit_pauses_and_resume_continues(tmp_path: Path) -> None:
+    zones = ["Europe/Berlin", "Asia/Riyadh", "UTC", "Europe/London", "Asia/Tokyo"]
+    provider = Scripted(*[call("get_time", timezone=z) for z in zones], ProviderResponse(text="all times read"))
+    b = browser_for(tmp_path, provider, max_tool_rounds=4)
+    reply = b.ok("read many clocks")
+    assert reply["paused"] == "round_limit" and reply["run_state"] == "paused"
+    assert len(provider.requests) == 4 and [a["status"] for a in reply["actions"]] == ["ok"] * 4
+    resumed = b.client.post(f"/api/runs/{reply['run_id']}/resume", json={"session_id": b.session_id},
+                            headers=b.headers())
+    assert resumed.status_code == 200, resumed.text
+    body = resumed.json()
+    assert body["run_state"] == "completed" and body["reply"] == "all times read"
+    assert len(provider.requests) == 6  # the earlier rounds were not repeated
+    assert len(provider.requests[5].rounds) == 5
 
 
 def test_final_answer_sees_actual_results(tmp_path: Path) -> None:
@@ -94,7 +113,8 @@ def test_model_cannot_delete_without_confirmation(tmp_path: Path) -> None:
 
 
 def test_too_many_calls_in_one_round_are_denied(tmp_path: Path) -> None:
-    calls = tuple(ToolCall(id=f"c{i}", name="get_time", arguments={}) for i in range(6))
+    zones = ["UTC", "Europe/Berlin", "Asia/Riyadh", "Asia/Tokyo", "Europe/London", "America/New_York"]
+    calls = tuple(ToolCall(id=f"c{i}", name="get_time", arguments={"timezone": z}) for i, z in enumerate(zones))
     provider = Scripted(ProviderResponse(tool_calls=calls), ProviderResponse(text="ok"))
     reply = browser_for(tmp_path, provider, max_calls_per_round=4).ok("x")
     statuses = [a["status"] for a in reply["actions"]]
@@ -123,12 +143,14 @@ def test_unexpected_provider_exception_is_contained(tmp_path: Path) -> None:
     assert "secret internals" not in response.text and "sk-" not in response.text
 
 
-def test_provider_failure_after_side_effects_reports_partial_completion(tmp_path: Path) -> None:
+def test_provider_failure_after_side_effects_pauses_the_run(tmp_path: Path) -> None:
     provider = Scripted(call("create_task", title="Happened"), ProviderError("boom"))
     b = browser_for(tmp_path, provider)
     reply = b.ok("x")
-    assert reply["partial"] is True and reply["error_code"] == "provider_error"
+    # 0.4: one more attempt, then the run pauses with its completed step kept (never hidden, never repeated)
+    assert reply["paused"] == "provider_failed" and reply["run_state"] == "paused"
     assert reply["actions"][0]["status"] == "ok"
+    assert len(provider.requests) == 3
     assert b.get("/api/tasks").json()["count"] == 1
 
 

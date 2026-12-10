@@ -8,7 +8,7 @@ the screen, the web and the sandbox only through their listed tools, each checke
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -200,6 +200,12 @@ AGENTS: dict[str, AgentSpec] = {
     ),
 }
 
+# 0.4: every working agent may record and revise its plan (run bookkeeping only, no side effects).
+ENGINE_TOOLS = frozenset({"update_plan"})
+for _name, _spec in list(AGENTS.items()):
+    if _name != "orchestrator":
+        AGENTS[_name] = replace(_spec, allowed_tools=_spec.allowed_tools | ENGINE_TOOLS)
+
 # Which agent owns a tool proposed by the deterministic fake provider (offline routing).
 FAKE_TOOL_OWNER = {
     "get_time": "personal_assistant", "create_task": "personal_assistant", "list_tasks": "personal_assistant",
@@ -252,7 +258,7 @@ class AgentResult(BaseModel):
     agent: str
     title: str
     task: str
-    status: Literal["ok", "partial", "error", "limited", "skipped"]
+    status: Literal["ok", "partial", "error", "limited", "skipped", "waiting", "paused"]
     reply: str
     error_code: str | None = None
     duration_ms: int

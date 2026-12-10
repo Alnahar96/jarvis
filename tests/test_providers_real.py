@@ -106,7 +106,7 @@ def test_gemini_unknown_tool_is_denied(tmp_path: Path) -> None:
 def test_gemini_cannot_delete_without_confirmation(tmp_path: Path) -> None:
     transport = MockTransport(
         gemini_call("save_note", {"text": "Prefer Arabic"}), gemini_text("Saved."),
-        gemini_call("delete_note", {"note_id": 1}), gemini_text("Please confirm."),
+        gemini_call("delete_note", {"note_id": 1}), gemini_text("Understood, I kept the note."),
     )
     b = gemini_browser(tmp_path, transport)
     b.ok("remember that I prefer Arabic")
@@ -114,8 +114,12 @@ def test_gemini_cannot_delete_without_confirmation(tmp_path: Path) -> None:
     approval = pending_approval(reply)
     assert "Prefer Arabic" in approval["summary"]
     assert b.get("/api/notes").json()["count"] == 1
+    assert len(transport.calls) == 3 and reply["run_state"] == "awaiting_approval"  # 0.4: stops at the approval
+    decided = b.decide(approval["id"], "reject").json()
+    assert decided["continuation"]["reply"] == "Understood, I kept the note."
     told = transport.calls[3]["body"]["contents"][-1]["parts"][0]["functionResponse"]["response"]
-    assert told["status"] == "pending_approval" and "Not executed yet" in told["approval"]["note"]
+    assert told["status"] == "denied" and told["error_code"] == "rejected_by_owner"
+    assert b.get("/api/notes").json()["count"] == 1
 
 
 def test_gemini_usage_and_cost_are_tracked_as_free_tier(tmp_path: Path) -> None:

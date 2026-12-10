@@ -340,3 +340,16 @@ table.scopes td, table.scopes th { border-bottom: 1px solid var(--line); padding
   .workspace-nav { order: 5; width: 100%; }
   .topbar { flex-wrap: wrap; }
 }
+
+/* ---------------------------------------------------------------- 0.4: execution engine */
+.report-card { border: 1px solid var(--line, #24415e); border-radius: 10px; padding: .6rem .8rem; margin: .6rem 0;
+  background: rgba(60, 160, 255, .06); }
+.report-card h3, .plan h3 { margin: 0 0 .3rem; font-size: .95rem; }
+.report-card .artifacts { margin: .2rem 0 .4rem; padding-inline-start: 1.2rem; }
+.report-card a { color: var(--accent, #57c7ff); word-break: break-all; }
+.model-plan { margin: .2rem 0; padding-inline-start: 1.4rem; }
+.model-plan li.step-done { opacity: .75; }
+.model-plan li.step-failed { color: var(--danger, #ff6b6b); }
+.model-plan li.step-in_progress { font-weight: 600; }
+.state-paused, .tag-paused { background: rgba(255, 196, 0, .18); color: #ffd25c; }
+.tag-waiting { background: rgba(255, 196, 0, .14); }

@@ -177,6 +177,7 @@ class ApprovalService:
         if deferred is not None:
             outcome = self._execute_deferred(deferred, request_id)
         assert outcome is not None
+        self._store_result(outcome)
         self._update_run(row, outcome)
         self._audit.record(event_type="approval_decision", status=outcome.status, request_id=request_id,
                            tool=outcome.tool)
@@ -261,7 +262,27 @@ class ApprovalService:
         return ApprovalOutcome(row["id"], row["session_id"], spec.name, "approved", status, output, error_code,
                                format_tool_result(lang, result))
 
+    def _store_result(self, outcome: ApprovalOutcome) -> None:
+        """0.4: the real outcome is kept with the approval so a resumed run can tell the model what happened."""
+        if outcome.status != "approved":
+            return
+        body = None
+        if outcome.output is not None:
+            body = json.dumps(outcome.output, ensure_ascii=False, default=str)
+            if len(body) > 400_000:
+                body = json.dumps({"truncated": True, "note": "result too large to keep"})
+        with self._db.transaction() as conn:
+            conn.execute("UPDATE pending_actions SET action_status = ?, result_json = ?, error_code = ? WHERE id = ?",
+                         (outcome.action_status, body, outcome.error_code, outcome.approval_id))
+
+    def run_of(self, approval_id: str) -> str | None:
+        with self._db.read() as conn:
+            row = conn.execute("SELECT run_id FROM pending_actions WHERE id = ?", (approval_id,)).fetchone()
+        return row["run_id"] if row and row["run_id"] else None
+
     def _update_run(self, row: Any, outcome: ApprovalOutcome) -> None:
+        """Timeline entries for a decision. Whether the run continues or ends is decided afterwards by the
+        orchestrator (continue_after_decision), once no approval of the run is pending any more."""
         hub = self.hub
         run_id = row["run_id"] if row is not None and "run_id" in row.keys() else None
         if hub is None or not run_id:
@@ -275,11 +296,12 @@ class ApprovalService:
             runs.event(run_id, "tool", tool=outcome.tool, status=outcome.action_status,
                        detail={"error": outcome.error_code, "verified": verified, "after_approval": True},
                        count_action=True)
-            if outcome.action_status == "ok" and verified is not None:
-                runs.transition(run_id, "verifying", strict=False)
-                runs.event(run_id, "verify", tool=outcome.tool, status="verified" if verified else "not_verified")
-        if runs.pending_approvals(run_id) == 0 and runs.state(run_id) not in ("completed", "failed", "cancelled"):
-            if outcome.status == "approved" and outcome.action_status == "error":
-                runs.transition(run_id, "failed", error_code=outcome.error_code, strict=False)
-            else:
-                runs.transition(run_id, "completed", strict=False)
+            if outcome.action_status == "ok":
+                from .engine import artifacts_of
+
+                for path in artifacts_of(outcome.tool, outcome.output):
+                    runs.event(run_id, "artifact", tool=outcome.tool, status="created", detail=path)
+                if verified is not None:
+                    runs.transition(run_id, "verifying", strict=False)
+                    runs.event(run_id, "verify", tool=outcome.tool, status="verified" if verified else "not_verified")
+                    runs.transition(run_id, "executing", strict=False)

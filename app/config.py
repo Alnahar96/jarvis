@@ -89,7 +89,16 @@ class Settings(BaseSettings):
 
     # Agent loop (blueprint section 05). Hard caps are enforced by the validators' bounds.
     # 0.3: multi-step tasks need a few more rounds; every round still passes the policy and the call budget.
-    max_tool_rounds: int = Field(default=6, ge=1, le=10)
+    max_tool_rounds: int = Field(default=10, ge=1, le=25)  # per request segment; the run pauses, then resumes
+    # 0.4 execution engine: limits for a whole run (across approvals, pauses and restarts)
+    run_max_rounds: int = Field(default=40, ge=1, le=200)
+    run_max_provider_calls: int = Field(default=60, ge=1, le=500)
+    run_max_tokens: int = Field(default=400_000, ge=1_000, le=10_000_000)
+    run_max_active_s: float = Field(default=1800.0, gt=0, le=14_400.0)
+    engine_max_failed_rounds: int = Field(default=3, ge=1, le=10)  # consecutive rounds without any success
+    engine_max_replans: int = Field(default=3, ge=0, le=10)
+    engine_repeat_limit: int = Field(default=2, ge=1, le=5)  # identical successful read-only calls per run step
+    engine_provider_retries: int = Field(default=1, ge=0, le=3)
     max_calls_per_round: int = Field(default=4, ge=1, le=8)
     max_actions_per_run: int = Field(default=25, ge=1, le=100)
     provider_timeout_s: float = Field(default=30.0, gt=0, le=60.0)

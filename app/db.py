@@ -238,6 +238,59 @@ def _migration_v3_memory(conn: sqlite3.Connection) -> None:
         except MemoryRefused:
             continue  # a note that looks like a credential is not copied into memory
 
+_RUN_COLUMNS = ("id, session_id, request_id, state, goal, plan_json, input_mode, language, error_code, action_count,"
+                " created_at, updated_at, finished_at")
+
+
+def _migration_v5(conn: sqlite3.Connection) -> None:
+    """0.4: resumable runs ('paused' state + persisted engine state and report), approval results, per-tool
+    permissions, watched folders, document vectors, web source dates/verification. Existing rows are kept."""
+    # The runs table carries a CHECK on its state; SQLite needs a rebuild to extend it. Dropping the old table
+    # cascades to run_events, so the timeline is copied aside and restored afterwards.
+    conn.execute("CREATE TEMP TABLE _keep_run_events AS SELECT * FROM run_events")
+    conn.execute(
+        "CREATE TABLE runs_v5 ("
+        " id TEXT PRIMARY KEY, session_id TEXT, request_id TEXT,"
+        " state TEXT NOT NULL CHECK (state IN ('pending', 'planning', 'awaiting_approval', 'executing',"
+        "  'verifying', 'paused', 'completed', 'failed', 'cancelled')),"
+        " goal TEXT NOT NULL, plan_json TEXT, input_mode TEXT, language TEXT, error_code TEXT,"
+        " action_count INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,"
+        " finished_at TEXT, engine_json TEXT, report_json TEXT, pause_requested INTEGER NOT NULL DEFAULT 0,"
+        " paused_reason TEXT, resume_count INTEGER NOT NULL DEFAULT 0, provider_calls INTEGER NOT NULL DEFAULT 0,"
+        " tokens INTEGER NOT NULL DEFAULT 0, rounds INTEGER NOT NULL DEFAULT 0)")
+    conn.execute(f"INSERT INTO runs_v5 ({_RUN_COLUMNS}) SELECT {_RUN_COLUMNS} FROM runs")
+    conn.execute("DROP TABLE runs")
+    conn.execute("ALTER TABLE runs_v5 RENAME TO runs")
+    conn.execute("CREATE INDEX idx_runs_session ON runs(session_id, created_at)")
+    conn.execute("CREATE INDEX idx_runs_state ON runs(state)")
+    conn.execute("DELETE FROM run_events")
+    conn.execute("INSERT INTO run_events SELECT * FROM _keep_run_events")
+    conn.execute("DROP TABLE _keep_run_events")
+    for stmt in _statements(_V5_SCHEMA):
+        conn.execute(stmt)
+
+
+_V5_SCHEMA = """
+    ALTER TABLE pending_actions ADD COLUMN action_status TEXT;
+    ALTER TABLE pending_actions ADD COLUMN result_json TEXT;
+    ALTER TABLE pending_actions ADD COLUMN error_code TEXT;
+    CREATE INDEX idx_pending_run ON pending_actions(run_id);
+    CREATE TABLE tool_permissions (
+        tool TEXT PRIMARY KEY,
+        mode TEXT NOT NULL CHECK (mode IN ('ask', 'off')),
+        updated_at TEXT NOT NULL
+    );
+    ALTER TABLE authorized_folders ADD COLUMN watch INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE authorized_folders ADD COLUMN last_scan_at TEXT;
+    CREATE TABLE doc_vectors (
+        chunk_id INTEGER PRIMARY KEY REFERENCES doc_chunks(id) ON DELETE CASCADE,
+        model TEXT NOT NULL,
+        vector BLOB NOT NULL
+    );
+    ALTER TABLE web_sources ADD COLUMN published_at TEXT;
+    ALTER TABLE web_sources ADD COLUMN verification_json TEXT
+"""
+
 
 # Each entry is one migration (SQL script or callable). Never edit a released migration; append a new one.
 MIGRATIONS: list[str | Callable[[sqlite3.Connection], None]] = [
@@ -342,6 +395,8 @@ MIGRATIONS: list[str | Callable[[sqlite3.Connection], None]] = [
     _migration_v3_memory,
     # v4 - 0.3: authorized folders, permission scopes, runs, documents, file journal, screenshots, web sources
     _migration_v4,
+    # v5 - 0.4: resumable runs, approval results, per-tool permissions, watched folders, vectors, source dates
+    _migration_v5,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

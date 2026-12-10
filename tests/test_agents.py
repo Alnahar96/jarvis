@@ -218,7 +218,8 @@ def test_turn_call_budget_stops_runaway_agents(tmp_path: Path) -> None:
     provider = Scripted(call("get_time"))  # never stops calling tools
     b = agent_browser(tmp_path, provider, agents_max_provider_calls=3)
     reply = b.ok("loop")
-    assert reply["partial"] is True and reply["error_code"] == "turn_call_budget"
+    # 0.4: the request's call budget pauses the run (resumable) instead of discarding the work done so far
+    assert reply["paused"] == "call_budget" and reply["run_state"] == "paused"
     assert len(provider.requests) == 3
 
 
@@ -236,7 +237,7 @@ def test_failure_of_second_agent_reports_partial_result(tmp_path: Path) -> None:
 
     class FailingSecond(Scripted):
         async def complete(self, request: ProviderRequest) -> ProviderResponse:
-            if len(self.requests) == 2:
+            if len(self.requests) >= 2:
                 self.requests.append(request)
                 raise ProviderError("provider_unavailable")
             return await super().complete(request)

@@ -219,7 +219,8 @@ def test_untrusted_content_escalates_intent_actions_to_confirmation(tmp_path: Pa
 
 def test_action_budget_per_run_is_enforced(tmp_path: Path) -> None:
     env = V3(tmp_path, max_actions_per_run=3, max_tool_rounds=6)
-    provider = Script(call("get_time"))
+    provider = Script(*[call("get_time", timezone=z) for z in ("UTC", "Asia/Tokyo", "Asia/Riyadh", "Europe/Berlin",
+                                                                "Europe/London", "America/New_York")])
     env.app.state.services.providers._override = provider
     reply = env.b.ok("loop")
     statuses = [a["status"] for a in reply["actions"]]

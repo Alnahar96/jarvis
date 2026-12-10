@@ -78,6 +78,15 @@ def _tool_error(exc: ToolError) -> AppError:
     return AppError(status, exc.code)
 
 
+class SessionOnly(_Model):
+    session_id: str = Field(min_length=8, max_length=80)
+
+
+def _check_run_id(run_id: str) -> None:
+    if not re.fullmatch(r"run_[0-9a-f]{16}", run_id):
+        raise AppError(404, "not_found")
+
+
 def register_v3_routes(app: FastAPI, services: Callable[[Request], Any], rid: Callable[[Request], str],
                        rate_limit: Callable[[Any, str], None]) -> None:
     def hub(request: Request) -> Any:
@@ -142,9 +151,9 @@ def register_v3_routes(app: FastAPI, services: Callable[[Request], Any], rid: Ca
                 "state": h.runs.state(run_id)}
 
     @app.post("/api/runs/{run_id}/decide-all")
-    def run_decide_all(run_id: str, payload: SessionDecision, request: Request) -> dict[str, Any]:
+    async def run_decide_all(run_id: str, payload: SessionDecision, request: Request) -> dict[str, Any]:
         """Task-specific authorization: decide every pending action of ONE run (each still bound to its exact
-        arguments, session and expiry)."""
+        arguments, session and expiry). The run then continues once, with all real results."""
         s = services(request)
         rate_limit(s, rid(request))
         with s.db.read() as conn:
@@ -153,13 +162,65 @@ def register_v3_routes(app: FastAPI, services: Callable[[Request], Any], rid: Ca
         results = []
         for approval_id in ids:
             try:
-                outcome = s.approvals.decide(approval_id=approval_id, session_id=payload.session_id,
-                                             decision=payload.decision, request_id=rid(request))
+                outcome = await asyncio.to_thread(s.approvals.decide, approval_id=approval_id,
+                                                  session_id=payload.session_id, decision=payload.decision,
+                                                  request_id=rid(request))
                 results.append({"approval_id": approval_id, "status": outcome.status, "action": outcome.action_status,
                                 "reply": outcome.reply})
             except AppError as exc:
                 results.append({"approval_id": approval_id, "status": "refused", "error_code": exc.code})
-        return {"run_id": run_id, "results": results, "state": s.hub.runs.state(run_id)}
+        body: dict[str, Any] = {"run_id": run_id, "results": results}
+        if ids and any(r["status"] != "refused" for r in results):
+            body.update(await continue_run(s, run_id, rid(request), payload.session_id))
+        body["state"] = s.hub.runs.state(run_id)
+        return body
+
+    @app.post("/api/runs/{run_id}/pause")
+    def run_pause(run_id: str, request: Request) -> dict[str, Any]:
+        """Pause at the next safe point (between steps). Nothing that already started is interrupted."""
+        h = hub(request)
+        _check_run_id(run_id)
+        state = h.runs.state(run_id)
+        if state is None:
+            raise AppError(404, "not_found")
+        if state == "awaiting_approval":
+            h.runs.pause(run_id, "paused_by_owner")
+            requested = True
+        else:
+            requested = h.runs.request_pause(run_id)
+        if not requested:
+            raise AppError(409, "run_not_running")
+        h.audit.record(event_type="run_pause", status="ok", request_id=rid(request))
+        return {"run_id": run_id, "pause_requested": True, "state": h.runs.state(run_id)}
+
+    @app.post("/api/runs/{run_id}/resume")
+    async def run_resume(run_id: str, payload: SessionOnly, request: Request) -> dict[str, Any]:
+        """Continue a paused or interrupted run (also after an application restart)."""
+        s = services(request)
+        rate_limit(s, rid(request))
+        _check_run_id(run_id)
+        outcome, state = await s.orchestrator.resume(run_id, reason="owner", request_id=rid(request),
+                                                     session_id=payload.session_id)
+        active = s.providers.active()
+        from .sessions import add_message, session_exists
+
+        with s.db.transaction() as conn:
+            if session_exists(conn, payload.session_id):
+                add_message(conn, session_id=payload.session_id, role="assistant", content=outcome.reply,
+                            source=active.name if outcome.reply_source == "provider" else "system",
+                            request_id=rid(request), clock=s.clock)
+        s.audit.record(event_type="run_resume", status="ok", request_id=rid(request))
+        return {"run_id": run_id, "run_state": state, "reply": outcome.reply, "reply_source": outcome.reply_source,
+                "actions": [a.public() for a in outcome.actions], "awaiting_approval": outcome.awaiting,
+                "paused": outcome.paused, "partial": outcome.partial, "error_code": outcome.error_code}
+
+    @app.get("/api/runs/{run_id}/report")
+    def run_report(run_id: str, request: Request) -> dict[str, Any]:
+        _check_run_id(run_id)
+        run = hub(request).runs.get(run_id)
+        if run is None:
+            raise AppError(404, "not_found")
+        return {"run_id": run_id, "state": run["state"], "report": run.get("report")}
 
     # ---------------------------------------------------------------- permissions
     @app.get("/api/permissions")
@@ -277,6 +338,29 @@ def register_v3_routes(app: FastAPI, services: Callable[[Request], Any], rid: Ca
         text = "\n".join(c["text"] for c in chunks if c["kind"] == "text")
         return {"document": doc, "summary": extractive_summary(chunks, max_sentences=5), "key_terms": key_terms(text, 12),
                 "injection_signals": injection_signals(text[:200_000])}
+
+    @app.get("/api/files/download")
+    def files_download(request: Request, path: str = Query(min_length=1, max_length=1024)) -> Response:
+        """0.4: download a file from an authorized folder (e.g. a report JARVIS generated). Always served as an
+        attachment with a neutral type, so nothing from a folder is ever rendered or executed in JARVIS's origin."""
+        h = hub(request)
+        try:
+            resolved = h.guard.resolve(path, kind="file")
+        except ToolError as exc:
+            raise _tool_error(exc) from None
+        size = os.path.getsize(resolved.path)
+        if size > h.settings.file_max_mb * 1024 * 1024:
+            raise AppError(413, "file_too_large")
+        with open(resolved.path, "rb") as fh:
+            data = fh.read()
+        name = os.path.basename(resolved.path)
+        ascii_name = re.sub(r"[^A-Za-z0-9._-]", "_", name)[:120] or "download"
+        from urllib.parse import quote
+
+        h.audit.record(event_type="file_download", status="ok", request_id=rid(request), item_count=1)
+        return Response(data, media_type="application/octet-stream", headers={
+            "Content-Disposition": f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}",
+            "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
 
     @app.post("/api/files/upload")
     async def files_upload(request: Request, name: str = Query(min_length=1, max_length=200)) -> dict[str, Any]:
@@ -404,3 +488,26 @@ def register_v3_routes(app: FastAPI, services: Callable[[Request], Any], rid: Ca
                                 " ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
         return {"actions": [dict(r) for r in rows], "desktop": list(h.desktop.history)[:30],
                 "files": h.files.history(30)}
+
+
+async def continue_run(s: Any, run_id: str, rid: str, session_id: str) -> dict[str, Any]:
+    """0.4: after a decision, continue the run once nothing is pending; the continuation reply is stored in the
+    conversation like any other reply."""
+    continuation, state = await s.orchestrator.continue_after_decision(run_id, request_id=rid)
+    result: dict[str, Any] = {"run_id": run_id, "run_state": state}
+    if continuation is not None:
+        active = s.providers.active()
+        from .sessions import add_message, session_exists
+
+        with s.db.transaction() as conn:
+            if session_exists(conn, session_id):
+                add_message(conn, session_id=session_id, role="assistant", content=continuation.reply,
+                            source=active.name if continuation.reply_source == "provider" else "system",
+                            request_id=rid, clock=s.clock)
+        result["continuation"] = {
+            "reply": continuation.reply, "reply_source": continuation.reply_source,
+            "actions": [a.public() for a in continuation.actions], "run_state": state,
+            "awaiting_approval": continuation.awaiting, "paused": continuation.paused,
+            "partial": continuation.partial, "error_code": continuation.error_code,
+        }
+    return result

@@ -117,9 +117,10 @@ function approvalCard(approval) {
       logActivity(res.request_id, [{ tool: res.action.tool, status: res.action.status }]);
       if (res.action.tool === "clear_history" && res.action.status === "ok") $("transcript").replaceChildren();
       addMessage({ role: "assistant", content: res.reply, source: "system", requestId: res.request_id });
-      maybeSpeak(res.reply);
+      if (res.continuation) showContinuation(res.continuation, res.request_id);
+      else maybeSpeak(res.reply);
       setState("idle");
-      if (state.lastRunId) refreshRun(state.lastRunId);
+      if (res.run_id) refreshRun(res.run_id); else if (state.lastRunId) refreshRun(state.lastRunId);
     } catch (err) {
       row.replaceWith(el("p", { className: "muted", text: `${t("not_executed")}: ${err.message}` }));
       setState("error");
@@ -687,8 +688,23 @@ document.addEventListener("jarvis:batch-decided", (event) => {
   for (const r of event.detail.results) {
     if (r.reply) addMessage({ role: "assistant", content: r.reply, source: "system" });
   }
+  if (event.detail.continuation) showContinuation(event.detail.continuation);
   refreshSide();
 });
+document.addEventListener("jarvis:continued", (event) => {
+  const res = event.detail || {};
+  if (res.error) addMessage({ role: "assistant", content: `${t("not_executed")}: ${res.error}`, error: true });
+  else showContinuation(res);
+  refreshSide();
+});
+// 0.4: the task continued after a decision or a resume — show the reply and any new approvals.
+function showContinuation(cont, requestId) {
+  if (!cont || !cont.reply) return;
+  addMessage({ role: "assistant", content: cont.reply, source: cont.reply_source === "provider" ? "provider" : "system",
+    requestId, actions: cont.actions, error: false });
+  if (cont.actions) logActivity(requestId, cont.actions);
+  maybeSpeak(cont.reply);
+}
 async function renderTasks() {
   const list = $("task-list");
   try {

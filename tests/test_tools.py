@@ -42,6 +42,7 @@ def run(db: Database, cfg: Settings, name: str, raw: dict, clock=None, key=None,
 
 
 # ------------------------------------------------------------------ schemas
+V4_TOOLS = ["update_plan"]
 V3_TOOLS = [
     "analyze_errors", "analyze_project", "analyze_screenshot", "apply_code_change", "ask_documents", "browser_click",
     "browser_fill", "browser_open", "browser_read", "browser_submit", "capture_screen", "compare_documents",
@@ -62,7 +63,7 @@ def test_registry_contains_exactly_the_expected_tools() -> None:
     assert build_default_registry().names() == sorted([
         "get_time", "create_task", "list_tasks", "complete_task",
         "save_note", "list_notes", "delete_note", "clear_history",
-        "search_memory", "list_memories", "save_memory", "forget_memory", *V3_TOOLS,
+        "search_memory", "list_memories", "save_memory", "forget_memory", *V3_TOOLS, *V4_TOOLS,
     ])
     # no dangerous capabilities were added
     assert not {"run_shell", "read_file", "write_file", "fetch_url", "send_email"} & set(build_default_registry().names())

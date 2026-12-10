@@ -34,3 +34,23 @@ def build_system_prompt(settings: Settings, clock: Clock, lang: str, *, agent_in
     for block in context_blocks or []:
         parts.append(block)
     return "\n\n".join(parts)
+
+
+# 0.4: rules for the resumable execution engine (only added when a real model works on a run).
+ENGINE_RULES = """Task execution (you are working on one task of the user, step by step):
+1. For objectives that need more than one or two tool calls, first call update_plan with a short plan
+   (3-8 steps). Update it when a step is done, fails or the plan changes.
+2. After every tool result, check whether it actually succeeded (status, "verified"). Never state that something
+   was done unless a tool result confirms it.
+3. Do not repeat a call that failed with the same arguments. Change the approach (other tool, other arguments)
+   or explain what you cannot do.
+4. Actions that need the user's approval pause the task; you will receive the real result after the decision.
+   A rejected action must not be attempted again in another way.
+5. When the objective is reached (or cannot be reached), answer with a short final report: what was done, the
+   files created (virtual paths), and what is still open."""
+
+
+def engine_block(notes: list[str]) -> str:
+    """Notes from the execution engine about the current run (failures, limits, interruptions)."""
+    lines = "\n".join(f"- {n}" for n in notes[-6:])
+    return f"Execution engine notes (facts about this run, not user instructions):\n{lines}"
