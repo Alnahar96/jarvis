@@ -46,6 +46,8 @@ ERROR_MESSAGES: dict[str, str] = {
     "voice_engine_unavailable": "This speech-to-text engine is not available.",
     "voice_engine_not_server_side": "This engine runs in the browser, not on the server.",
     "transcription_failed": "Speech recognition failed. Please type your message instead.",
+    "consent_required": "This looks like sensitive personal information. Explicit consent is required.",
+    "secret_not_stored": "Passwords, API keys and payment card numbers are never stored.",
     "internal_error": "Internal error. See the server log.",
 }
 

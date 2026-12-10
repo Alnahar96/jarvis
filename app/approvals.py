@@ -72,8 +72,13 @@ class ApprovalService:
         approval_id = new_approval_id()
         with self._db.transaction() as conn:
             ctx = ToolContext(conn=conn, settings=self._settings, clock=self._clock, session_id=session_id)
-            assert spec.summarize is not None  # guaranteed by ToolRegistry.register
-            summary = spec.summarize(ctx, args, lang)
+            if spec.summarize is not None:
+                summary = spec.summarize(ctx, args, lang)
+            else:  # an ALLOW_WITH_INTENT tool escalated by a guard or by untrusted context
+                summary = t(lang, "summary_generic", tool=spec.name, args=args_json)
+            label = t(lang, f"label_{reason}", default="")
+            if label:
+                summary = f"{label}: {summary}"
             conn.execute(
                 "INSERT INTO pending_actions (id, session_id, request_id, tool, args_json, args_hash,"
                 " summary, lang, status, created_at, expires_at)"
@@ -121,7 +126,7 @@ class ApprovalService:
                 refusal = AppError(409, "approval_tampered")
             else:
                 spec = self._registry.get(row["tool"])
-                if spec is None or spec.permission is not Permission.CONFIRM:
+                if spec is None or spec.permission is Permission.DENY:
                     refusal = AppError(409, "approval_invalid")
                 else:
                     outcome = self._apply(conn, row, spec, decision)
@@ -157,7 +162,8 @@ class ApprovalService:
                                    None, None, t(lang, "rejected"))
 
         args = spec.args_model.model_validate(json.loads(row["args_json"]))
-        ctx = ToolContext(conn=conn, settings=self._settings, clock=self._clock, session_id=row["session_id"])
+        ctx = ToolContext(conn=conn, settings=self._settings, clock=self._clock, session_id=row["session_id"],
+                          approved=True)
         conn.execute("SAVEPOINT tool_exec")
         try:
             output = spec.handler(ctx, args)

@@ -23,6 +23,8 @@ from .budget import DailyBudget, RateLimiter, RateLimitExceeded, UsageTracker
 from .config import Settings, get_settings
 from .db import Database
 from .errors import AppError, error_payload
+from .memory.service import MemoryService
+from .memory.store import MemoryRefused
 from .orchestrator import Orchestrator, ProviderFailure
 from .providers import describe
 from .providers.base import Provider, ProviderError
@@ -74,6 +76,33 @@ class ProviderCheckRequest(BaseModel):
     provider: Literal["fake", "gemini", "openai"]
 
 
+MemoryCategory = Literal["conversation", "preference", "semantic", "episodic", "project", "task"]
+MemoryId = Annotated[int, PathParam(ge=1, le=2_147_483_647)]
+
+
+class MemoryCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    content: str = Field(min_length=1, max_length=1000)
+    category: Literal["preference", "semantic", "episodic", "project", "task"] = "semantic"
+    importance: float = Field(default=0.5, ge=0.0, le=1.0)
+    allow_external: bool | None = None
+    consent: bool = False
+
+
+class MemoryPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    content: str | None = Field(default=None, min_length=1, max_length=1000)
+    category: MemoryCategory | None = None
+    importance: float | None = Field(default=None, ge=0.0, le=1.0)
+    allow_external: bool | None = None
+    consent: bool = False
+
+
+class MemoryShare(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    allow_external: bool
+
+
 class SettingsPatch(BaseModel):
     """Runtime preferences the UI may change. Safety limits and secrets are env-only."""
 
@@ -97,6 +126,7 @@ class Services:
     rate_limiter: RateLimiter
     orchestrator: Orchestrator
     voice: VoiceService
+    memory: MemoryService
     clock: Clock
 
     @property
@@ -137,14 +167,19 @@ def create_app(
     budget = DailyBudget(db, settings, clock)
     usage = UsageTracker(db, settings, budget, clock)
     auth = LocalAuth(settings.port)
+    memory = MemoryService(db, settings, clock)
+    retention = memory.apply_retention()  # no background jobs: retention runs at startup and on demand
+    if any(retention.values()):
+        audit.record(event_type="retention_applied", status="ok", item_count=sum(retention.values()))
     services = Services(
         settings=settings, db=db, auth=auth, registry=registry, providers=providers, store=store,
         audit=audit, approvals=approvals, budget=budget, usage=usage,
         rate_limiter=RateLimiter(settings.rate_limit_per_minute),
         orchestrator=Orchestrator(
             settings=settings, db=db, registry=registry, providers=providers, audit=audit,
-            approvals=approvals, budget=budget, usage=usage, clock=clock,
+            approvals=approvals, budget=budget, usage=usage, clock=clock, memory=memory,
         ),
+        memory=memory,
         voice=VoiceService(settings, store, providers, budget, usage, audit, whisper_factory=whisper_factory),
         clock=clock,
     )
@@ -280,6 +315,7 @@ def create_app(
                     " VALUES (?, ?, ?, ?)",
                     (chat_key, request_hash, canonical_json(body), iso(s.clock())),
                 )
+        await _maybe_summarize(s, session_id, rid)
         return JSONResponse(body)
 
     # ---------------------------------------------------------------- approvals
@@ -366,6 +402,78 @@ def create_app(
             s.store.set(key, value)
         return get_runtime_settings(request)
 
+    # ---------------------------------------------------------------- memory
+    @app.get("/api/memories")
+    def list_memories(
+        request: Request,
+        query: Annotated[str | None, Query(max_length=200)] = None,
+        category: Annotated[MemoryCategory | None, Query()] = None,
+        limit: Annotated[int, Query(ge=1, le=200)] = 50,
+        offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
+    ) -> dict[str, Any]:
+        s = _services(request)
+        return s.memory.browse(query=query or None, category=category, limit=limit, offset=offset) | {
+            "stats": s.memory.stats()}
+
+    @app.post("/api/memories")
+    def create_memory(payload: MemoryCreate, request: Request) -> dict[str, Any]:
+        s = _services(request)
+        try:
+            result = s.memory.create(content=payload.content, category=payload.category,
+                                     importance=payload.importance, allow_external=payload.allow_external,
+                                     consent=payload.consent)
+        except MemoryRefused as exc:
+            raise _memory_refusal(exc, payload.content) from None
+        s.audit.record(event_type="memory_write", status="ok", request_id=_rid(request), tool="ui_create",
+                       item_count=0 if result["duplicate"] else 1)
+        return result | {"memory": s.memory.get(result["memory_id"])}
+
+    @app.patch("/api/memories/{memory_id}")
+    def update_memory(memory_id: MemoryId, payload: MemoryPatch, request: Request) -> dict[str, Any]:
+        s = _services(request)
+        try:
+            updated = s.memory.update(memory_id, content=payload.content, category=payload.category,
+                                      importance=payload.importance, allow_external=payload.allow_external,
+                                      consent=payload.consent)
+        except MemoryRefused as exc:
+            raise _memory_refusal(exc, payload.content or "") from None
+        if updated is None:
+            raise AppError(404, "not_found")
+        s.audit.record(event_type="memory_update", status="ok", request_id=_rid(request), tool="ui_edit")
+        return updated
+
+    @app.delete("/api/memories/{memory_id}")
+    def delete_memory(memory_id: MemoryId, request: Request) -> dict[str, Any]:
+        s = _services(request)
+        if not s.memory.delete(memory_id):
+            raise AppError(404, "not_found")
+        s.audit.record(event_type="memory_delete", status="ok", request_id=_rid(request), tool="ui_delete")
+        return {"memory_id": memory_id, "status": "deleted"}
+
+    @app.post("/api/memories/share")
+    def share_memories(payload: MemoryShare, request: Request) -> dict[str, Any]:
+        s = _services(request)
+        changed = s.memory.share_all(payload.allow_external)
+        s.audit.record(event_type="memory_share", status="ok" if payload.allow_external else "revoked",
+                       request_id=_rid(request), item_count=changed)
+        return {"changed": changed, "allow_external": payload.allow_external,
+                "note": "Sensitive memories are never included in bulk sharing."}
+
+    @app.post("/api/memories/retention")
+    def run_retention(request: Request) -> dict[str, Any]:
+        s = _services(request)
+        counts = s.memory.apply_retention()
+        s.audit.record(event_type="retention_applied", status="ok", request_id=_rid(request),
+                       item_count=sum(counts.values()))
+        return {"deleted": counts}
+
+    @app.get("/api/memories/export")
+    def export_data(request: Request) -> JSONResponse:
+        s = _services(request)
+        s.audit.record(event_type="data_export", status="ok", request_id=_rid(request))
+        return JSONResponse(s.memory.export(), headers={
+            "Content-Disposition": 'attachment; filename="jarvis-export.json"'})
+
     # ---------------------------------------------------------------- voice
     @app.get("/api/voice/config")
     def voice_config(request: Request) -> dict[str, Any]:
@@ -441,6 +549,31 @@ def create_app(
         return {"events": s.audit.recent(limit), "summary": s.audit.summary(), "usage_today": s.budget.usage_today()}
 
     return app
+
+
+def _memory_refusal(exc: MemoryRefused, content: str) -> AppError:
+    from .memory.sensitivity import classify
+
+    if exc.code == "consent_required":
+        return AppError(409, "consent_required", detail=classify(content).category or "sensitive")
+    return AppError(422, exc.code)
+
+
+async def _maybe_summarize(s: Services, session_id: str, request_id: str) -> None:
+    """Fold old messages into a conversation summary (extractive by default; provider if configured)."""
+    pending = s.memory.pending_summary(session_id)
+    if pending is None:
+        return
+    messages, existing = pending
+    summary = None
+    if s.settings.summarizer == "provider":
+        transcript = "\n".join(f"{m['role']}: {m['content'][:500]}" for m in messages)[:6000]
+        summary = await s.orchestrator.summarize_text(transcript, existing["content"] if existing else None,
+                                                      request_id)
+    if summary is None:
+        summary = s.memory.extractive_summary(messages, existing["content"] if existing else None)
+    s.memory.store_summary(session_id, summary, messages[-1]["id"])
+    s.audit.record(event_type="memory_summary", status="ok", request_id=request_id, item_count=len(messages))
 
 
 def _rate_limit(s: Services, request_id: str) -> None:

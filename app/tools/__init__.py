@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+from ..memory.sensitivity import classify
 from ..policy import Permission
-from . import history, notes, tasks, time_tool
+from . import history, memory_tools, notes, tasks, time_tool
 from .registry import ToolArgs, ToolContext, ToolError, ToolRegistry, ToolSpec, TransientToolError
+
+
+def _no_secrets_in_title(args: tasks.CreateTaskArgs, turn: object) -> tuple[str, str] | None:
+    return ("deny", "secret_not_stored") if classify(args.title).level == "secret" else None
 
 
 def build_default_registry() -> ToolRegistry:
@@ -24,6 +29,7 @@ def build_default_registry() -> ToolRegistry:
         permission=Permission.ALLOW_WITH_INTENT,
         mutating=True,
         handler=tasks.create_task,
+        guard=_no_secrets_in_title,
     ))
     registry.register(ToolSpec(
         name="list_tasks",
@@ -43,11 +49,13 @@ def build_default_registry() -> ToolRegistry:
     ))
     registry.register(ToolSpec(
         name="save_note",
-        description="Save an explicit note the user asked to remember.",
+        description="Save an explicit note the user asked to remember (also stored as a memory).",
         args_model=notes.SaveNoteArgs,
         permission=Permission.ALLOW_WITH_INTENT,
         mutating=True,
         handler=notes.save_note,
+        summarize=notes.summarize_save_note,
+        guard=notes.guard_sensitive_text,
     ))
     registry.register(ToolSpec(
         name="list_notes",
@@ -74,6 +82,42 @@ def build_default_registry() -> ToolRegistry:
         mutating=True,
         handler=history.clear_history,
         summarize=history.summarize_clear_history,
+    ))
+    registry.register(ToolSpec(
+        name="search_memory",
+        description="Search saved memories (preferences, facts, projects, tasks, past actions) by meaning and keywords.",
+        args_model=memory_tools.SearchMemoryArgs,
+        permission=Permission.ALLOW,
+        mutating=False,
+        handler=memory_tools.search_memory,
+    ))
+    registry.register(ToolSpec(
+        name="list_memories",
+        description="List the most recent saved memories, optionally by category.",
+        args_model=memory_tools.ListMemoriesArgs,
+        permission=Permission.ALLOW,
+        mutating=False,
+        handler=memory_tools.list_memories,
+    ))
+    registry.register(ToolSpec(
+        name="save_memory",
+        description=("Save a memory ONLY when the user explicitly asks you to remember something. "
+                     "Categories: preference, semantic (facts), project, task."),
+        args_model=memory_tools.SaveMemoryArgs,
+        permission=Permission.ALLOW_WITH_INTENT,
+        mutating=True,
+        handler=memory_tools.save_memory,
+        summarize=memory_tools.summarize_save_memory,
+        guard=memory_tools.guard_save_memory,
+    ))
+    registry.register(ToolSpec(
+        name="forget_memory",
+        description="Delete a saved memory by ID. Requires explicit user confirmation.",
+        args_model=memory_tools.MemoryIdArgs,
+        permission=Permission.CONFIRM,
+        mutating=True,
+        handler=memory_tools.forget_memory,
+        summarize=memory_tools.summarize_forget_memory,
     ))
     return registry
 

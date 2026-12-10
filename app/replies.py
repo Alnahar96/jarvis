@@ -20,6 +20,10 @@ def format_tool_result(lang: str, result: ToolResult) -> str:
                 return t(lang, "not_found", what=t(lang, "what_task"), id=args["task_id"])
             if "note_id" in args:
                 return t(lang, "not_found", what=t(lang, "what_note"), id=args["note_id"])
+            if "memory_id" in args:
+                return t(lang, "not_found", what=t(lang, "what_memory"), id=args["memory_id"])
+        if result.error_code in ("secret_not_stored", "consent_required"):
+            return t(lang, "denied", reason=t(lang, f"reason_{result.error_code}"))
         return t(lang, "failed", code=result.error_code or "error")
 
     out = result.output or {}
@@ -41,7 +45,24 @@ def format_tool_result(lang: str, result: ToolResult) -> str:
         key = "task_already_done" if out.get("status") == "already_done" else "task_completed"
         return t(lang, key, id=out["task_id"])
     if name == "save_note":
-        return t(lang, "note_saved", id=out["note_id"], text=out["text"])
+        key = "note_duplicate" if out.get("duplicate") else "note_saved"
+        return t(lang, key, id=out["note_id"], text=out["text"])
+    if name in ("search_memory", "list_memories"):
+        memories = out.get("memories", [])
+        if not memories:
+            return t(lang, "memories_empty")
+        lines = [t(lang, "memories_header")]
+        lines.extend(t(lang, "memory_line", id=m["id"], category=t(lang, f"category_{m['category']}",
+                                                                   default=m["category"]), text=m["content"])
+                     for m in memories)
+        return "\n".join(lines)
+    if name == "save_memory":
+        if out.get("duplicate"):
+            return t(lang, "memory_duplicate", id=out["memory_id"])
+        return t(lang, "memory_saved", id=out["memory_id"],
+                 category=t(lang, f"category_{out['category']}", default=out["category"]))
+    if name == "forget_memory":
+        return t(lang, "memory_forgotten", id=out["memory_id"])
     if name == "list_notes":
         notes = out.get("notes", [])
         if not notes:

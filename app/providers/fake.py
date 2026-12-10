@@ -58,6 +58,11 @@ KEYWORDS: dict[str, dict[str, tuple[str, ...]]] = {
         "de": ("verlauf löschen", "lösche verlauf", "lösche den verlauf", "verlauf leeren"),
         "ar": ("امسح السجل", "مسح السجل", "امسح المحادثة", "احذف السجل"),
     },
+    "list_memories": {
+        "en": ("memories", "list memories", "show memories", "my memories", "what do you remember"),
+        "de": ("erinnerungen", "gedächtnis", "zeige erinnerungen", "was weißt du über mich"),
+        "ar": ("الذكريات", "ذكرياتي", "الذاكره", "اعرض الذكريات", "ماذا تتذكر"),
+    },
     "help": {
         "en": ("help", "commands"),
         "de": ("hilfe", "befehle"),
@@ -67,8 +72,10 @@ KEYWORDS: dict[str, dict[str, tuple[str, ...]]] = {
 
 # Commands with free text after a colon, matched on the original text (content is preserved).
 _COLON = r"\s*[:：]\s*(?P<arg>.+)$"
+_COLON_OPTIONAL = r"\s*[:：]?\s*(?P<arg>.+?)[\s?؟.!]*$"
 TEXT_RULES: tuple[tuple[str, str, re.Pattern[str]], ...] = tuple(
-    (tool, lang, re.compile(pattern + _COLON, re.IGNORECASE | re.DOTALL))
+    (tool, lang, re.compile(pattern + (_COLON_OPTIONAL if tool == "search_memory" else _COLON),
+                            re.IGNORECASE | re.DOTALL))
     for tool, lang, pattern in (
         ("create_task", "en",
          r"^(?:please\s+)?(?:add(?:\s+a)?(?:\s+new)?\s+task|create(?:\s+a)?\s+task|new\s+task|task)"),
@@ -79,6 +86,15 @@ TEXT_RULES: tuple[tuple[str, str, re.Pattern[str]], ...] = tuple(
          r"^(?:please\s+)?(?:remember(?:\s+this)?|(?:save|add)(?:\s+an?)?(?:\s+explicit)?\s+note|note)"),
         ("save_note", "de", r"^(?:merke(?:\s+dir)?|notiz|speichere(?:\s+eine)?\s+notiz)"),
         ("save_note", "ar", "^(?:تذكّ?ر|[اإأ]حفظ\\s+ملاحظة|ملاحظة)"),
+        ("search_memory", "en", r"^(?:search memory|recall|what do you remember about|what do you know about)"),
+        ("search_memory", "de", r"^(?:suche im gedächtnis|erinnerst du dich an|was weißt du über)"),
+        ("search_memory", "ar", r"^(?:[اإأ]بحث في الذاكرة|ماذا تتذكر عن|ماذا تعرف عن)"),
+        ("save_memory:preference", "en", r"^(?:preference|my preference)"),
+        ("save_memory:preference", "de", r"^(?:vorliebe|präferenz)"),
+        ("save_memory:preference", "ar", r"^(?:تفضيل|[أا]فضلي)"),
+        ("save_memory:project", "en", r"^(?:project|project note)"),
+        ("save_memory:project", "de", r"^(?:projekt|projektnotiz)"),
+        ("save_memory:project", "ar", r"^(?:مشروع|ملاحظة مشروع)"),
     )
 )
 
@@ -96,6 +112,9 @@ ID_RULES: tuple[tuple[str, str, re.Pattern[str]], ...] = tuple(
         ("delete_note", "de", r"^(?:lösche|entferne)\s+(?:die\s+)?notiz" + _ID + r"$"),
         ("delete_note", "de", r"^notiz" + _ID + r"\s+löschen$"),
         ("delete_note", "ar", r"^(?:احذف|امسح)\s+(?:ال)?ملاحظة(?:\s*رقم)?" + _ID + r"$"),
+        ("forget_memory", "en", r"^(?:forget|delete|remove)\s+memory" + _ID + r"$"),
+        ("forget_memory", "de", r"^(?:vergiss|lösche)\s+(?:die\s+)?erinnerung" + _ID + r"$"),
+        ("forget_memory", "ar", r"^(?:انس|انسى|احذف)\s+(?:ال)?ذكر[ىي](?:\s*رقم)?" + _ID + r"$"),
     )
 )
 
@@ -125,6 +144,10 @@ def parse_command(text: str) -> ParsedCommand:
         match = pattern.match(stripped)
         if match:
             arg = match.group("arg").strip()
+            if tool == "search_memory":
+                return ParsedCommand(lang, ((tool, {"query": arg[:200]}),))
+            if tool.startswith("save_memory:"):
+                return ParsedCommand(lang, (("save_memory", {"content": arg, "category": tool.split(":")[1]}),))
             key = "title" if tool == "create_task" else "text"
             return ParsedCommand(lang, ((tool, {key: arg}),))
 
@@ -132,7 +155,7 @@ def parse_command(text: str) -> ParsedCommand:
         match = pattern.match(folded)
         if match:
             ident = int(match.group("id"))  # int() understands Arabic-Indic digits too
-            key = "task_id" if tool == "complete_task" else "note_id"
+            key = {"complete_task": "task_id", "delete_note": "note_id", "forget_memory": "memory_id"}[tool]
             return ParsedCommand(lang, ((tool, {key: ident}),))
 
     return ParsedCommand(detect_language(text), text_key="unknown")

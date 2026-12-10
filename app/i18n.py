@@ -56,6 +56,36 @@ MESSAGES: dict[str, dict[str, str]] = {
         "summary_clear_history": "Clear this conversation's history ({n} messages)",
         "what_task": "Task",
         "what_note": "Note",
+        "summary_generic": "Run {tool} with {args}",
+        "label_sensitive_consent": "Consent needed to store sensitive information",
+        "label_memory_consent": "The assistant wants to remember this",
+        "label_intent_unverified": "Please confirm (request came from untrusted content)",
+        "summary_save_sensitive": "Store {kind} information: “{text}”",
+        "summary_save_memory": "Save to memory ({category}): “{text}”",
+        "summary_forget_memory": "Forget memory #{id}: “{text}”",
+        "sensitivity_health": "health",
+        "sensitivity_financial": "financial",
+        "sensitivity_identity_document": "identity document",
+        "sensitivity_beliefs": "beliefs",
+        "sensitivity_sexual_orientation": "sexual orientation",
+        "sensitivity_private_address": "private address",
+        "category_preference": "preference",
+        "category_semantic": "fact",
+        "category_project": "project",
+        "category_task": "task",
+        "category_episodic": "event",
+        "category_conversation": "conversation",
+        "memories_header": "Memories:",
+        "memories_empty": "No matching memories found.",
+        "memory_line": "#{id} [{category}] {text}",
+        "memory_saved": "Saved to memory #{id} ({category}).",
+        "memory_duplicate": "This is already in memory (#{id}).",
+        "memory_forgotten": "Memory #{id} forgotten.",
+        "note_duplicate": "Note #{id} already exists: {text}",
+        "reason_secret_not_stored": "passwords, keys and card numbers are never stored",
+        "reason_agent_not_permitted": "this agent is not allowed to use that tool",
+        "reason_consent_required": "consent is required first",
+        "what_memory": "Memory",
         "reason_unknown_tool": "this tool is not available",
         "reason_invalid_arguments": "invalid arguments",
         "reason_too_many_calls": "too many actions in one step",
@@ -69,6 +99,8 @@ MESSAGES: dict[str, dict[str, str]] = {
             "• list notes\n"
             "• delete note <id>   (asks for confirmation)\n"
             "• clear history   (asks for confirmation)\n"
+            "• search memory: <words> · memories · forget memory <id>\n"
+            "• preference: <text> · project: <text>   (saved to memory)\n"
             "German: hilfe · Arabic: مساعدة"
         ),
         "unknown": (
@@ -108,6 +140,35 @@ MESSAGES: dict[str, dict[str, str]] = {
         "summary_clear_history": "Verlauf dieses Gesprächs löschen ({n} Nachrichten)",
         "what_task": "Aufgabe",
         "what_note": "Notiz",
+        "summary_generic": "{tool} ausführen mit {args}",
+        "label_sensitive_consent": "Einwilligung zum Speichern sensibler Daten nötig",
+        "label_memory_consent": "Der Assistent möchte sich das merken",
+        "label_intent_unverified": "Bitte bestätigen (Anfrage stammt aus nicht vertrauenswürdigem Inhalt)",
+        "summary_save_sensitive": "{kind}-Information speichern: „{text}“",
+        "summary_save_memory": "Im Gedächtnis speichern ({category}): „{text}“",
+        "summary_forget_memory": "Erinnerung #{id} vergessen: „{text}“",
+        "sensitivity_health": "Gesundheits",
+        "sensitivity_financial": "Finanz",
+        "sensitivity_identity_document": "Ausweis",
+        "sensitivity_beliefs": "Weltanschauungs",
+        "sensitivity_sexual_orientation": "Orientierungs",
+        "sensitivity_private_address": "Adress",
+        "category_preference": "Vorliebe",
+        "category_semantic": "Fakt",
+        "category_project": "Projekt",
+        "category_task": "Aufgabe",
+        "category_episodic": "Ereignis",
+        "category_conversation": "Gespräch",
+        "memories_header": "Erinnerungen:",
+        "memories_empty": "Keine passenden Erinnerungen gefunden.",
+        "memory_saved": "Im Gedächtnis gespeichert (#{id}, {category}).",
+        "memory_duplicate": "Das ist bereits gespeichert (#{id}).",
+        "memory_forgotten": "Erinnerung #{id} vergessen.",
+        "note_duplicate": "Notiz #{id} existiert bereits: {text}",
+        "reason_secret_not_stored": "Passwörter, Schlüssel und Kartennummern werden nie gespeichert",
+        "reason_agent_not_permitted": "dieser Agent darf das Werkzeug nicht verwenden",
+        "reason_consent_required": "zuerst ist eine Einwilligung nötig",
+        "what_memory": "Erinnerung",
         "reason_unknown_tool": "dieses Werkzeug ist nicht verfügbar",
         "reason_invalid_arguments": "ungültige Argumente",
         "reason_too_many_calls": "zu viele Aktionen in einem Schritt",
@@ -120,7 +181,9 @@ MESSAGES: dict[str, dict[str, str]] = {
             "• merke: <Text>   (oder: notiz: <Text>)\n"
             "• notizen\n"
             "• lösche notiz <Nr>   (mit Bestätigung)\n"
-            "• verlauf löschen   (mit Bestätigung)"
+            "• verlauf löschen   (mit Bestätigung)\n"
+            "• suche im gedächtnis: <Wörter> · erinnerungen · vergiss erinnerung <Nr>\n"
+            "• vorliebe: <Text> · projekt: <Text>"
         ),
         "unknown": (
             "Im Fake-Modus verstehe ich nur feste Befehle. Schreibe „hilfe“, um sie zu sehen. "
@@ -158,6 +221,35 @@ MESSAGES: dict[str, dict[str, str]] = {
         "summary_clear_history": "مسح سجل هذه المحادثة ({n} رسالة)",
         "what_task": "المهمة",
         "what_note": "الملاحظة",
+        "summary_generic": "تنفيذ {tool} بالمعطيات {args}",
+        "label_sensitive_consent": "مطلوب موافقتك لحفظ معلومات حساسة",
+        "label_memory_consent": "يريد المساعد تذكّر هذا",
+        "label_intent_unverified": "يرجى التأكيد (الطلب مصدره محتوى غير موثوق)",
+        "summary_save_sensitive": "حفظ معلومات {kind}: «{text}»",
+        "summary_save_memory": "حفظ في الذاكرة ({category}): «{text}»",
+        "summary_forget_memory": "نسيان الذكرى رقم {id}: «{text}»",
+        "sensitivity_health": "صحية",
+        "sensitivity_financial": "مالية",
+        "sensitivity_identity_document": "وثائق هوية",
+        "sensitivity_beliefs": "معتقدات",
+        "sensitivity_sexual_orientation": "خاصة بالميول",
+        "sensitivity_private_address": "عنوان خاص",
+        "category_preference": "تفضيل",
+        "category_semantic": "معلومة",
+        "category_project": "مشروع",
+        "category_task": "مهمة",
+        "category_episodic": "حدث",
+        "category_conversation": "محادثة",
+        "memories_header": "الذكريات:",
+        "memories_empty": "لم يتم العثور على ذكريات مطابقة.",
+        "memory_saved": "تم الحفظ في الذاكرة (رقم {id}، {category}).",
+        "memory_duplicate": "هذا محفوظ بالفعل (رقم {id}).",
+        "memory_forgotten": "تم نسيان الذكرى رقم {id}.",
+        "note_duplicate": "الملاحظة رقم {id} موجودة بالفعل: {text}",
+        "reason_secret_not_stored": "كلمات المرور والمفاتيح وأرقام البطاقات لا تُحفظ أبدًا",
+        "reason_agent_not_permitted": "هذا الوكيل غير مسموح له باستخدام هذه الأداة",
+        "reason_consent_required": "الموافقة مطلوبة أولًا",
+        "what_memory": "الذكرى",
         "reason_unknown_tool": "هذه الأداة غير متاحة",
         "reason_invalid_arguments": "معطيات غير صالحة",
         "reason_too_many_calls": "عدد كبير جدًا من الإجراءات في خطوة واحدة",
@@ -170,7 +262,9 @@ MESSAGES: dict[str, dict[str, str]] = {
             "• تذكر: <النص>   (أو: ملاحظة: <النص>)\n"
             "• الملاحظات\n"
             "• احذف الملاحظة <الرقم>   (يتطلب تأكيدًا)\n"
-            "• امسح السجل   (يتطلب تأكيدًا)"
+            "• امسح السجل   (يتطلب تأكيدًا)\n"
+            "• ابحث في الذاكرة: <كلمات> · الذكريات · انس الذكرى <الرقم>\n"
+            "• تفضيل: <النص> · مشروع: <النص>"
         ),
         "unknown": (
             "في الوضع التجريبي (fake) أفهم أوامر محددة فقط. اكتب «مساعدة» لعرضها. "

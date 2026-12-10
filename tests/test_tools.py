@@ -42,11 +42,14 @@ def run(db: Database, cfg: Settings, name: str, raw: dict, clock=None, key=None,
 
 
 # ------------------------------------------------------------------ schemas
-def test_registry_contains_exactly_the_mvp_tools() -> None:
+def test_registry_contains_exactly_the_expected_tools() -> None:
     assert build_default_registry().names() == sorted([
         "get_time", "create_task", "list_tasks", "complete_task",
         "save_note", "list_notes", "delete_note", "clear_history",
+        "search_memory", "list_memories", "save_memory", "forget_memory",
     ])
+    # no dangerous capabilities were added
+    assert not {"run_shell", "read_file", "write_file", "fetch_url", "send_email"} & set(build_default_registry().names())
 
 
 def test_registry_exports_json_schemas_for_providers() -> None:

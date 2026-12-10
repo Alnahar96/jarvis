@@ -93,6 +93,15 @@ def evaluate(
     except ValidationError:
         return PolicyResult(Decision.DENY, "invalid_arguments", spec)
 
+    if spec.guard is not None:
+        tightened = spec.guard(args, turn)
+        if tightened is not None:
+            kind, reason = tightened
+            if kind == "deny":
+                return PolicyResult(Decision.DENY, reason, spec)
+            if kind == "confirm" and spec.permission is not Permission.DENY:
+                return PolicyResult(Decision.CONFIRM, reason, spec, args)
+
     if spec.permission is Permission.ALLOW:
         return PolicyResult(Decision.ALLOW, "allowed", spec, args)
     if spec.permission is Permission.ALLOW_WITH_INTENT:

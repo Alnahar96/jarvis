@@ -63,6 +63,22 @@ class Settings(BaseSettings):
     voice_allow_external_audio: bool = False
     voice_max_seconds: int = Field(default=60, ge=5, le=120)
 
+    # --- Memory (Phase 3)
+    # New memories are NOT shared with cloud providers unless the owner allows it (per memory or here).
+    memory_share_default: bool = False
+    memory_context_k: int = Field(default=5, ge=0, le=10)
+    memory_context_max_chars: int = Field(default=1200, ge=200, le=6000)
+    memory_record_actions: bool = True
+    summarizer: Literal["extractive", "provider"] = "extractive"
+    summary_trigger_messages: int = Field(default=30, ge=13, le=500)
+    # Retention in days (0 = keep forever). Applied at startup and on demand - no background jobs.
+    retention_messages_days: int = Field(default=90, ge=0)
+    retention_episodic_days: int = Field(default=180, ge=0)
+    retention_conversation_days: int = Field(default=365, ge=0)
+    retention_audit_days: int = Field(default=365, ge=0)
+    retention_usage_days: int = Field(default=400, ge=0)
+    retention_idempotency_days: int = Field(default=7, ge=0)
+
     # Agent loop (blueprint section 05). Hard caps are enforced by the validators' bounds.
     max_tool_rounds: int = Field(default=4, ge=1, le=4)
     max_calls_per_round: int = Field(default=4, ge=1, le=8)

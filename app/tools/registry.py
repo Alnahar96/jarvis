@@ -52,10 +52,14 @@ class ToolContext:
     clock: Clock
     session_id: str | None = None
     external_provider: bool = False  # True when results will be sent to a cloud model
+    approved: bool = False  # True when running after an explicit user confirmation
 
 
 Handler = Callable[[ToolContext, Any], dict[str, Any]]
 Summarizer = Callable[[ToolContext, Any, str], str]
+# A guard may tighten (never loosen) the static permission for specific arguments:
+# returns ("deny" | "confirm", reason) or None.
+Guard = Callable[[Any, Any], "tuple[str, str] | None"]
 
 
 @dataclass(frozen=True)
@@ -67,6 +71,7 @@ class ToolSpec:
     mutating: bool
     handler: Handler
     summarize: Summarizer | None = None
+    guard: Guard | None = None
 
     def json_schema(self) -> dict[str, Any]:
         return {

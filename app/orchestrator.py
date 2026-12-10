@@ -22,6 +22,7 @@ from .budget import BudgetExceeded, DailyBudget, UsageTracker
 from .config import Settings
 from .db import Database
 from .i18n import detect_language, t
+from .memory.service import MemoryService
 from .policy import Decision, TurnContext, evaluate
 from .prompts import build_system_prompt
 from .providers.base import (
@@ -125,7 +126,9 @@ class Orchestrator:
         budget: DailyBudget,
         usage: UsageTracker,
         clock: Clock,
+        memory: MemoryService | None = None,
     ) -> None:
+        self.memory = memory
         self.settings = settings
         self.db = db
         self.registry = registry
@@ -150,10 +153,54 @@ class Orchestrator:
         idempotency_key: str | None,
         reply_language: str | None = None,
     ) -> TurnOutcome:
-        return await self.run_loop(
-            LoopConfig(), session_id=session_id, request_id=request_id, user_message=user_message,
+        memory_ctx = self.retrieve_memories(user_message, session_id, request_id, agent=None)
+        config = LoopConfig(context_blocks=(memory_ctx.block,) if memory_ctx and memory_ctx.block else (),
+                            untrusted_context=bool(memory_ctx and memory_ctx.untrusted))
+        outcome = await self.run_loop(
+            config, session_id=session_id, request_id=request_id, user_message=user_message,
             history=history, idempotency_key=idempotency_key, reply_language=reply_language,
         )
+        outcome.memories_used = memory_ctx.items if memory_ctx else []
+        self.record_actions(outcome.actions, request_id)
+        return outcome
+
+    # ------------------------------------------------------------------ memory integration
+    def retrieve_memories(self, query: str, session_id: str, request_id: str, agent: str | None) -> Any:
+        """Relevant, authorized memories for real models only (the fake provider cannot use them)."""
+        provider = self.provider
+        if self.memory is None or provider.kind != "real":
+            return None
+        ctx = self.memory.context_for_prompt(query, external=provider.external, session_id=session_id)
+        self.audit.record(event_type="memory_retrieval", status="ok", request_id=request_id, agent=agent,
+                          provider=provider.name, external=provider.external, item_count=len(ctx.items),
+                          error_code="suspicious_excluded" if ctx.excluded_suspicious else None)
+        return ctx
+
+    def record_actions(self, actions: list[ActionRecord], request_id: str) -> None:
+        if self.memory is None:
+            return
+        stored = self.memory.record_actions(actions, request_id)
+        if stored:
+            self.audit.record(event_type="memory_write", status="ok", request_id=request_id, tool="episodic",
+                              item_count=stored)
+
+    async def summarize_text(self, transcript: str, previous: str | None, request_id: str) -> str | None:
+        """Conversation summary by the active real provider (opt-in: JARVIS_SUMMARIZER=provider)."""
+        provider = self.provider
+        if provider.kind != "real":
+            return None
+        prompt = ("Summarize this conversation for long-term memory in at most 8 short bullet points, in the "
+                  "conversation's language. Keep facts, decisions, preferences and open tasks. Never add facts."
+                  + (f"\n\nPrevious summary:\n{previous}" if previous else "") + f"\n\nConversation:\n{transcript}")
+        request = ProviderRequest(messages=(ChatMessage("user", prompt),), tools=(), max_output_tokens=400,
+                                  system="You write faithful, compact summaries.", purpose="summarize",
+                                  tool_choice="none")
+        try:
+            response = await self._call_provider(provider, request, self.settings.provider_timeout_s, request_id,
+                                                 "memory")
+        except ProviderFailure:
+            return None
+        return (response.text or "").strip()[:1500] or None
 
     async def run_loop(
         self,

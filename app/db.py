@@ -3,12 +3,81 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 
-# Each entry is one migration. Never edit a released migration; append a new one.
-MIGRATIONS: list[str] = [
+_MEMORY_SCHEMA = """
+    CREATE TABLE memories (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        category TEXT NOT NULL CHECK (category IN
+            ('conversation', 'preference', 'semantic', 'episodic', 'project', 'task')),
+        content TEXT NOT NULL,
+        search_text TEXT NOT NULL,
+        content_hash TEXT NOT NULL,
+        provenance TEXT NOT NULL CHECK (provenance IN ('user_explicit', 'user_confirmed',
+            'conversation_summary', 'system_action', 'model_suggested', 'migrated_note')),
+        source_ref TEXT,
+        note_id INTEGER REFERENCES notes(id) ON DELETE CASCADE,
+        session_id TEXT REFERENCES sessions(id) ON DELETE CASCADE,
+        importance REAL NOT NULL DEFAULT 0.5 CHECK (importance BETWEEN 0 AND 1),
+        sensitive INTEGER NOT NULL DEFAULT 0,
+        sensitivity TEXT,
+        allow_external INTEGER NOT NULL DEFAULT 0,
+        embedding TEXT,
+        embedding_model TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        last_accessed_at TEXT,
+        access_count INTEGER NOT NULL DEFAULT 0,
+        expires_at TEXT
+    );
+    CREATE INDEX idx_memories_category ON memories(category);
+    CREATE INDEX idx_memories_hash ON memories(content_hash);
+    CREATE INDEX idx_memories_note ON memories(note_id);
+    CREATE INDEX idx_memories_session ON memories(session_id)
+"""
+
+_MEMORY_FTS = [
+    "CREATE VIRTUAL TABLE memories_fts USING fts5(search_text, content='memories', content_rowid='id',"
+    " tokenize='unicode61')",
+    "CREATE TRIGGER memories_ai AFTER INSERT ON memories BEGIN"
+    " INSERT INTO memories_fts(rowid, search_text) VALUES (new.id, new.search_text); END",
+    "CREATE TRIGGER memories_ad AFTER DELETE ON memories BEGIN"
+    " INSERT INTO memories_fts(memories_fts, rowid, search_text) VALUES ('delete', old.id, old.search_text); END",
+    "CREATE TRIGGER memories_au AFTER UPDATE OF search_text ON memories BEGIN"
+    " INSERT INTO memories_fts(memories_fts, rowid, search_text) VALUES ('delete', old.id, old.search_text);"
+    " INSERT INTO memories_fts(rowid, search_text) VALUES (new.id, new.search_text); END",
+]
+
+
+def _migration_v3_memory(conn: sqlite3.Connection) -> None:
+    """Phase 3: memories table, FTS5 index (if this SQLite build has FTS5), existing notes migrated."""
+    for stmt in _statements(_MEMORY_SCHEMA):
+        conn.execute(stmt)
+    conn.execute("SAVEPOINT fts")
+    try:
+        for stmt in _MEMORY_FTS:
+            conn.execute(stmt)
+        conn.execute("RELEASE SAVEPOINT fts")
+    except sqlite3.OperationalError:  # e.g. "no such module: fts5" -> LIKE-based fallback search
+        conn.execute("ROLLBACK TO SAVEPOINT fts")
+        conn.execute("RELEASE SAVEPOINT fts")
+    from .memory.store import MemoryRefused, guess_category, insert_memory
+
+    now = datetime.now(timezone.utc)
+    for note in conn.execute("SELECT id, text FROM notes ORDER BY id").fetchall():
+        try:
+            insert_memory(conn, now=now, content=note[1], category=guess_category(note[1]),
+                          provenance="migrated_note", note_id=note[0], source_ref=f"note:{note[0]}",
+                          consent=True, allow_external=False, dedupe=False)
+        except MemoryRefused:
+            continue  # a note that looks like a credential is not copied into memory
+
+
+# Each entry is one migration (SQL script or callable). Never edit a released migration; append a new one.
+MIGRATIONS: list[str | Callable[[sqlite3.Connection], None]] = [
     # v1 - release 0.1
     """
     CREATE TABLE sessions (
@@ -106,6 +175,8 @@ MIGRATIONS: list[str] = [
     ALTER TABLE audit_events ADD COLUMN agent TEXT;
     ALTER TABLE audit_events ADD COLUMN item_count INTEGER;
     """,
+    # v3 - Phase 3: advanced memory
+    _migration_v3_memory,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)
@@ -167,8 +238,12 @@ class Database:
             for version in range(current + 1, SCHEMA_VERSION + 1):
                 conn.execute("BEGIN IMMEDIATE")
                 try:
-                    for stmt in _statements(MIGRATIONS[version - 1]):
-                        conn.execute(stmt)
+                    step = MIGRATIONS[version - 1]
+                    if callable(step):
+                        step(conn)
+                    else:
+                        for stmt in _statements(step):
+                            conn.execute(stmt)
                     conn.execute(f"PRAGMA user_version = {int(version)}")
                 except BaseException:
                     conn.execute("ROLLBACK")
