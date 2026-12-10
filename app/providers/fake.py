@@ -1,0 +1,162 @@
+"""Deterministic, offline fake provider with a documented command grammar (docs/COMMAND_GRAMMAR.md).
+
+It behaves like a tool-calling model: round 0 proposes structured tool calls parsed from the user's
+command; the next round turns the server's *actual* tool results into a reply. Same input -> same
+output. It never touches the network.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from typing import Any
+
+from ..i18n import detect_language, t
+from ..replies import format_tool_result
+from .base import ProviderRequest, ProviderResponse, ToolCall
+
+_TASHKEEL = re.compile(r"[ؐ-ًؚ-ٰٟۖ-ۭـ]")
+_TRAILING_PUNCT = re.compile(r"[\s?!.؟،,]+$")
+
+
+def fold(text: str) -> str:
+    """Normalization for keyword matching only (never applied to stored content)."""
+    s = unicodedata.normalize("NFC", text).strip().lower()
+    s = _TASHKEEL.sub("", s)
+    s = s.replace("أ", "ا").replace("إ", "ا").replace("آ", "ا")
+    s = re.sub(r"\s+", " ", s)
+    return _TRAILING_PUNCT.sub("", s)
+
+
+# Exact commands, written in folded form.
+KEYWORDS: dict[str, dict[str, tuple[str, ...]]] = {
+    "time": {
+        "en": ("what time is it", "what's the time", "whats the time", "what is the time", "time",
+               "current time"),
+        "de": ("wie spät ist es", "wie spaet ist es", "wie viel uhr ist es", "wieviel uhr ist es",
+               "uhrzeit"),
+        "ar": ("كم الساعة", "كم الساعة الان", "ما الوقت", "ما الوقت الان", "الوقت"),
+    },
+    "list_tasks": {
+        "en": ("list tasks", "list my tasks", "tasks", "show tasks", "show my tasks", "my tasks"),
+        "de": ("aufgaben", "zeige aufgaben", "zeig aufgaben", "aufgaben anzeigen", "meine aufgaben"),
+        "ar": ("المهام", "اعرض المهام", "عرض المهام", "مهامي"),
+    },
+    "list_notes": {
+        "en": ("list notes", "list my notes", "notes", "show notes", "show my notes", "my notes"),
+        "de": ("notizen", "zeige notizen", "zeig notizen", "notizen anzeigen", "meine notizen"),
+        "ar": ("الملاحظات", "اعرض الملاحظات", "عرض الملاحظات", "ملاحظاتي"),
+    },
+    "list_all": {
+        "en": ("list tasks and notes", "show tasks and notes", "tasks and notes"),
+        "de": ("aufgaben und notizen", "zeige aufgaben und notizen"),
+        "ar": ("المهام والملاحظات", "اعرض المهام والملاحظات"),
+    },
+    "clear_history": {
+        "en": ("clear history", "clear conversation", "clear chat history", "clear the history"),
+        "de": ("verlauf löschen", "lösche verlauf", "lösche den verlauf", "verlauf leeren"),
+        "ar": ("امسح السجل", "مسح السجل", "امسح المحادثة", "احذف السجل"),
+    },
+    "help": {
+        "en": ("help", "commands"),
+        "de": ("hilfe", "befehle"),
+        "ar": ("مساعدة", "الاوامر"),
+    },
+}
+
+# Commands with free text after a colon, matched on the original text (content is preserved).
+_COLON = r"\s*[:：]\s*(?P<arg>.+)$"
+TEXT_RULES: tuple[tuple[str, str, re.Pattern[str]], ...] = tuple(
+    (tool, lang, re.compile(pattern + _COLON, re.IGNORECASE | re.DOTALL))
+    for tool, lang, pattern in (
+        ("create_task", "en",
+         r"^(?:please\s+)?(?:add(?:\s+a)?(?:\s+new)?\s+task|create(?:\s+a)?\s+task|new\s+task|task)"),
+        ("create_task", "de",
+         r"^(?:neue\s+aufgabe|aufgabe(?:\s+hinzufügen)?|füge\s+(?:eine\s+)?aufgabe\s+hinzu)"),
+        ("create_task", "ar", r"^(?:[أاإ]ضف\s+مهمة(?:\s+جديدة)?|مهمة(?:\s+جديدة)?)"),
+        ("save_note", "en",
+         r"^(?:please\s+)?(?:remember(?:\s+this)?|(?:save|add)(?:\s+an?)?(?:\s+explicit)?\s+note|note)"),
+        ("save_note", "de", r"^(?:merke(?:\s+dir)?|notiz|speichere(?:\s+eine)?\s+notiz)"),
+        ("save_note", "ar", "^(?:تذكّ?ر|[اإأ]حفظ\\s+ملاحظة|ملاحظة)"),
+    )
+)
+
+# Commands with a numeric ID, matched on folded text. \d also matches Arabic-Indic digits.
+_ID = r"\s*#?\s*(?P<id>\d+)"
+ID_RULES: tuple[tuple[str, str, re.Pattern[str]], ...] = tuple(
+    (tool, lang, re.compile(pattern))
+    for tool, lang, pattern in (
+        ("complete_task", "en", r"^(?:mark\s+)?(?:task)?" + _ID + r"\s+(?:as\s+)?(?:complete|completed|done)$"),
+        ("complete_task", "en", r"^(?:complete|finish|done)(?:\s+task)?" + _ID + r"$"),
+        ("complete_task", "de", r"^(?:erledige|erledigt)(?:\s+aufgabe)?" + _ID + r"$"),
+        ("complete_task", "de", r"^aufgabe" + _ID + r"\s+(?:ist\s+)?erledigt$"),
+        ("complete_task", "ar", r"^(?:انجز|اكمل)(?:\s+المهمة)?(?:\s*رقم)?" + _ID + r"$"),
+        ("delete_note", "en", r"^(?:delete|remove|forget)\s+note" + _ID + r"$"),
+        ("delete_note", "de", r"^(?:lösche|entferne)\s+(?:die\s+)?notiz" + _ID + r"$"),
+        ("delete_note", "de", r"^notiz" + _ID + r"\s+löschen$"),
+        ("delete_note", "ar", r"^(?:احذف|امسح)\s+(?:ال)?ملاحظة(?:\s*رقم)?" + _ID + r"$"),
+    )
+)
+
+
+@dataclass(frozen=True)
+class ParsedCommand:
+    lang: str
+    calls: tuple[tuple[str, dict[str, Any]], ...] = field(default_factory=tuple)
+    text_key: str | None = None  # "help" or "unknown" when no tool is needed
+
+
+def parse_command(text: str) -> ParsedCommand:
+    folded = fold(text)
+    for intent, by_lang in KEYWORDS.items():
+        for lang, phrases in by_lang.items():
+            if folded in phrases:
+                if intent == "help":
+                    return ParsedCommand(lang, text_key="help")
+                if intent == "time":
+                    return ParsedCommand(lang, (("get_time", {}),))
+                if intent == "list_all":
+                    return ParsedCommand(lang, (("list_tasks", {}), ("list_notes", {})))
+                return ParsedCommand(lang, ((intent, {}),))
+
+    stripped = unicodedata.normalize("NFC", text).strip()
+    for tool, lang, pattern in TEXT_RULES:
+        match = pattern.match(stripped)
+        if match:
+            arg = match.group("arg").strip()
+            key = "title" if tool == "create_task" else "text"
+            return ParsedCommand(lang, ((tool, {key: arg}),))
+
+    for tool, lang, pattern in ID_RULES:
+        match = pattern.match(folded)
+        if match:
+            ident = int(match.group("id"))  # int() understands Arabic-Indic digits too
+            key = "task_id" if tool == "complete_task" else "note_id"
+            return ParsedCommand(lang, ((tool, {key: ident}),))
+
+    return ParsedCommand(detect_language(text), text_key="unknown")
+
+
+class FakeProvider:
+    name = "fake"
+    kind = "fake"
+    external = False
+    model: str | None = None
+
+    async def complete(self, request: ProviderRequest) -> ProviderResponse:
+        user_text = next((m.content for m in reversed(request.messages) if m.role == "user"), "")
+        command = parse_command(user_text)
+
+        if request.tool_results:
+            reply = "\n\n".join(format_tool_result(command.lang, r) for r in request.tool_results)
+            return ProviderResponse(text=reply)
+
+        if command.calls:
+            calls = tuple(
+                ToolCall(id=f"call_{index + 1}", name=name, arguments=dict(arguments))
+                for index, (name, arguments) in enumerate(command.calls)
+            )
+            return ProviderResponse(tool_calls=calls)
+
+        return ProviderResponse(text=t(command.lang, command.text_key or "unknown"))

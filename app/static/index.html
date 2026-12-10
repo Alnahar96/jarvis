@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{CSRF_TOKEN}}">
+  <meta name="color-scheme" content="dark">
+  <title>JARVIS 0.1</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#message">Skip to message input</a>
+
+  <header class="topbar">
+    <div class="brand" aria-label="JARVIS version 0.1">JARVIS <span class="version">0.1</span></div>
+    <div id="mode-badge" class="mode-badge" title="Which model provider answers">checking…</div>
+    <button id="drawer-toggle" class="btn" type="button" aria-expanded="false" aria-controls="drawer">
+      Tasks &amp; memory
+    </button>
+  </header>
+
+  <div id="banner" class="banner" role="alert" hidden>
+    <span id="banner-text"></span>
+    <button id="banner-reload" class="btn" type="button">Reload page</button>
+  </div>
+
+  <main class="layout">
+    <section class="chat" aria-label="Conversation">
+      <div class="core">
+        <div id="orb" class="orb" data-state="idle" aria-hidden="true"><div class="orb-inner"></div></div>
+        <p id="orb-label" class="orb-label" role="status" aria-live="polite">Idle</p>
+      </div>
+
+      <ol id="transcript" class="transcript" aria-label="Messages" aria-live="polite" aria-relevant="additions"></ol>
+
+      <form id="composer" class="composer" autocomplete="off">
+        <label for="message" class="visually-hidden">Message to JARVIS</label>
+        <textarea id="message" name="message" dir="auto" rows="2" maxlength="4000" required
+          placeholder="Type a command… (help · hilfe · مساعدة)" aria-describedby="composer-hint"></textarea>
+        <button id="send" class="btn btn-primary" type="submit">Send</button>
+      </form>
+      <p id="composer-hint" class="hint">Enter sends · Shift+Enter new line · Fake mode understands fixed commands only.</p>
+
+      <div class="session-bar">
+        <span>Session: <code id="session-id">new</code></span>
+        <button id="clear-history" class="btn btn-quiet" type="button">Clear history</button>
+      </div>
+    </section>
+
+    <aside class="side" aria-label="Activity">
+      <section aria-labelledby="activity-title" class="panel">
+        <h2 id="activity-title">Tool activity</h2>
+        <ol id="activity-list" class="activity-list"></ol>
+        <p id="activity-empty" class="muted">No actions yet.</p>
+      </section>
+      <section aria-labelledby="audit-title" class="panel">
+        <div class="panel-head">
+          <h2 id="audit-title">Audit</h2>
+          <button id="refresh-audit" class="btn btn-quiet" type="button">Refresh</button>
+        </div>
+        <p id="audit-summary" class="muted">—</p>
+        <ol id="audit-list" class="audit-list"></ol>
+      </section>
+    </aside>
+  </main>
+
+  <aside id="drawer" class="drawer" aria-label="Tasks and memory" hidden>
+    <div class="panel-head">
+      <h2>Tasks</h2>
+      <button id="drawer-close" class="btn btn-quiet" type="button" aria-label="Close tasks and memory">Close</button>
+    </div>
+    <ul id="task-list" class="item-list"></ul>
+    <h2>Memory (explicit notes)</h2>
+    <ul id="note-list" class="item-list"></ul>
+    <p class="muted">Change tasks and notes through chat commands. Deleting a note asks for confirmation.</p>
+  </aside>
+</body>
+</html>

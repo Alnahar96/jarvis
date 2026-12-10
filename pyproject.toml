@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jarvis"
+version = "0.1.0"
+description = "JARVIS personal assistant - release 0.1 (local text MVP with deterministic fake provider)"
+readme = "README.md"
+requires-python = ">=3.12"
+authors = [{ name = "Bahaa" }]
+dependencies = [
+    "fastapi>=0.115,<1.0",
+    "uvicorn>=0.30,<1.0",
+    "pydantic>=2.7,<3",
+    "pydantic-settings>=2.3,<3",
+    # Windows ships no IANA timezone database; zoneinfo needs this package there.
+    "tzdata>=2024.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "httpx2>=2.0",  # used by starlette.testclient (httpx is deprecated there)
+]
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.setuptools.package-data]
+app = ["static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
