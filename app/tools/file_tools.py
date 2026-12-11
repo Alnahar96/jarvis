@@ -563,8 +563,9 @@ def _write_new(ctx: ToolContext, path: str, fmt: str, data: bytes) -> dict[str, 
     if not target.path.parent.is_dir():
         raise ToolError("parent_folder_missing")
     h.guard.recheck_before_write(target)
-    with open(target.path, "xb") as fh:
-        fh.write(data)
+    from ..execution import write_new_file
+
+    write_new_file(target.path, target.virtual, data)
     ok = generate.verify_rendered(target.path, fmt)
     h.files._journal("b_" + os.urandom(6).hex(), ctx.run_id, Op("write", None, target.virtual), "done" if ok else "failed",
                      undo={"trash_copy": target.virtual})

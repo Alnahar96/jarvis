@@ -282,6 +282,14 @@ class ComputerControl:
             raise ToolError(f"backend_error:{type(error).__name__}")
         return result.get("value")
 
+    def _act(self, action: str, target: str, fn: Callable[..., Any], *args: Any, timeout: float | None = None) -> Any:
+        """A desktop side effect (input, launch, window change): refused after cancellation, logged before and
+        after (0.5). Its outcome after a crash cannot be checked from outside, so it is 'unknown' then."""
+        from ..execution import perform
+
+        return perform("desktop_input", {"action": action, "target": str(target)[:120]},
+                       lambda: self._call(fn, *args, timeout=timeout))
+
     def _log(self, ctx: Any, action: str, target: str, status: str, verified: bool | None, detail: str = "") -> None:
         self.history.appendleft({"at": time.time(), "run_id": getattr(ctx, "run_id", None), "action": action,
                                  "target": target[:120], "status": status, "verified": verified, "detail": detail[:200]})
@@ -346,7 +354,7 @@ class ComputerControl:
             argv.append(str(resolved.path))
         self._check(ctx, "launch", f"launch:{app_id}:{target_path}", consequential=True)
         before = {w.handle for w in self._call(self.backend.list_windows)}
-        pid = self._call(self.backend.launch, argv, None)
+        pid = self._act("launch", app["name"], self.backend.launch, argv, None)
         folder_name = Path(argv[1]).name.lower() if len(argv) > 1 else None
         proc = app["process"].lower()
 
@@ -376,7 +384,7 @@ class ComputerControl:
             raise ToolError("file_type_not_openable")  # never "open" executables, scripts or shortcuts
         self._check(ctx, "open", f"open:{target_path}", consequential=True)
         before = {w.handle for w in self._call(self.backend.list_windows)}
-        self._call(self.backend.open_path, str(resolved.path))
+        self._act("open", resolved.virtual, self.backend.open_path, str(resolved.path))
         name = resolved.path.stem.lower() if resolved.path.is_file() else resolved.path.name.lower()
         window = self._wait(ctx, lambda ws: next((w for w in ws if w.handle not in before and name in w.title.lower()),
                                                  None), min(15.0, self.launch_wait_s))
@@ -398,7 +406,7 @@ class ComputerControl:
         if win.process.lower() in PROTECTED_PROCESSES:
             raise ToolError("protected_window")
         self._check(ctx, "focus", f"focus:{win.handle}", consequential=True)
-        self._call(self.backend.focus, win.handle)
+        self._act("focus", win.title, self.backend.focus, win.handle)
         now = self._call(self.backend.foreground)
         verified = now is not None and now.handle == win.handle
         self._log(ctx, "focus", win.title, "ok" if verified else "unverified", verified)
@@ -407,7 +415,7 @@ class ComputerControl:
     def set_state(self, ctx: Any, target: str | int, state: str) -> dict[str, Any]:
         win = self.find_window(target)
         self._check(ctx, "window_state", f"state:{win.handle}:{state}", consequential=True)
-        self._call(self.backend.set_state, win.handle, state)
+        self._act("window_state", win.title, self.backend.set_state, win.handle, state)
         after = self.find_window(win.handle)
         verified = {"minimize": after.minimized, "maximize": after.maximized,
                     "restore": not after.minimized and not after.maximized}[state]
@@ -418,7 +426,7 @@ class ComputerControl:
         win = self.find_window(target)
         self._controllable(win)
         self._check(ctx, "invoke", f"invoke:{win.handle}:{name}", consequential=True)
-        self._call(self.backend.invoke_element, win.handle, name, control_type)
+        self._act("invoke", f"{win.title} > {name}", self.backend.invoke_element, win.handle, name, control_type)
         self._log(ctx, "invoke", f"{win.title} › {name}", "ok", None)
         return {"window": win.title, "element": name, "verified": None,
                 "note": "the control was invoked through UI Automation; check its effect with a fresh observation"}
@@ -433,7 +441,8 @@ class ComputerControl:
             self._controllable(win)
             self._check(ctx, "menu", f"menu:{win.handle}:{'/'.join(path)}", consequential=True)
         try:
-            items = self._call(self.backend.menu_items, win.handle, list(path))
+            items = (self._act("menu", f"{win.title} > {'/'.join(path)}", self.backend.menu_items, win.handle, list(path))
+                     if path else self._call(self.backend.menu_items, win.handle, list(path)))
         except BackendError as exc:
             raise ToolError(exc.code) from None
         if path:
@@ -460,7 +469,7 @@ class ComputerControl:
         argv = [exe, str(resolved.path)] if resolved.path.is_dir() else [exe, f"/select,{resolved.path}"]
         self._check(ctx, "reveal", f"reveal:{target_path}", consequential=True)
         before = {w.handle for w in self._call(self.backend.list_windows)}
-        self._call(self.backend.launch, argv, None)
+        self._act("reveal", resolved.virtual, self.backend.launch, argv, None)
         name = (resolved.path if resolved.path.is_dir() else resolved.path.parent).name.lower()
 
         def appeared(windows: list[WindowInfo]) -> WindowInfo | None:
@@ -479,7 +488,7 @@ class ComputerControl:
         win = self.find_window(target)
         self._controllable(win)
         self._check(ctx, "set_text", f"set_text:{win.handle}:{name}:{hash(text)}", consequential=True)
-        self._call(self.backend.set_element_text, win.handle, name, control_type, text)
+        self._act("set_text", f"{win.title} > {name}", self.backend.set_element_text, win.handle, name, control_type, text)
         items = self._call(self.backend.ui_elements, win.handle)
         current = next((e for e in items if e.name == name), None)
         verified = current is not None and (current.value or "") == text
@@ -492,7 +501,8 @@ class ComputerControl:
             raise ToolError("no_foreground_window")
         self._controllable(win)
         self._check(ctx, "type", f"type:{hash(text)}", consequential=True)
-        self._call(self.backend.type_text, text, timeout=max(self.settings.desktop_action_timeout_s, len(text) / 20))
+        self._act("type", win.title, self.backend.type_text, text,
+                  timeout=max(self.settings.desktop_action_timeout_s, len(text) / 20))
         self._log(ctx, "type", win.title, "ok", None, f"{len(text)} chars")
         return {"window": win.title, "characters": len(text), "verified": None,
                 "note": "keystrokes were sent; the target application decides what they do"}
@@ -506,7 +516,7 @@ class ComputerControl:
             raise ToolError("no_foreground_window")
         self._controllable(win)
         self._check(ctx, "keys", f"keys:{'+'.join(keys)}", consequential=True)
-        self._call(self.backend.press_keys, keys)
+        self._act("keys", win.title, self.backend.press_keys, keys)
         self._log(ctx, "keys", win.title, "ok", None, "+".join(keys))
         return {"window": win.title, "keys": keys, "verified": None}
 
@@ -521,14 +531,14 @@ class ComputerControl:
             raise ToolError("click_target_not_foreground_window")
         self._controllable(under)
         self._check(ctx, "click", f"click:{x}:{y}", consequential=True)
-        self._call(self.backend.click, x, y, button)
+        self._act("click", f"{under.title} @{x},{y}", self.backend.click, x, y, button)
         self._log(ctx, "click", f"{under.title} @{x},{y}", "ok", None)
         return {"window": under.title, "x": x, "y": y, "verified": None,
                 "note": "coordinate click (UI Automation is preferred where available)"}
 
     def volume(self, ctx: Any, action: str, level: int | None) -> dict[str, Any]:
         self._check(ctx, "volume", f"volume:{action}:{level}", consequential=False)
-        result = self._call(self.backend.volume, action, level, timeout=15.0)
+        result = self._act("volume", action, self.backend.volume, action, level, timeout=15.0)
         verified = result.get("exact", False) and (action != "set" or result.get("level") == level)
         self._log(ctx, "volume", action, "ok", verified)
         return {**result, "action": action, "verified": verified}
@@ -539,7 +549,7 @@ class ComputerControl:
 
     def clipboard_set(self, ctx: Any, text: str) -> dict[str, Any]:
         self._check(ctx, "clipboard_write", f"clip:{hash(text)}", consequential=False)
-        self._call(self.backend.clipboard_set, text)
+        self._act("clipboard_write", f"{len(text)} chars", self.backend.clipboard_set, text)
         verified = self._call(self.backend.clipboard_get) == text
         self._log(ctx, "clipboard_write", f"{len(text)} chars", "ok" if verified else "unverified", verified)
         return {"characters": len(text), "verified": verified}

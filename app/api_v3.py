@@ -110,14 +110,29 @@ def register_v3_routes(app: FastAPI, services: Callable[[Request], Any], rid: Ca
         return hub(request).stop.status()
 
     @app.post("/api/stop")
-    def emergency_stop(request: Request) -> dict[str, Any]:
+    async def emergency_stop(request: Request) -> dict[str, Any]:
+        """Emergency STOP (0.5: two-phase). Requested: every token cancelled, side effects revoked, child processes
+        killed, hooks run. Confirmed: every worker thread has really ended (waited up to cancel_grace_s)."""
         h = hub(request)
+        active = h.stop.active_runs()
         result = h.stop.stop("ui_stop")
-        for run_id in h.stop.active_runs():
-            h.runs.transition(run_id, "cancelled", error_code="emergency_stop", strict=False)
-        h.audit.record(event_type="emergency_stop", status="ok", request_id=rid(request),
+        workers = h.workers.request_cancel_run(None, "emergency_stop")
+        runs = {r.split(":")[0] for r in active if r.startswith("run_")}
+        for run_id in runs:
+            h.runs.request_cancel(run_id, "emergency_stop")
+        still = await h.workers.wait_ended_async(workers, h.settings.cancel_grace_s)
+        for _ in range(int(h.settings.cancel_grace_s / 0.05)):  # let the driving request segments finish
+            if all(h.workers.idle(r) for r in runs):
+                break
+            await asyncio.sleep(0.05)
+        for run_id in runs:
+            h.confirm_if_stopping(run_id)
+        h.audit.record(event_type="emergency_stop", status="ok" if not still else "partial", request_id=rid(request),
                        item_count=result["cancelled_runs"])
-        return {**result, "status": h.stop.status()}
+        return {**result, "status": h.stop.status(), "workers_signalled": len(workers),
+                "confirmed": not still and all(h.workers.idle(r) for r in runs),
+                "still_running": [w.public() for w in still],
+                "runs": {r: h.runs.state(r) for r in runs}}
 
     @app.post("/api/stop/rearm")
     def rearm(request: Request) -> dict[str, Any]:
@@ -146,16 +161,36 @@ def register_v3_routes(app: FastAPI, services: Callable[[Request], Any], rid: Ca
         return run
 
     @app.post("/api/runs/{run_id}/cancel")
-    def run_cancel(run_id: str, request: Request) -> dict[str, Any]:
+    async def run_cancel(run_id: str, request: Request) -> dict[str, Any]:
+        """Two-phase cancel (0.5). The response says whether the stop is confirmed (all workers of the run ended)
+        or only requested (a worker is still running; it can no longer change anything - see SECURITY.md)."""
         h = hub(request)
+        _check_run_id(run_id)
+        if h.runs.state(run_id) is None:
+            raise AppError(404, "not_found")
         signalled = h.stop.cancel_run(run_id)
+        workers = h.workers.request_cancel_run(run_id, "cancelled_by_user")
         with h.db.transaction() as conn:
-            expired = conn.execute("UPDATE pending_actions SET status = 'rejected', decided_at = ? WHERE run_id = ?"
-                                   " AND status = 'pending'", (h.clock().isoformat(), run_id)).rowcount
-        h.runs.transition(run_id, "cancelled", error_code="cancelled_by_user", strict=False)
-        h.audit.record(event_type="run_cancelled", status="ok", request_id=rid(request), item_count=expired)
-        return {"run_id": run_id, "signalled": signalled, "approvals_rejected": expired,
-                "state": h.runs.state(run_id)}
+            rejected = conn.execute("UPDATE pending_actions SET status = 'rejected', decided_at = ? WHERE run_id = ?"
+                                    " AND status = 'pending'", (h.clock().isoformat(), run_id)).rowcount
+        h.runs.request_cancel(run_id, "cancelled_by_user")
+        still = await h.workers.wait_ended_async(workers, h.settings.cancel_grace_s)
+        for _ in range(int(h.settings.cancel_grace_s / 0.05)):
+            if h.workers.idle(run_id):
+                break
+            await asyncio.sleep(0.05)
+        h.confirm_if_stopping(run_id)
+        state = h.runs.state(run_id)
+        h.audit.record(event_type="run_cancelled", status="ok" if state == "cancelled" else "requested",
+                       request_id=rid(request), item_count=rejected)
+        return {"run_id": run_id, "signalled": signalled, "approvals_rejected": rejected, "state": state,
+                "cancel_requested": True, "cancel_confirmed": state == "cancelled",
+                "still_running": [w.public() for w in still]}
+
+    @app.get("/api/workers")
+    def workers_list(request: Request) -> dict[str, Any]:
+        """Tool executions that are running right now (including ones whose stop is not yet confirmed)."""
+        return {"workers": [w.public() for w in hub(request).workers.alive()]}
 
     @app.post("/api/runs/{run_id}/decide-all")
     async def run_decide_all(run_id: str, payload: SessionDecision, request: Request) -> dict[str, Any]:
@@ -413,8 +448,12 @@ def register_v3_routes(app: FastAPI, services: Callable[[Request], Any], rid: Ca
             candidate = f"{stem} ({n}).{ext}" if dot else f"{name} ({n})"
             n += 1
         target = h.guard.resolve(f"uploads/{candidate}", write=True, must_exist=False)
-        with open(target.path, "xb") as fh:
-            fh.write(body)
+        from .execution import write_new_file
+
+        try:
+            write_new_file(target.path, target.virtual, body)  # the owner's own upload into the uploads folder
+        except ToolError as exc:
+            raise _tool_error(exc) from None
         try:
             doc = await asyncio.to_thread(h.index.ensure, target)
         except ToolError as exc:

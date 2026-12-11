@@ -292,6 +292,70 @@ _V5_SCHEMA = """
 """
 
 
+_RUN_COLUMNS_V5 = _RUN_COLUMNS + (", engine_json, report_json, pause_requested, paused_reason, resume_count,"
+                                  " provider_calls, tokens, rounds")
+
+
+def _migration_v6(conn: sqlite3.Connection) -> None:
+    """0.5: 'stopping' state (cancellation requested, not yet confirmed), objective-level outcomes, durable
+    operation identifiers and a write-ahead log of side effects for crash reconciliation. Existing rows kept."""
+    conn.execute("CREATE TEMP TABLE _keep_run_events AS SELECT * FROM run_events")
+    conn.execute(
+        "CREATE TABLE runs_v6 ("
+        " id TEXT PRIMARY KEY, session_id TEXT, request_id TEXT,"
+        " state TEXT NOT NULL CHECK (state IN ('pending', 'planning', 'awaiting_approval', 'executing',"
+        "  'verifying', 'paused', 'stopping', 'completed', 'failed', 'cancelled')),"
+        " goal TEXT NOT NULL, plan_json TEXT, input_mode TEXT, language TEXT, error_code TEXT,"
+        " action_count INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,"
+        " finished_at TEXT, engine_json TEXT, report_json TEXT, pause_requested INTEGER NOT NULL DEFAULT 0,"
+        " paused_reason TEXT, resume_count INTEGER NOT NULL DEFAULT 0, provider_calls INTEGER NOT NULL DEFAULT 0,"
+        " tokens INTEGER NOT NULL DEFAULT 0, rounds INTEGER NOT NULL DEFAULT 0,"
+        " outcome TEXT, outcome_json TEXT, cancel_requested_at TEXT, cancel_confirmed_at TEXT)")
+    conn.execute(f"INSERT INTO runs_v6 ({_RUN_COLUMNS_V5}) SELECT {_RUN_COLUMNS_V5} FROM runs")
+    conn.execute("DROP TABLE runs")
+    conn.execute("ALTER TABLE runs_v6 RENAME TO runs")
+    conn.execute("CREATE INDEX idx_runs_session ON runs(session_id, created_at)")
+    conn.execute("CREATE INDEX idx_runs_state ON runs(state)")
+    conn.execute("DELETE FROM run_events")
+    conn.execute("INSERT INTO run_events SELECT * FROM _keep_run_events")
+    conn.execute("DROP TABLE _keep_run_events")
+    # Outcomes of runs that finished before 0.5 are not re-derived: they stay NULL (shown as "not assessed").
+    for stmt in _statements(_V6_SCHEMA):
+        conn.execute(stmt)
+
+
+_V6_SCHEMA = """
+    CREATE TABLE operations (
+        op_id TEXT PRIMARY KEY,
+        run_id TEXT,
+        approval_id TEXT,
+        tool TEXT NOT NULL,
+        signature TEXT,
+        mutating INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL CHECK (status IN ('started', 'succeeded', 'failed', 'cancelled', 'interrupted')),
+        outcome TEXT CHECK (outcome IN ('done', 'not_done', 'partial', 'unknown')),
+        result_json TEXT,
+        error_code TEXT,
+        started_at TEXT NOT NULL,
+        finished_at TEXT,
+        reconciliation_json TEXT
+    );
+    CREATE INDEX idx_operations_run ON operations(run_id);
+    CREATE INDEX idx_operations_status ON operations(status);
+    CREATE TABLE effect_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        op_id TEXT,
+        kind TEXT NOT NULL,
+        intent_json TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('intent', 'done', 'failed', 'blocked', 'reconciled_done',
+                                                 'reconciled_not_done', 'unknown')),
+        created_at TEXT NOT NULL,
+        finished_at TEXT
+    );
+    CREATE INDEX idx_effect_log_op ON effect_log(op_id);
+    CREATE INDEX idx_effect_log_status ON effect_log(status)
+"""
+
 # Each entry is one migration (SQL script or callable). Never edit a released migration; append a new one.
 MIGRATIONS: list[str | Callable[[sqlite3.Connection], None]] = [
     # v1 - release 0.1
@@ -397,6 +461,8 @@ MIGRATIONS: list[str | Callable[[sqlite3.Connection], None]] = [
     _migration_v4,
     # v5 - 0.4: resumable runs, approval results, per-tool permissions, watched folders, vectors, source dates
     _migration_v5,
+    # v6 - 0.5: 'stopping' state, run outcomes, operation identifiers and side-effect write-ahead log
+    _migration_v6,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

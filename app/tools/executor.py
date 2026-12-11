@@ -39,7 +39,10 @@ def execute_tool(
     lang: str = "en",
     approved: bool = False,
     preview: Any = None,
+    on_commit: Any = None,
 ) -> dict[str, Any]:
+    """on_commit(conn, result): for transactional tools, runs inside the tool's transaction right before COMMIT
+    (0.5: the operation's 'succeeded' record commits atomically with the change)."""
     extra = {"services": services, "request_id": request_id, "run_id": run_id, "cancel": cancel, "lang": lang,
              "db": db, "approved": approved, "preview": preview}
     if not spec.transactional:
@@ -59,7 +62,10 @@ def execute_tool(
                     if row is not None:
                         if row["request_hash"] != fingerprint:
                             raise ToolError("idempotency_conflict")
-                        return json.loads(row["result"])
+                        replay = json.loads(row["result"])
+                        if on_commit is not None:
+                            on_commit(conn, replay)
+                        return replay
                 ctx = ToolContext(conn=conn, settings=settings, clock=clock, session_id=session_id,
                                   external_provider=external_provider, **extra)
                 result = spec.handler(ctx, args)
@@ -69,6 +75,8 @@ def execute_tool(
                         " VALUES (?, ?, ?, ?)",
                         (key, fingerprint, canonical_json(result), iso(clock())),
                     )
+                if on_commit is not None:
+                    on_commit(conn, result)
                 return result
         except (TransientToolError, sqlite3.OperationalError):
             if attempt + 1 < attempts:

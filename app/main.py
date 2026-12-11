@@ -184,6 +184,8 @@ def create_app(
                     desktop_backend=desktop_backend, browser_factory=browser_factory,
                     search_transport=search_transport, capture_backend=capture_backend)
     approvals.hub = hub
+    # 0.5: operations a crash interrupted are reconciled against the disk before anything else runs
+    hub.recover_operations(lambda tool: bool(registry.get(tool) is not None and registry.get(tool).transactional))
     services = Services(
         settings=settings, db=db, auth=auth, registry=registry, providers=providers, store=store,
         audit=audit, approvals=approvals, budget=budget, usage=usage,
@@ -318,12 +320,13 @@ def create_app(
                     language=None if reply_language in (None, "auto") else reply_language)
         token = s.hub.stop.token(run_id)
         try:
-            outcome = await s.orchestrator.run_turn(
-                session_id=session_id, request_id=rid, user_message=payload.message,
-                history=history, idempotency_key=idempotency_key,
-                reply_language=None if reply_language in (None, "auto") else reply_language,
-                run_id=run_id, cancel=token,
-            )
+            with s.hub.workers.driving(run_id):
+                outcome = await s.orchestrator.run_turn(
+                    session_id=session_id, request_id=rid, user_message=payload.message,
+                    history=history, idempotency_key=idempotency_key,
+                    reply_language=None if reply_language in (None, "auto") else reply_language,
+                    run_id=run_id, cancel=token,
+                )
         except ProviderFailure as failure:
             runs.transition(run_id, "failed", error_code=failure.code, strict=False)
             s.orchestrator.store_report(run_id, None)

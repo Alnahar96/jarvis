@@ -24,6 +24,7 @@ import asyncio
 import json
 import logging
 import time
+import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -39,6 +40,7 @@ from .config import Settings
 from .db import Database
 from .i18n import detect_language, t
 from .memory.service import MemoryService
+from .permissions.cancel import CancelToken
 from .policy import Decision, TurnContext, evaluate
 from .prompts import ENGINE_RULES, build_system_prompt, engine_block
 from .replies import format_tool_result
@@ -124,6 +126,7 @@ class ActionRecord:
     error_code: str | None = None
     approval: dict[str, Any] | None = None
     agent: str | None = None
+    op_id: str | None = None
 
     def public(self) -> dict[str, Any]:
         data = {
@@ -405,18 +408,15 @@ class Orchestrator:
         return await self.resume(run_id, reason="approval", request_id=request_id)
 
     def _settle_after_approvals(self, run_id: str) -> str:
-        """Without a model continuation (offline grammar): the decisions decide the final state."""
+        """Without a model continuation (offline grammar): assess the objective after the decisions (0.5)."""
         runs = self.hub.runs
-        with self.db.read() as conn:
-            failed = conn.execute("SELECT error_code FROM pending_actions WHERE run_id = ? AND status = 'approved'"
-                                  " AND action_status = 'error' ORDER BY decided_at DESC LIMIT 1",
-                                  (run_id,)).fetchone()
-        if failed is not None:
-            runs.transition(run_id, "failed", error_code=failed["error_code"] or "action_failed", strict=False)
-        else:
+        verdict, _ = self._assess(run_id, None, cancelled=False)
+        if verdict == "COMPLETED":
             runs.transition(run_id, "completed", strict=False)
+        else:
+            runs.transition(run_id, "failed", error_code=verdict.lower(), strict=False)
         self.store_report(run_id, None)
-        return runs.state(run_id) or "completed"
+        return runs.state(run_id) or "failed"
 
     async def resume(self, run_id: str, *, reason: str, request_id: str,
                      session_id: str | None = None) -> tuple[TurnOutcome, str]:
@@ -441,7 +441,7 @@ class Orchestrator:
             raise AppError(409, "run_not_resumable") from None
         if state.loop is not None:
             self._apply_decisions(run_id, state.loop)
-            self._apply_interrupted(state.loop)
+            self._apply_interrupted(state.loop, run_id)
             for seen in state.loop.seen.values():  # the owner intervened: earlier refusals may not apply any more
                 seen["failed"] = 0
             state.loop.failed_rounds = 0
@@ -450,7 +450,8 @@ class Orchestrator:
         token = hub.stop.token(run_id)
         self._driving.add(run_id)
         try:
-            outcome = await self.drive(state, run_id=run_id, request_id=request_id, cancel=token)
+            with hub.workers.driving(run_id):
+                outcome = await self.drive(state, run_id=run_id, request_id=request_id, cancel=token)
         except ProviderFailure as failure:
             runs.transition(run_id, "failed", error_code=failure.code, strict=False)
             self.store_report(run_id, None)
@@ -488,6 +489,9 @@ class Orchestrator:
             elif row is not None and row["status"] == "approved":
                 status = row["action_status"] or "error"
                 code = row["error_code"] if status != "ok" else None
+                if row["action_status"] is None:  # claimed, but no result was recorded (crash during execution)
+                    op = self.hub.journal.get(f"op_ap_{row['id']}") if self.hub is not None else None
+                    code = "not_executed_interrupted" if op is None else "interrupted_unknown_outcome"
                 if row["result_json"]:
                     try:
                         output = json.loads(row["result_json"])
@@ -500,6 +504,11 @@ class Orchestrator:
 
                     output = redact_secrets(output)
             sig = signature(result.name, result.arguments)
+            if code in ("interrupted_unknown_outcome", "interrupted_partially_done"):
+                loop.uncertain[sig] = "partial" if code == "interrupted_partially_done" else "unknown"
+                spec_ = self.registry.get(result.name)
+                if spec_ is not None and spec_.category == "desktop":
+                    loop.uncertain_desktop = True
             seen = loop.seen.setdefault(sig, {"ok": 0, "failed": 0})
             if status == "ok":
                 seen["ok"] += 1
@@ -513,54 +522,178 @@ class Orchestrator:
                                           status=status, output=output, error_code=code))  # type: ignore[arg-type]
         loop.rounds[-1] = RoundTrace(calls=last.calls, results=tuple(new_results), text=last.text, meta=last.meta)
 
-    @staticmethod
-    def _apply_interrupted(loop: LoopState) -> None:
-        """Calls that were executing when the application stopped: outcome unknown, tell the model so."""
+    def _apply_interrupted(self, loop: LoopState, run_id: str | None = None) -> None:
+        """Calls that were in flight when the application stopped (0.5: deterministic, from the operation journal
+        and the reconciled side effects - never re-executed):
+        - finished before the crash      -> the stored result;
+        - never started                  -> not executed (the model may propose it again normally);
+        - interrupted, effects verified  -> done / not done;
+        - interrupted, partial / unknown -> reported as uncertain; repeating it needs a fresh approval."""
         if not loop.in_flight:
             return
-        trace = round_from(loop.in_flight[0])
-        results = tuple(ToolResult(call_id=str(c.id), name=c.name if isinstance(c.name, str) else "invalid",
-                                   arguments=c.arguments if isinstance(c.arguments, dict) else {}, status="error",
-                                   error_code="interrupted_unknown_outcome") for c in trace.calls)
-        loop.rounds.append(RoundTrace(calls=trace.calls, results=results, text=trace.text, meta=trace.meta))
+        entry = loop.in_flight[0]
+        trace = round_from(entry)
+        op_ids = list(entry.get("op_ids") or [])
+        journal = self.hub.journal if self.hub is not None else None
+        results: list[ToolResult] = []
+        uncertain: list[str] = []
+        for i, c in enumerate(trace.calls):
+            name = c.name if isinstance(c.name, str) else "invalid"
+            arguments = c.arguments if isinstance(c.arguments, dict) else {}
+            sig = signature(c.name, c.arguments)
+            op = journal.get(op_ids[i]) if (journal is not None and i < len(op_ids)) else None
+            output: Any = None
+            if op is None:
+                status, code = ("error", "not_executed_interrupted") if op_ids else \
+                    ("error", "interrupted_unknown_outcome")  # a 0.4 checkpoint without operation ids
+                if not op_ids:
+                    loop.uncertain[sig] = "unknown"
+            elif op["status"] == "succeeded":
+                status, code = "ok", None
+                output = json.loads(op["result_json"]) if op["result_json"] else None
+                loop.seen.setdefault(sig, {"ok": 0, "failed": 0})["ok"] += 1
+            elif op["status"] in ("failed", "cancelled"):
+                status, code = "error", op["error_code"] or "tool_failed"
+                detail = json.loads(op["result_json"]) if op["result_json"] else None
+                if isinstance(detail, dict) and detail.get("outcome") in ("partial", "unknown"):
+                    output = detail
+                    loop.uncertain[sig] = detail["outcome"]
+            else:
+                outcome = op["outcome"] or "unknown"
+                recon = json.loads(op["reconciliation_json"]) if op.get("reconciliation_json") else {}
+                if outcome == "done":
+                    status, code = "ok", None
+                    output = {"reconciled": True, "verified": True, "effects": recon.get("effects", []),
+                              "note": "Finished before the interruption; the result was verified on disk."}
+                    loop.seen.setdefault(sig, {"ok": 0, "failed": 0})["ok"] += 1
+                elif outcome == "not_done":
+                    status, code = "error", "not_executed_interrupted"
+                else:
+                    status = "error"
+                    code = "interrupted_partially_done" if outcome == "partial" else "interrupted_unknown_outcome"
+                    output = {"outcome": outcome, "effects": recon.get("effects", [])}
+                    loop.uncertain[sig] = outcome
+            spec = self.registry.get(name)
+            if sig in loop.uncertain and spec is not None and spec.category == "desktop":
+                loop.uncertain_desktop = True
+            if sig in loop.uncertain:
+                uncertain.append(name)
+            results.append(ToolResult(call_id=str(c.id), name=name, arguments=arguments, status=status,  # type: ignore[arg-type]
+                                      output=output, error_code=code))
+            op_key = op_ids[i] if i < len(op_ids) else None
+            if run_id and self.hub is not None and not self._has_tool_event(run_id, op_key):
+                detail = {"round": loop.round_no, "after_restart": True, "op": op_key}
+                if code:
+                    detail["error"] = code
+                if isinstance(output, dict) and output.get("verified") is not None:
+                    detail["verified"] = output.get("verified")
+                self.hub.runs.event(run_id, "tool", agent=loop.agent, tool=name, status=status, detail=detail,
+                                    count_action=True)
+            loop.actions.append({"tool": name, "status": status, "error_code": code, "round": loop.round_no,
+                                 "after_restart": True, "artifacts": artifacts_of(name, output) if status == "ok" else []})
+        loop.rounds.append(RoundTrace(calls=trace.calls, results=tuple(results), text=trace.text, meta=trace.meta))
         loop.round_no += 1
         loop.in_flight = []
-        names = ", ".join(sorted({r.name for r in results}))[:200]
-        loop.notes.append(f"The application stopped while these calls were running: {names}. Their outcome is "
-                          "unknown. Check the current state with read-only tools before repeating anything.")
+        if uncertain:
+            names = ", ".join(sorted(set(uncertain)))[:200]
+            loop.notes.append(f"The application stopped while these calls were running: {names}. Their effect is "
+                              "uncertain (partly done or unknown). Inspect the current state with read-only tools. "
+                              "Repeating them needs a fresh approval from the owner.")
+        else:
+            loop.notes.append("The application was restarted. Calls that had finished keep their results; calls "
+                              "that never started were not executed.")
+
+    def _has_tool_event(self, run_id: str, op_id: str | None) -> bool:
+        if not op_id:
+            return False
+        with self.db.read() as conn:
+            row = conn.execute("SELECT 1 FROM run_events WHERE run_id = ? AND kind = 'tool' AND detail LIKE ?",
+                               (run_id, f'%"op": "{op_id}"%')).fetchone()
+        return row is not None
 
     def finalize(self, run_id: str, outcome: TurnOutcome, token: Any) -> str:
-        """Final (or waiting) run state after a request segment. Only tool results decide, never the wording."""
+        """Lifecycle state and objective-level outcome after a request segment (0.5).
+
+        The lifecycle state says whether the run is still going; the outcome (outcome.Assessor) says whether the
+        owner's objective was achieved, from checked evidence. A run is 'completed' only with outcome COMPLETED;
+        PARTIALLY_COMPLETED / FAILED / BLOCKED / UNKNOWN_OUTCOME end as 'failed' with the outcome as error code.
+        Cancellation is two-phase: 'stopping' until every worker of the run has really ended, then 'cancelled'."""
         runs = self.hub.runs
-        if (token is not None and token.cancelled) or outcome.error_code == "cancelled":
-            state, code = "cancelled", (getattr(token, "reason", None) or "cancelled")
-        elif outcome.awaiting:
-            state, code = "awaiting_approval", None
-        elif outcome.paused:
+        if (token is not None and token.cancelled) or outcome.error_code in ("cancelled", "emergency_stop"):
+            reason = getattr(token, "reason", None) or outcome.error_code or "cancelled"
+            if runs.state(run_id) not in TERMINAL_STATES:
+                runs.request_cancel(run_id, reason)
+            self._assess(run_id, outcome, cancelled=True)
+            self.hub.confirm_if_stopping(run_id)
+            final = runs.state(run_id) or "stopping"
+            if final in TERMINAL_STATES:
+                self.store_report(run_id, outcome.reply)
+            return final
+        if outcome.awaiting:
+            if runs.state(run_id) in ("planning", "paused"):
+                runs.transition(run_id, "executing", strict=False)
+            runs.transition(run_id, "awaiting_approval", strict=False)
+            return runs.state(run_id) or "awaiting_approval"
+        if outcome.paused:
             if runs.state(run_id) == "planning":
                 runs.transition(run_id, "executing", strict=False)
             runs.pause(run_id, outcome.paused)
             return runs.state(run_id) or "paused"
-        elif outcome.partial or outcome.error_code:
-            state, code = "failed", outcome.error_code
-        else:
-            ok, errors = self._run_tool_results(run_id)
-            if errors and not ok:
-                state, code = "failed", errors[0] or "no_action_succeeded"
-            else:
-                state, code = "completed", None
-        if runs.state(run_id) in ("planning", "paused") and state in ("awaiting_approval", "completed", "failed"):
+        verdict, detail = self._assess(run_id, outcome, cancelled=False)
+        state = "completed" if verdict == "COMPLETED" else "failed"
+        code = None if state == "completed" else (outcome.error_code or verdict.lower())
+        if runs.state(run_id) in ("planning", "paused"):
             runs.transition(run_id, "executing", strict=False)
         runs.transition(run_id, state, error_code=code, strict=False)
-        if runs.state(run_id) not in ("completed", "failed", "cancelled", "awaiting_approval"):
+        if runs.state(run_id) not in TERMINAL_STATES and runs.state(run_id) != "stopping":
             runs.transition(run_id, "failed", error_code=code or "invalid_state", strict=False)
         final = runs.state(run_id) or state
         if final in TERMINAL_STATES:
             report = self.store_report(run_id, outcome.reply)
-            files = (report or {}).get("artifacts") or []
-            if files and outcome.reply is not None:
-                outcome.reply = f"{outcome.reply}\n\n{t(self._run_lang(run_id), 'report_files', files=', '.join(files[:8]))}"
+            if outcome.reply is not None:
+                outcome.reply = self._outcome_footer(run_id, outcome.reply, verdict, detail, report)
         return final
+
+    def _assess(self, run_id: str, outcome: TurnOutcome | None, *, cancelled: bool) -> tuple[str, dict[str, Any]]:
+        from .outcome import Assessor
+
+        runs = self.hub.runs
+        row = runs.row(run_id) or {}
+        full = runs.get(run_id) or {}
+        state = None
+        if row.get("engine_json"):
+            try:
+                state = EngineState.from_json(json.loads(row["engine_json"]))
+            except (ValueError, KeyError, TypeError):
+                state = None
+        parsed = parse_command(row.get("goal") or "")
+        grammar = [name for name, _ in parsed.calls] if parsed.calls else None
+        def strong(tool: str) -> bool:
+            spec = self.registry.get(tool)
+            return bool(spec is not None and spec.transactional)
+
+        self.hub.extras.setdefault("registry", self.registry)
+        verdict, detail = Assessor(self.hub, strong).assess(
+            row, full.get("events", []), state, cancelled=cancelled,
+            error_code=outcome.error_code if outcome is not None else row.get("error_code"),
+            reply=outcome.reply if outcome is not None else None, grammar_calls=grammar)
+        runs.set_outcome(run_id, verdict, detail)
+        return verdict, detail
+
+    def _outcome_footer(self, run_id: str, reply: str, verdict: str, detail: dict[str, Any],
+                        report: dict[str, Any] | None) -> str:
+        """The checked outcome is appended to the reply: the model's wording can never claim more."""
+        lang = self._run_lang(run_id)
+        lines = [reply] if reply else []
+        files = (report or {}).get("artifacts") or []
+        if files:
+            lines.append(t(lang, "report_files", files=", ".join(files[:8])))
+        if verdict != "COMPLETED":
+            line = t(lang, f"outcome_{verdict}")
+            if detail.get("unfinished"):
+                line += " " + t(lang, "outcome_open", items="; ".join(detail["unfinished"][:4]))
+            lines.append(line)
+        return "\n\n".join(lines)
 
     def _run_lang(self, run_id: str) -> str:
         state = self.hub.runs.load_engine(run_id)
@@ -595,6 +728,8 @@ class Orchestrator:
             except (ValueError, KeyError, TypeError):
                 state = None
         report = build_report(row, full.get("events", []), state, reply)
+        report["outcome"] = row.get("outcome")
+        report["outcome_detail"] = json.loads(row["outcome_json"]) if row.get("outcome_json") else None
         runs.set_report(run_id, report)
         runs.event(run_id, "report", status=row["state"], detail={"actions": report["actions"],
                                                                   "artifacts": len(report["artifacts"])})
@@ -827,11 +962,14 @@ class Orchestrator:
                 return done((response.text or "").strip(), "provider")
 
             calls = response.tool_calls
+            # 0.5: every proposed call gets a durable operation id before anything runs; the checkpoint below
+            # links calls to operations, so a restart can tell executed, unexecuted and uncertain calls apart.
+            op_ids = ["op_" + uuid.uuid4().hex[:16] for _ in calls]
             if persistent:  # restart safety: what is running right now
                 from .engine import round_to
 
-                loop.in_flight = [round_to(RoundTrace(calls=calls, results=(), text=response.text,
-                                                      meta=response.meta))]
+                loop.in_flight = [{**round_to(RoundTrace(calls=calls, results=(), text=response.text,
+                                                         meta=response.meta)), "op_ids": op_ids}]
                 save()
             round_no = loop.round_no
             round_results: list[ToolResult] = []
@@ -858,9 +996,22 @@ class Orchestrator:
                 elif persistent and name == "update_plan" and loop.replans >= settings.engine_max_replans:
                     record = self._deny(call, round_no, "replan_limit", request_id, config.agent)
                 else:
+                    force = None
+                    if spec is not None and spec.mutating and sig in loop.uncertain:
+                        force = "uncertain_repeat"      # may already have happened: fresh approval required
+                    elif spec is not None and spec.mutating and loop.uncertain_desktop and spec.category == "desktop":
+                        force = "uncertain_desktop"     # the screen may not be in the state the model assumes
                     record = await self._handle_call(call, round_no, index, session_id, request_id,
                                                      idempotency_key, turn, lang, config.agent, run_id=run_id,
-                                                     cancel=cancel)
+                                                     cancel=cancel, op_id=op_ids[index], force_confirm=force,
+                                                     signature=sig)
+                    if record.status == "ok" and force is not None:
+                        loop.uncertain.pop(sig, None)
+                if record.status == "error" and isinstance(record.result, dict) and \
+                        record.result.get("outcome") in ("partial", "unknown"):
+                    loop.uncertain[sig] = record.result["outcome"]
+                    if spec is not None and spec.category == "desktop":
+                        loop.uncertain_desktop = True
                 actions.append(record)
                 found = artifacts_of(record.tool, record.result) if record.status == "ok" else []
                 if engine is not None:
@@ -1008,6 +1159,8 @@ class Orchestrator:
             return
         runs = self.hub.runs
         detail: dict[str, Any] = {"round": record.round}
+        if record.op_id:
+            detail["op"] = record.op_id
         if record.error_code:
             detail["error"] = record.error_code
         if record.approval:
@@ -1039,6 +1192,9 @@ class Orchestrator:
         *,
         run_id: str | None = None,
         cancel: Any = None,
+        op_id: str | None = None,
+        force_confirm: str | None = None,
+        signature: str | None = None,
     ) -> ActionRecord:
         verdict = evaluate(call.name, call.arguments, self.registry, turn)
         if verdict.decision is Decision.DENY:
@@ -1046,51 +1202,96 @@ class Orchestrator:
         spec, args = verdict.spec, verdict.args
         assert spec is not None and args is not None
 
-        if verdict.decision is Decision.CONFIRM:
+        if verdict.decision is Decision.CONFIRM or force_confirm is not None:
+            reason = verdict.reason if verdict.decision is Decision.CONFIRM else force_confirm
             try:
                 approval = await asyncio.to_thread(
                     self.approvals.create, session_id=session_id, request_id=request_id, spec=spec, args=args,
-                    lang=lang, reason=verdict.reason, run_id=run_id, external_provider=self.provider.external,
+                    lang=lang, reason=reason, run_id=run_id, external_provider=self.provider.external,
                 )
             except ToolError as exc:
                 self.audit.record(event_type="tool_call", status="error", request_id=request_id,
                                   tool=spec.name, error_code=exc.code, agent=agent)
                 return ActionRecord(call.id, spec.name, "error", round_no, error_code=exc.code, agent=agent)
             self.audit.record(event_type="tool_call", status="pending_approval", request_id=request_id,
-                              tool=spec.name, error_code=None if verdict.reason == "confirmation_required" else verdict.reason,
+                              tool=spec.name, error_code=None if reason == "confirmation_required" else reason,
                               agent=agent)
             return ActionRecord(call.id, spec.name, "pending_approval", round_no, approval=approval, agent=agent)
 
+        from .execution import OpContext, bind, fault
+
+        hub = self.hub
+        journal = hub.journal if hub is not None else None
+        workers = hub.workers if hub is not None else None
+        op_id = op_id or "op_" + uuid.uuid4().hex[:16]
+        if journal is not None:
+            journal.start(op_id, run_id=run_id, tool=spec.name, signature=signature, mutating=spec.mutating)
         key = None
         if spec.mutating and idempotency_key:
             key = f"{idempotency_key}:{agent or 'main'}:{round_no}:{index}"
         kwargs = dict(settings=self.settings, clock=self.clock, session_id=session_id, idempotency_key=key,
                       external_provider=self.provider.external, services=self.hub, request_id=request_id,
                       run_id=run_id, lang=lang)
+        ctx = OpContext(op_id=op_id, tool=spec.name, run_id=run_id, token=None, journal=journal)
         try:
             if spec.transactional:
-                output = execute_tool(self.db, spec, args, cancel=cancel, **kwargs)
+                # Database-only tools: the change and its 'succeeded' record commit in one transaction.
+                def committed(conn: Any, result: Any) -> None:
+                    fault("before_success_record", spec.name)
+                    if journal is not None:
+                        journal.finish(op_id, "succeeded", result=result, conn=conn)
+
+                with bind(ctx):
+                    output = execute_tool(self.db, spec, args, cancel=cancel, on_commit=committed, **kwargs)
             else:
-                call_token = cancel.child() if cancel is not None else None
-                try:
+                call_token = cancel.child() if cancel is not None else CancelToken(run_id)
+                ctx.token = call_token
+                if workers is not None:
+                    output = await workers.run_async(
+                        lambda: execute_tool(self.db, spec, args, cancel=call_token, **kwargs), ctx=ctx,
+                        timeout_s=spec.timeout_s, outer=cancel, grace_s=self.settings.cancel_grace_s)
+                else:  # no service hub (unit tests of the bare orchestrator)
                     output = await asyncio.wait_for(
                         asyncio.to_thread(execute_tool, self.db, spec, args, cancel=call_token, **kwargs),
                         timeout=spec.timeout_s)
-                except TimeoutError:
-                    if call_token is not None:
-                        call_token.cancel("tool_timeout")
-                    raise ToolError("tool_timeout") from None
-        except ToolError as exc:
+                fault("before_success_record", spec.name)
+                if journal is not None:
+                    journal.finish(op_id, "succeeded", result=output)
+        except (ToolError, TimeoutError) as exc:
+            code = exc.code if isinstance(exc, ToolError) else "tool_timeout"
+            detail = self._effects_outcome(op_id, exc) if (journal is not None and spec.mutating) else None
+            if journal is not None:
+                journal.finish(op_id, "cancelled" if code in ("cancelled", "emergency_stop", "tool_timeout")
+                               else "failed", error_code=code, result=detail)
             self.audit.record(event_type="tool_call", status="error", request_id=request_id,
-                              tool=spec.name, error_code=exc.code, agent=agent)
-            return ActionRecord(call.id, spec.name, "error", round_no, error_code=exc.code, agent=agent)
+                              tool=spec.name, error_code=code, agent=agent)
+            return ActionRecord(call.id, spec.name, "error", round_no, error_code=code, agent=agent, result=detail,
+                                op_id=op_id)
         except Exception:
             log.exception("tool %s failed unexpectedly", spec.name)
+            detail = self._effects_outcome(op_id, None) if (journal is not None and spec.mutating) else None
+            if journal is not None:
+                journal.finish(op_id, "failed", error_code="tool_failed", result=detail)
             self.audit.record(event_type="tool_call", status="error", request_id=request_id,
                               tool=spec.name, error_code="tool_failed", agent=agent)
-            return ActionRecord(call.id, spec.name, "error", round_no, error_code="tool_failed", agent=agent)
+            return ActionRecord(call.id, spec.name, "error", round_no, error_code="tool_failed", agent=agent,
+                                result=detail, op_id=op_id)
         self.audit.record(event_type="tool_call", status="ok", request_id=request_id, tool=spec.name, agent=agent)
-        return ActionRecord(call.id, spec.name, "ok", round_no, result=output, agent=agent)
+        return ActionRecord(call.id, spec.name, "ok", round_no, result=output, agent=agent, op_id=op_id)
+
+    def _effects_outcome(self, op_id: str, exc: Any) -> dict[str, Any] | None:
+        """For a failed or stopped mutating call: did any side effect happen before it ended? (0.5)"""
+        effects = self.hub.journal.effects(op_id)
+        done = sum(1 for e in effects if e["status"] == "done")
+        running = sum(1 for e in effects if e["status"] == "intent")
+        unconfirmed = isinstance(exc, ToolError) and exc.detail.get("confirmed") is False
+        if not done and not running and not unconfirmed:
+            return None
+        outcome = "unknown" if (running or unconfirmed) else "partial"
+        return {"outcome": outcome, "effects_done": done, "effects_in_progress": running,
+                "stop_confirmed": not unconfirmed,
+                "note": "Some changes may already have happened. Check the current state with read-only tools; "
+                        "repeating this call needs a fresh approval from the owner."}
 
 
 def _carries_untrusted(result: dict[str, Any]) -> bool:

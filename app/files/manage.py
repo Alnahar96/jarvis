@@ -22,6 +22,8 @@ from typing import Any
 from ..db import Database
 from ..permissions.paths import PathGuard, Resolved
 from ..tool_errors import ToolError
+from ..execution import check_cancelled, fault, file_intent, perform
+from ..permissions.cancel import Cancelled
 from ..util import Clock, canonical_json, iso, sha256_hex
 from .extract import kind_for
 from .index import sha256_file
@@ -243,6 +245,7 @@ class FileManager:
                 break
             try:
                 undo, digest = self._apply(op, batch_id)
+                fault("batch_op_done")
                 verified = self._verify(op, digest)
                 if not verified:
                     raise ToolError("verification_failed")
@@ -251,6 +254,10 @@ class FileManager:
             except ToolError as exc:
                 self._journal(batch_id, run_id, op, "failed", error=exc.code)
                 failed = {"index": index, "op": op.public(), "error": exc.code}
+                break
+            except Cancelled:
+                self._journal(batch_id, run_id, op, "failed", error="cancelled")
+                failed = {"index": index, "op": op.public(), "error": "cancelled"}
                 break
             except OSError as exc:
                 self._journal(batch_id, run_id, op, "failed", error=type(exc).__name__)
@@ -261,10 +268,14 @@ class FileManager:
                 "undo_available": bool(done) and any(d["op"] != "trash" for d in done)}
 
     def _apply(self, op: Op, batch_id: str) -> tuple[dict[str, Any] | None, str | None]:
+        """One operation. The visible change is a single atomic step (mkdir, os.replace, send2trash) that runs
+        through execution.perform: refused after cancellation, intent logged before (with expected hashes) and
+        marked done after, so an interrupted change can be reconciled against the disk (0.5)."""
         if op.op == "mkdir":
             target = self.guard.resolve(op.dst or "", write=True, must_exist=False)
             self.guard.recheck_before_write(target)
-            target.path.mkdir()
+            perform("file_mkdir", file_intent("file_mkdir", path=target.path, virtual=target.virtual),
+                    target.path.mkdir)
             return {"rmdir": target.virtual}, None
         if op.op in ("copy", "move", "rename"):
             source = self.guard.resolve(op.src or "", write=op.op != "copy")
@@ -272,35 +283,62 @@ class FileManager:
             self.guard.recheck_before_write(target)
             if os.path.lexists(target.path) and not op.overwrite:
                 raise ToolError("target_exists")
+            check_cancelled()
             backup = self._backup(target, batch_id) if os.path.lexists(target.path) else None
             digest = sha256_file(source.path) if source.path.is_file() else None
             if op.op == "copy":
-                if source.path.is_dir():
-                    shutil.copytree(source.path, target.path, symlinks=True)
-                else:
-                    shutil.copy2(source.path, target.path)
+                # Copy into a temporary name next to the target, then one atomic rename: the target either does
+                # not exist yet or is complete (a crash can never leave a half-copied file under its name).
+                tmp = target.path.with_name(f".{target.path.name}.jarvis-tmp-{uuid.uuid4().hex[:6]}")
+                try:
+                    if source.path.is_dir():
+                        shutil.copytree(source.path, tmp, symlinks=True)  # effect-ok: temporary name, renamed below
+                    else:
+                        shutil.copy2(source.path, tmp)  # effect-ok: temporary name, renamed below
+                    perform("file_copy", file_intent("file_copy", path=target.path, virtual=target.virtual,
+                                                     content_sha256=digest, tmp=tmp),
+                            lambda: os.replace(tmp, target.path))
+                finally:
+                    if os.path.lexists(tmp):
+                        _remove_tmp(tmp)
                 return {"trash_copy": target.virtual, "sha256": digest, "restore": backup}, digest
-            os.replace(source.path, target.path) if not source.path.is_dir() else shutil.move(source.path, target.path)
+
+            def move() -> None:
+                if source.path.is_dir():
+                    shutil.move(source.path, target.path)
+                else:
+                    os.replace(source.path, target.path)
+
+            perform("file_move", file_intent("file_move", src=source.path, dst=target.path, virtual=target.virtual),
+                    move)
             return {"move_back": [target.virtual, source.virtual], "restore": backup}, digest
         if op.op == "trash":
             from send2trash import send2trash
 
             source = self.guard.resolve(op.src or "", write=True)
-            send2trash(str(source.path))
+            perform("file_trash", {"path": str(source.path), "virtual": source.virtual},
+                    lambda: send2trash(str(source.path)))
             return None, None
         if op.op == "write":
             target = self.guard.resolve(op.dst or "", write=True, must_exist=False)
             self.guard.recheck_before_write(target)
-            backup = self._backup(target, batch_id) if os.path.lexists(target.path) else None
             if os.path.lexists(target.path) and not op.overwrite:
                 raise ToolError("target_exists")
+            check_cancelled()
+            backup = self._backup(target, batch_id) if os.path.lexists(target.path) else None
             data = (op.content or "").encode("utf-8")
+            digest = hashlib.sha256(data).hexdigest()
             tmp = target.path.with_name(f".{target.path.name}.jarvis-tmp")
-            with open(tmp, "xb") as fh:  # exclusive create: never follows a planted link
-                fh.write(data)
-            os.replace(tmp, target.path)
-            return {"trash_copy": target.virtual, "sha256": hashlib.sha256(data).hexdigest(), "restore": backup}, \
-                hashlib.sha256(data).hexdigest()
+            try:
+                with open(tmp, "xb") as fh:  # effect-ok: temporary name; exclusive create never follows a planted link
+                    fh.write(data)
+                perform("file_write", file_intent("file_write", path=target.path, virtual=target.virtual,
+                                                  content_sha256=digest, tmp=tmp),
+                        lambda: os.replace(tmp, target.path))
+            finally:
+                if os.path.lexists(tmp):
+                    _remove_tmp(tmp)
+            return {"trash_copy": target.virtual, "sha256": digest, "restore": backup}, digest
         raise ToolError("unknown_operation")
 
     def _backup(self, target: Resolved, batch_id: str) -> str | None:
@@ -378,17 +416,21 @@ class FileManager:
                     original = self.guard.resolve(r["src"], write=True, must_exist=False)
                     if os.path.lexists(original.path):
                         raise ToolError("original_location_occupied")
-                    os.replace(current.path, original.path) if current.path.is_file() else shutil.move(current.path, original.path)
+                    perform("file_move", file_intent("file_move", src=current.path, dst=original.path,
+                                                     virtual=original.virtual),
+                            lambda: os.replace(current.path, original.path) if current.path.is_file()
+                            else shutil.move(current.path, original.path))
                 elif r["op"] in ("copy", "write"):
                     created = self.guard.resolve(r["dst"], write=True)
                     if created.path.is_file() and undo.get("sha256") and sha256_file(created.path) != undo["sha256"]:
                         raise ToolError("file_changed_since")
-                    send2trash(str(created.path))
+                    perform("file_trash", {"path": str(created.path), "virtual": created.virtual},
+                            lambda: send2trash(str(created.path)))
                 elif r["op"] == "mkdir":
                     folder = self.guard.resolve(r["dst"], write=True)
                     if any(folder.path.iterdir()):
                         raise ToolError("folder_not_empty")
-                    folder.path.rmdir()
+                    perform("file_trash", {"path": str(folder.path), "virtual": folder.virtual}, folder.path.rmdir)
                 else:
                     results.append({"op": r["op"], "src": r["src"], "status": "manual",
                                     "note": "restore from the recycle bin"})
@@ -397,7 +439,9 @@ class FileManager:
                 if restore:
                     target = self.guard.resolve(restore["original"], write=True, must_exist=False)
                     if not os.path.lexists(target.path):
-                        shutil.copy2(restore["backup"], target.path)
+                        perform("file_copy", file_intent("file_copy", path=target.path, virtual=target.virtual,
+                                                         content_sha256=sha256_file(Path(restore["backup"]))),
+                                lambda: shutil.copy2(restore["backup"], target.path))
                 with self.db.transaction() as conn:
                     conn.execute("UPDATE file_operations SET status = 'undone' WHERE id = ?", (r["id"],))
                 results.append({"op": r["op"], "src": r["src"], "dst": r["dst"], "status": "undone"})
@@ -405,6 +449,16 @@ class FileManager:
                 results.append({"op": r["op"], "src": r["src"], "dst": r["dst"], "status": "failed", "error": exc.code})
         return {"batch_id": batch_id, "results": results,
                 "verified": all(x["status"] in ("undone", "manual") for x in results)}
+
+
+def _remove_tmp(path: Path) -> None:
+    try:
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)  # effect-ok: our own temporary copy
+        else:
+            path.unlink()  # effect-ok: our own temporary file
+    except OSError:
+        pass
 
 
 def ops_from_json(data: list[dict[str, Any]]) -> list[Op]:

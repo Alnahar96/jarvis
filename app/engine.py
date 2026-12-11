@@ -81,6 +81,11 @@ class LoopState:
     notes: list[str] = field(default_factory=list)  # engine notes for the model (system prompt)
     in_flight: list[dict[str, Any]] = field(default_factory=list)  # calls being executed (restart safety)
     actions: list[dict[str, Any]] = field(default_factory=list)    # public action records of this loop
+    # 0.5: calls whose real outcome is uncertain (crash, partial batch, unconfirmed cancel). Repeating one of
+    # these - or any desktop action after an uncertain desktop action - needs a fresh approval.
+    uncertain: dict[str, str] = field(default_factory=dict)        # signature -> outcome (partial / unknown)
+    uncertain_desktop: bool = False
+    op_seq: int = 0
 
     @property
     def results(self) -> list[ToolResult]:
@@ -92,7 +97,8 @@ class LoopState:
                 "rounds": [round_to(r) for r in self.rounds], "round_no": self.round_no,
                 "provider_calls": self.provider_calls, "tokens": self.tokens, "untrusted": self.untrusted,
                 "seen": self.seen, "failed_rounds": self.failed_rounds, "replans": self.replans,
-                "notes": self.notes[-6:], "in_flight": self.in_flight, "actions": self.actions[-60:]}
+                "notes": self.notes[-6:], "in_flight": self.in_flight, "actions": self.actions[-60:],
+                "uncertain": self.uncertain, "uncertain_desktop": self.uncertain_desktop, "op_seq": self.op_seq}
 
     @classmethod
     def from_json(cls, d: dict[str, Any]) -> LoopState:
@@ -103,7 +109,8 @@ class LoopState:
                    untrusted=bool(d.get("untrusted")), seen=dict(d.get("seen") or {}),
                    failed_rounds=int(d.get("failed_rounds", 0)), replans=int(d.get("replans", 0)),
                    notes=list(d.get("notes") or []), in_flight=list(d.get("in_flight") or []),
-                   actions=list(d.get("actions") or []))
+                   actions=list(d.get("actions") or []), uncertain=dict(d.get("uncertain") or {}),
+                   uncertain_desktop=bool(d.get("uncertain_desktop")), op_seq=int(d.get("op_seq", 0)))
 
     def pending_approval_ids(self) -> list[str]:
         if not self.rounds:

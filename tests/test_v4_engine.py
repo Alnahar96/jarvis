@@ -82,13 +82,17 @@ def test_plan_is_recorded_and_revised_after_a_failure(tmp_path: Path) -> None:
     )
     env.app.state.services.providers._override = provider
     reply = env.b.ok("summarize uni/syllabus.pdf")
-    assert reply["run_state"] == "completed" and reply["reply"].startswith("The syllabus does not exist")
+    # 0.5 (AUDIT-001): the objective (a summary) was not achieved even though list_folder succeeded; the run
+    # ends 'failed' with outcome PARTIALLY_COMPLETED (0.4 reported 'completed').
+    assert reply["run_state"] == "failed" and reply["reply"].startswith("The syllabus does not exist")
     run = env.run(reply["run_id"])
     model_plan = run["plan"]["model_plan"]
     assert model_plan["version"] == 2 and model_plan["reason"] == "file not found"
     assert [e for e in run["events"] if e["kind"] == "replan"]
     assert "Task execution" in provider.requests[0].system  # engine rules for real models
     assert run["report"]["actions"]["failed"] == 1 and run["report"]["replans"] == 1
+    assert run["outcome"] == "PARTIALLY_COMPLETED"
+    assert any("read_document failed" in u for u in run["outcome_detail"]["unfinished"])
 
 
 def test_a_failed_call_is_not_executed_again_with_the_same_arguments(tmp_path: Path) -> None:
@@ -99,7 +103,9 @@ def test_a_failed_call_is_not_executed_again_with_the_same_arguments(tmp_path: P
     env.app.state.services.providers._override = provider
     reply = env.b.ok("read the document uni/missing.pdf")
     assert [(a["status"], a["error_code"]) for a in reply["actions"]][1] == ("denied", "repeated_failed_call")
-    assert reply["reply"] == "I could not find the file."
+    # 0.5 (AUDIT-001): nothing succeeded -> FAILED, stated after the model's own words
+    assert reply["reply"].startswith("I could not find the file.") and "Outcome: not achieved." in reply["reply"]
+    assert env.run(reply["run_id"])["outcome"] == "FAILED"
     assert "every call failed" in provider.requests[2].system  # the replan note
 
 
@@ -199,12 +205,16 @@ def test_restart_recovery_resumes_an_interrupted_run_without_repeating_steps(tmp
     assert run["state"] == "paused" and run["paused_reason"] == "interrupted" and run["resumable"] is True
     resumed = _resume(env_b, run_id, row["session_id"])
     assert resumed.status_code == 200, resumed.text
-    assert resumed.json()["run_state"] == "completed"
     request = provider_b.requests[0]
     assert [r.results[0].status for r in request.rounds] == ["ok", "error"]
-    assert request.rounds[1].results[0].error_code == "interrupted_unknown_outcome"
-    assert "application stopped" in request.system
+    # 0.5 (AUDIT-004): get_time is a database-transactional tool; its operation record shows it started but
+    # never committed, so it is known NOT to have happened (0.4 could only say "unknown outcome").
+    assert request.rounds[1].results[0].error_code == "not_executed_interrupted"
+    assert "application was restarted" in request.system
     assert env_b.b.get("/api/tasks").json()["count"] == 1  # the completed step was not repeated
+    # 0.5 (AUDIT-001): one of two attempted steps never ran -> partially completed, not 'completed'
+    assert resumed.json()["run_state"] == "failed"
+    assert env_b.run(run_id)["outcome"] == "PARTIALLY_COMPLETED"
 
 
 def test_runs_without_engine_state_still_fail_after_a_restart(tmp_path: Path) -> None:

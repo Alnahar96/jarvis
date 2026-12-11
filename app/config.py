@@ -105,6 +105,11 @@ class Settings(BaseSettings):
     engine_repeat_limit: int = Field(default=2, ge=1, le=5)  # identical successful read-only calls per run step
     engine_provider_retries: int = Field(default=1, ge=0, le=3)
     max_calls_per_round: int = Field(default=4, ge=1, le=8)
+    # 0.5 execution lifecycle: how long a cancel/timeout waits for a worker to really end before reporting
+    # "stop requested, still running"; memory cap of the child process used for hard-cancellable work.
+    cancel_grace_s: float = Field(default=3.0, ge=0.1, le=60.0)
+    isolated_memory_mb: int = Field(default=1024, ge=128, le=8192)
+    isolate_parsing: bool = True  # parse documents in a killable child process (hard cancellation, memory cap)
     max_actions_per_run: int = Field(default=25, ge=1, le=100)
     provider_timeout_s: float = Field(default=30.0, gt=0, le=60.0)
     request_deadline_s: float = Field(default=120.0, gt=0, le=600.0)

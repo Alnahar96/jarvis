@@ -17,6 +17,8 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from ..permissions.paths import PathGuard, is_protected_name
+from ..execution import check_cancelled, commit_temp_file, file_intent, perform
+from ..permissions.cancel import Cancelled
 from ..tool_errors import ToolError
 
 MAX_MEMBERS = 10_000
@@ -70,10 +72,10 @@ def create_zip(guard: PathGuard, sources: list[str], dest: str, *, cancel: Any =
                         raise ToolError("archive_too_large")
                     zf.write(path, arcname)
                     count += 1
-        os.replace(tmp, target.path)
+        commit_temp_file(tmp, target.path, target.virtual)
     finally:
         if tmp.exists():
-            tmp.unlink()
+            tmp.unlink()  # effect-ok: our own temporary file
     with zipfile.ZipFile(target.path) as zf:
         ok = zf.testzip() is None and len(zf.namelist()) == count
     return {"archive": target.virtual, "files": count, "bytes_in": total, "size": target.path.stat().st_size,
@@ -141,7 +143,8 @@ def extract_archive(guard: PathGuard, archive: str, dest: str | None, *, cancel:
                                                           "suspicious_ratio")]
     if blocking:
         raise ToolError(blocking[0]["problem"])
-    target.path.mkdir(parents=True, exist_ok=True)
+    perform("file_mkdir", file_intent("file_mkdir", path=target.path, virtual=target.virtual),
+            lambda: target.path.mkdir(parents=True, exist_ok=True))
     written, skipped, total = 0, [], 0
 
     def destination(name: str) -> Path | None:
@@ -156,9 +159,11 @@ def extract_archive(guard: PathGuard, archive: str, dest: str | None, *, cancel:
 
     def copy_stream(src: Any, out_path: Path, declared: int) -> int:
         nonlocal total
-        out_path.parent.mkdir(parents=True, exist_ok=True)
+        check_cancelled()
+        out_path.parent.mkdir(parents=True, exist_ok=True)  # effect-ok: folder inside the new extraction folder
         size = 0
-        with open(out_path, "xb") as fh:
+        tmp = out_path.with_name(f".{out_path.name}.jarvis-tmp")
+        with open(tmp, "xb") as fh:  # effect-ok: temporary name, committed through the effect gate below
             while True:
                 block = src.read(CHUNK)
                 if not block:
@@ -170,6 +175,7 @@ def extract_archive(guard: PathGuard, archive: str, dest: str | None, *, cancel:
                 if cancel is not None:
                     cancel.raise_if_cancelled()
                 fh.write(block)
+        commit_temp_file(tmp, out_path, None)
         return size
 
     try:
@@ -183,7 +189,7 @@ def extract_archive(guard: PathGuard, archive: str, dest: str | None, *, cancel:
                     if out is None:
                         continue
                     if info.is_dir():
-                        out.mkdir(parents=True, exist_ok=True)
+                        out.mkdir(parents=True, exist_ok=True)  # effect-ok: folder inside the new extraction folder
                         continue
                     with zf.open(info) as src:
                         copy_stream(src, out, info.file_size)
@@ -198,7 +204,7 @@ def extract_archive(guard: PathGuard, archive: str, dest: str | None, *, cancel:
                     if out is None:
                         continue
                     if member.isdir():
-                        out.mkdir(parents=True, exist_ok=True)
+                        out.mkdir(parents=True, exist_ok=True)  # effect-ok: folder inside the new extraction folder
                         continue
                     src = tf.extractfile(member)
                     if src is None:
@@ -206,7 +212,7 @@ def extract_archive(guard: PathGuard, archive: str, dest: str | None, *, cancel:
                     with src:
                         copy_stream(src, out, member.size)
                     written += 1
-    except ToolError:
+    except (ToolError, Cancelled):
         _cleanup(target.path)
         raise
     return {"archive": source.virtual, "extracted_to": target.virtual, "files": written, "bytes": total,
@@ -218,15 +224,15 @@ def _cleanup(folder: Path) -> None:
     for dirpath, dirnames, filenames in os.walk(folder, topdown=False, followlinks=False):
         for name in filenames:
             try:
-                os.unlink(os.path.join(dirpath, name))
+                os.unlink(os.path.join(dirpath, name))  # effect-ok: rollback of our own partial extraction
             except OSError:
                 pass
         for name in dirnames:
             try:
-                os.rmdir(os.path.join(dirpath, name))
+                os.rmdir(os.path.join(dirpath, name))  # effect-ok: rollback of our own partial extraction
             except OSError:
                 pass
     try:
-        folder.rmdir()
+        folder.rmdir()  # effect-ok: rollback of our own partial extraction
     except OSError:
         pass

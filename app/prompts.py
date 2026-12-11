@@ -38,8 +38,10 @@ def build_system_prompt(settings: Settings, clock: Clock, lang: str, *, agent_in
 
 # 0.4: rules for the resumable execution engine (only added when a real model works on a run).
 ENGINE_RULES = """Task execution (you are working on one task of the user, step by step):
-1. For objectives that need more than one or two tool calls, first call update_plan with a short plan
-   (3-8 steps). Update it when a step is done, fails or the plan changes.
+1. For objectives that need more than one or two tool calls, or that create or change files, first call
+   update_plan with a short plan (3-8 steps), the files you will create (deliverables, virtual paths) and
+   checkable acceptance criteria (file_exists, file_contains, file_absent, folder_file_count). JARVIS checks
+   them itself at the end; the task counts as completed only if they hold. Mark steps done as you go.
 2. After every tool result, check whether it actually succeeded (status, "verified"). Never state that something
    was done unless a tool result confirms it.
 3. Do not repeat a call that failed with the same arguments. Change the approach (other tool, other arguments)

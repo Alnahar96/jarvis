@@ -51,6 +51,47 @@ class ServiceHub:
     git: Any = None
     extras: dict[str, Any] = field(default_factory=dict)
     tool_modes: ToolPermissionStore | None = None
+    journal: Any = None   # 0.5: execution.OperationJournal (operations + side-effect write-ahead log)
+    workers: Any = None   # 0.5: execution.WorkerRegistry (running tool executions, two-phase cancel)
+    _isolated: Any = None
+
+    @property
+    def isolated(self) -> Any:
+        """Child process for work that must be hard-cancellable (document parsing); started on first use."""
+        if self._isolated is None:
+            from .execution import ProcessRunner
+
+            self._isolated = ProcessRunner(memory_mb=self.settings.isolated_memory_mb)
+        return self._isolated
+
+    def recover_operations(self, transactional: Any) -> list[dict[str, Any]]:
+        """Startup (0.5): reconcile operations a crash interrupted; record the outcome on interrupted approvals.
+        Nothing is executed again."""
+        recovered = self.journal.recover(transactional)
+        for item in recovered:
+            approval_id = item.get("approval_id")
+            if approval_id:
+                code = {"done": None, "not_done": "not_executed_interrupted",
+                        "partial": "interrupted_partially_done"}.get(item["outcome"], "interrupted_unknown_outcome")
+                status = "ok" if item["outcome"] == "done" else "error"
+                result = None
+                if status == "ok":
+                    result = '{"reconciled": true, "note": "finished before the interruption; verified on disk"}'
+                with self.db.transaction() as conn:
+                    conn.execute("UPDATE pending_actions SET action_status = ?, error_code = ?, result_json ="
+                                 " COALESCE(result_json, ?) WHERE id = ? AND action_status IS NULL",
+                                 (status, code, result, approval_id))
+            if item.get("run_id"):
+                self.runs.event(item["run_id"], "operation_recovered", tool=item["tool"], status=item["outcome"],
+                                detail={"op_id": item["op_id"]})
+        if recovered:
+            log.warning("recovered %d interrupted operation(s): %s", len(recovered),
+                        ", ".join(f"{r['tool']}={r['outcome']}" for r in recovered[:10]))
+        return recovered
+
+    def confirm_if_stopping(self, run_id: str) -> None:
+        if self.runs.state(run_id) == "stopping" and self.workers.idle(run_id):
+            self.runs.confirm_cancel(run_id, detail={"workers": 0})
 
     def capabilities(self) -> dict[str, Any]:
         from .files.ocr import ocr_status
@@ -91,6 +132,11 @@ def build_hub(settings: Settings, db: Database, clock: Clock, *, providers: Any 
         ocr=ocr, providers=providers, budget=budget, usage=usage, audit=audit,
     )
     hub.tool_modes = ToolPermissionStore(db, clock)
+    from .execution import OperationJournal, WorkerRegistry
+
+    hub.journal = OperationJournal(db, clock)
+    hub.workers = WorkerRegistry()
+    hub.workers.on_idle = hub.confirm_if_stopping
     _ensure_managed_folders(hub)
     hub.runs.fail_stale()
     from .files.embeddings import build_dense

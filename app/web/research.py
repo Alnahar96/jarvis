@@ -259,9 +259,9 @@ class WebResearch:
         if not target.path.name.lower().endswith(ext):
             target = self.hub.guard.resolve(f"{target.virtual}{ext}", write=True, must_exist=False)
         self.hub.guard.recheck_before_write(target)
-        with open(target.path, "xb") as fh:
-            fh.write(result.body)
-        digest = hashlib.sha256(result.body).hexdigest()
+        from ..execution import write_new_file
+
+        digest = write_new_file(target.path, target.virtual, result.body, kind="download")
         self._record(run_id, url, result, title=target.path.name, text="", via="download", flagged=False)
         return {"saved_to": target.virtual, "bytes": len(result.body), "sha256": digest, "content_type": ctype,
                 "source_url": result.final_url, "retrieved_at": iso(self.hub.clock()),

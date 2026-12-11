@@ -94,6 +94,12 @@ class BrowserController:
         except TimeoutError:
             raise ToolError("browser_timeout") from None
 
+    def _effect(self, action: str, target: str, task: Callable[[], Any]) -> Any:
+        """A page interaction with possible effects (0.5): refused after cancellation, logged before/after."""
+        from ..execution import perform
+
+        return perform("browser_action", {"action": action, "target": str(target)[:120]}, lambda: self._run(task))
+
     def _loop(self) -> None:
         while True:
             item = self._tasks.get()
@@ -277,7 +283,7 @@ class BrowserController:
             current = locator.input_value() if info["tag"] in ("input", "textarea", "select") else None
             return {"field": info["label"] or info["name"] or info["id"], "verified": current == value if current is not None else None}
 
-        return self._run(task)
+        return self._effect("fill", field, task)
 
     def click(self, field: str) -> dict[str, Any]:
         def task() -> dict[str, Any]:
@@ -291,7 +297,7 @@ class BrowserController:
             self._page.wait_for_load_state("domcontentloaded")
             return {"clicked": info["text"] or info["label"] or info["name"], "url_before": before, "url_after": self._page.url}
 
-        return self._run(task)
+        return self._effect("click", field, task)
 
     def submit(self, form_index: int) -> dict[str, Any]:
         def task() -> dict[str, Any]:
@@ -307,7 +313,7 @@ class BrowserController:
             return {"submitted_form": form_index, "url_before": before, "url_after": self._page.url,
                     "verified": self._page.url != before}
 
-        return self._run(task)
+        return self._effect("submit", f"form {form_index}", task)
 
     def current_url(self) -> str | None:
         return self._page.url if self._page is not None else None

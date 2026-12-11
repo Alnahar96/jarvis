@@ -5,8 +5,11 @@
                      \\          \\-> paused -> executing ...              (pause, deadline, restart; resumed by the owner)
                       \\-> failed / cancelled (from any non-terminal state)
 
-A run is "completed" only after every executed action returned a tool result; an action that needs approval
-keeps the run in awaiting_approval until the owner decides. The timeline (run_events) is what the UI shows;
+0.5: cancellation has two phases. Cancel/STOP moves a run to `stopping` (requested); it becomes `cancelled` only
+when every worker of the run has really ended (confirmed). The lifecycle state says whether a run is still going;
+the separate `outcome` field says whether the owner's objective was achieved (COMPLETED, PARTIALLY_COMPLETED,
+FAILED, BLOCKED, CANCELLED, UNKNOWN_OUTCOME) - a successful tool call alone never makes a run COMPLETED.
+An action that needs approval keeps the run in awaiting_approval until the owner decides. The timeline (run_events) is what the UI shows;
 `engine_json` is everything needed to continue the run after an approval, a pause or an application restart.
 """
 
@@ -18,17 +21,20 @@ from typing import Any
 from .db import Database
 from .util import Clock, iso
 
-STATES = ("pending", "planning", "awaiting_approval", "executing", "verifying", "paused", "completed", "failed",
-          "cancelled")
+STATES = ("pending", "planning", "awaiting_approval", "executing", "verifying", "paused", "stopping", "completed",
+          "failed", "cancelled")
+OUTCOMES = ("COMPLETED", "PARTIALLY_COMPLETED", "FAILED", "BLOCKED", "CANCELLED", "UNKNOWN_OUTCOME")
 TERMINAL = frozenset({"completed", "failed", "cancelled"})
 TRANSITIONS: dict[str, frozenset[str]] = {
-    "pending": frozenset({"planning", "failed", "cancelled"}),
-    "planning": frozenset({"executing", "paused", "completed", "failed", "cancelled"}),
+    "pending": frozenset({"planning", "failed", "cancelled", "stopping"}),
+    "planning": frozenset({"executing", "paused", "completed", "failed", "cancelled", "stopping"}),
     "executing": frozenset({"executing", "verifying", "awaiting_approval", "paused", "completed", "failed",
-                            "cancelled"}),
-    "verifying": frozenset({"executing", "awaiting_approval", "paused", "completed", "failed", "cancelled"}),
-    "awaiting_approval": frozenset({"executing", "paused", "completed", "failed", "cancelled"}),
-    "paused": frozenset({"executing", "planning", "failed", "cancelled"}),
+                            "cancelled", "stopping"}),
+    "verifying": frozenset({"executing", "awaiting_approval", "paused", "completed", "failed", "cancelled",
+                            "stopping"}),
+    "awaiting_approval": frozenset({"executing", "paused", "completed", "failed", "cancelled", "stopping"}),
+    "paused": frozenset({"executing", "planning", "failed", "cancelled", "stopping"}),
+    "stopping": frozenset({"cancelled"}),  # only a confirmed end of all workers leaves 'stopping'
     "completed": frozenset(),
     "failed": frozenset(),
     "cancelled": frozenset(),
@@ -154,9 +160,16 @@ class RunStore:
 
     def fail_stale(self) -> int:
         """At startup: runs that were in flight when the process stopped. Runs with a saved engine state are
-        paused (the owner can resume them); runs without one can never finish and fail."""
+        paused (the owner can resume them); runs without one can never finish and fail. Runs that were stopping are
+        cancelled: the process that ran their workers has ended, so the stop is confirmed."""
         now = iso(self._clock())
         with self._db.transaction() as conn:
+            for row in conn.execute("SELECT id FROM runs WHERE state = 'stopping'").fetchall():
+                conn.execute("UPDATE runs SET state = 'cancelled', cancel_confirmed_at = ?, finished_at = ?,"
+                             " updated_at = ?, outcome = COALESCE(outcome, 'CANCELLED') WHERE id = ?",
+                             (now, now, now, row["id"]))
+                conn.execute("INSERT INTO run_events (run_id, ts, kind, state, status) VALUES (?, ?, 'state',"
+                             " 'cancelled', 'confirmed_process_ended')", (row["id"], now))
             stale = conn.execute("SELECT id, engine_json FROM runs WHERE state IN ('pending', 'planning',"
                                  " 'executing', 'verifying')").fetchall()
             for row in stale:
@@ -217,6 +230,40 @@ class RunStore:
                          " updated_at = ? WHERE id = ?", (iso(self._clock()), run_id))
         self.event(run_id, "resumed", status=reason)
 
+    # ------------------------------------------------------------------ 0.5: two-phase cancellation, outcomes
+    def request_cancel(self, run_id: str, reason: str) -> bool:
+        """Phase 1: cancellation requested. The run shows 'stopping' until its workers have really ended."""
+        now = iso(self._clock())
+        moved = self.transition(run_id, "stopping", error_code=reason, strict=False)
+        with self._db.transaction() as conn:
+            conn.execute("UPDATE runs SET cancel_requested_at = COALESCE(cancel_requested_at, ?) WHERE id = ?",
+                         (now, run_id))
+        if moved:
+            self.event(run_id, "cancel_requested", status=reason)
+        return moved
+
+    def confirm_cancel(self, run_id: str, *, detail: Any = None) -> bool:
+        """Phase 2: every worker of the run has ended (thread joined / process reaped)."""
+        now = iso(self._clock())
+        if self.state(run_id) != "stopping":
+            return False
+        with self._db.transaction() as conn:
+            conn.execute("UPDATE runs SET cancel_confirmed_at = ?, outcome = COALESCE(outcome, 'CANCELLED')"
+                         " WHERE id = ?", (now, run_id))
+        ok = self.transition(run_id, "cancelled", strict=False)
+        self.event(run_id, "cancel_confirmed", status="confirmed", detail=detail)
+        return ok
+
+    def set_outcome(self, run_id: str, outcome: str, detail: dict[str, Any]) -> None:
+        if outcome not in OUTCOMES:
+            raise ValueError(outcome)
+        with self._db.transaction() as conn:
+            conn.execute("UPDATE runs SET outcome = ?, outcome_json = ?, updated_at = ? WHERE id = ?",
+                         (outcome, json.dumps(detail, ensure_ascii=False, default=str)[:60_000], iso(self._clock()),
+                          run_id))
+        self.event(run_id, "outcome", status=outcome, detail={k: detail.get(k) for k in ("reason", "unfinished")
+                                                                if k in detail})
+
     def row(self, run_id: str) -> dict[str, Any] | None:
         with self._db.read() as conn:
             row = conn.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
@@ -234,4 +281,7 @@ class RunStore:
             "provider_calls": row["provider_calls"], "tokens": row["tokens"], "rounds": row["rounds"],
             "resumable": row["state"] in ("paused", "awaiting_approval") and bool(row["engine_json"]),
             "report": json.loads(row["report_json"]) if row["report_json"] else None,
+            "outcome": row["outcome"],
+            "outcome_detail": json.loads(row["outcome_json"]) if row["outcome_json"] else None,
+            "cancel_requested_at": row["cancel_requested_at"], "cancel_confirmed_at": row["cancel_confirmed_at"],
         }

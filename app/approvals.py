@@ -243,15 +243,38 @@ class ApprovalService:
         token = hub.stop.token(f"{run_id or 'approval'}:{row['id']}") if hub is not None else None
         if hub is not None and run_id:
             hub.runs.transition(run_id, "executing", strict=False)
+        from .execution import OpContext, fault
+
+        op_id = f"op_ap_{row['id']}"
+        journal = hub.journal if hub is not None else None
+        ctx = OpContext(op_id=op_id, tool=spec.name, run_id=run_id, token=token, journal=journal)
         try:
             if spec.automation and hub is not None and hub.stop.latched:
                 raise ToolError("emergency_stop_active")
-            output = execute_tool(self._db, spec, args, settings=self._settings, clock=self._clock,
-                                  session_id=row["session_id"], services=hub, request_id=request_id, run_id=run_id,
-                                  cancel=token, lang=lang, approved=True, preview=preview)
+            if journal is not None:  # 0.5: durable operation record before anything runs
+                journal.start(op_id, run_id=run_id, tool=spec.name, signature=None, mutating=spec.mutating,
+                              approval_id=row["id"])
+            if hub is not None and hub.workers is not None:
+                with hub.workers.inline(ctx):
+                    output = execute_tool(self._db, spec, args, settings=self._settings, clock=self._clock,
+                                          session_id=row["session_id"], services=hub, request_id=request_id,
+                                          run_id=run_id, cancel=token, lang=lang, approved=True, preview=preview)
+            else:
+                output = execute_tool(self._db, spec, args, settings=self._settings, clock=self._clock,
+                                      session_id=row["session_id"], services=hub, request_id=request_id, run_id=run_id,
+                                      cancel=token, lang=lang, approved=True, preview=preview)
+            fault("before_success_record", spec.name)
+            if journal is not None:
+                journal.finish(op_id, "succeeded", result=output)
             status, error_code = "ok", None
         except ToolError as exc:
             output, status, error_code = None, "error", exc.code
+            if journal is not None:
+                journal.finish(op_id, "cancelled" if exc.code in ("cancelled", "emergency_stop") else "failed",
+                               error_code=exc.code)
+                effects = journal.effects(op_id)
+                if any(e["status"] in ("done", "intent") for e in effects):
+                    error_code = "interrupted_partially_done" if spec.mutating else error_code
         finally:
             if hub is not None and token is not None:
                 hub.stop.release(token.run_id or "")

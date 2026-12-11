@@ -215,4 +215,8 @@ def test_approval_requires_csrf(browser: Browser) -> None:
 def test_delete_missing_note_reports_not_found_without_pending_action(browser: Browser) -> None:
     reply = browser.ok("delete note 77")
     assert reply["actions"][0]["status"] == "error" and reply["actions"][0]["error_code"] == "not_found"
-    assert reply["reply"] == "Note #77 was not found."
+    # 0.5 (AUDIT-001): the objective ("delete note 77") was not achieved; the checked outcome is appended.
+    assert reply["reply"].startswith("Note #77 was not found.")
+    assert "Outcome: not achieved." in reply["reply"] and reply["run_state"] == "failed"
+    run = browser.client.get(f"/api/runs/{reply['run_id']}").json()
+    assert run["outcome"] == "FAILED"
