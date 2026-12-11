@@ -81,6 +81,11 @@ jobs:
           try { Invoke-WebRequest -UseBasicParsing -Uri http://127.0.0.1:8000/health -TimeoutSec 3; exit 1 }
           catch { Write-Host 'stopped: OK' }
 
+      - name: Wake-word models (0.6; pinned checksums) for W-22
+        shell: powershell
+        continue-on-error: true
+        run: .\.venv\Scripts\python.exe scripts\wakeword_model.py fetch
+
       - name: Windows acceptance (read-only checks; a CI runner has no owner desktop)
         shell: powershell
         continue-on-error: true

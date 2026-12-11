@@ -176,6 +176,8 @@ class Settings(BaseSettings):
     desktop_max_actions_per_task: int = Field(default=25, ge=1, le=200)
     desktop_action_timeout_s: float = Field(default=10.0, ge=0.5, le=120.0)
     desktop_overlay: bool = True  # always-on-top "JARVIS is in control" window with a STOP button
+    # --- 0.6: wake word ("Hey JARVIS", local); higher = fewer false activations, more misses
+    wake_threshold: float = Field(default=0.5, ge=0.05, le=0.99)
     # --- 0.6: desktop experience (app/desktop/shell.py)
     tray: Literal["auto", "on", "off"] = "auto"   # auto = on Windows when pystray is installed
     hotkeys: str = Field(default="ctrl+alt+j=quick, ctrl+alt+m=mute, ctrl+alt+end=stop", max_length=300)

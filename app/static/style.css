@@ -367,8 +367,9 @@ table.scopes td, table.scopes th { border-bottom: 1px solid var(--line); padding
 .field-block { display: grid; gap: 6px; margin: 8px 0; }
 .field-block input, .field-block select, .setup .field input { min-width: 260px; }
 .setup-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
-.meter { height: 10px; border: 1px solid var(--line); border-radius: 6px; margin: 8px 0; overflow: hidden; }
-.meter div { height: 100%; width: 0; background: var(--cyan); transition: width .1s; }
+/* scoped to the setup page: an unscoped .meter crushed the dashboard's resource meters (found in 0.6) */
+.setup .meter { height: 10px; border: 1px solid var(--line); border-radius: 6px; margin: 8px 0; overflow: hidden; }
+.setup .meter div { height: 100%; width: 0; background: var(--cyan); transition: width .1s; }
 .plain-list { list-style: none; padding: 0; margin: 6px 0; }
 .ok-text { color: #8fe3a3; }
 .err-text { color: #ffb4b4; }

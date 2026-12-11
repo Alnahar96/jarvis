@@ -19,6 +19,9 @@ param(
     [switch]$Dev,          # also install the test tools (pytest)
     [switch]$Embeddings,   # multilingual search (Arabic/German/English) with a local model (~200 MB packages)
     [switch]$Voice,        # local Whisper speech recognition (large download on first use)
+    [switch]$HandsFree,    # 0.6: "Hey JARVIS" wake word (onnxruntime, ~3 MB models from GitHub), offline voice
+                           #      output (eSpeak NG) and the tray icon
+    [switch]$Tray,         # 0.6: only the tray icon (pystray, small)
     [switch]$NoWizard,     # (kept for compatibility) the setup now runs in the browser after start.ps1
     [switch]$ConsoleWizard, # run the old console questions instead of the browser setup page
     [switch]$NonInteractive, # never ask anything (CI, scripted installs): optional parts are skipped
@@ -93,6 +96,8 @@ $extras = @('browser', 'windows')
 if ($Dev) { $extras += 'dev' }
 if ($Embeddings) { $extras += 'embeddings' }
 if ($Voice) { $extras += 'voice' }
+if ($HandsFree) { $extras += @('wakeword', 'tts', 'desktop') }
+elseif ($Tray) { $extras += 'desktop' }
 Write-Step ("Installing JARVIS and its pinned dependencies ({0})" -f ($extras -join ', '))
 Invoke-Probe { & $VenvPython -m pip install --disable-pip-version-check --upgrade pip }
 if ($LASTEXITCODE -ne 0) { Stop-Install 'pip could not be updated (check your internet connection or proxy).' }
@@ -100,6 +105,12 @@ $spec = ".[{0}]" -f ($extras -join ',')
 Invoke-Probe { & $VenvPython -m pip install --disable-pip-version-check -e $spec -c constraints.txt }
 if ($LASTEXITCODE -ne 0) { Stop-Install 'Installing the dependencies failed. Run diagnose.ps1 and see docs/TROUBLESHOOTING.md.' }
 Write-Ok 'Dependencies installed'
+if ($HandsFree) {
+    Write-Step 'Downloading the "Hey JARVIS" wake-word models (openWakeWord, CC BY-NC-SA 4.0, checksums pinned)'
+    Invoke-Probe { & $VenvPython scripts\wakeword_model.py fetch }
+    if ($LASTEXITCODE -ne 0) { Write-Note 'The wake-word models could not be downloaded - later: .venv\Scripts\python scripts\wakeword_model.py fetch' }
+    else { Write-Ok 'Wake-word models verified' }
+}
 
 # ------------------------------------------------------------------ 4. browser (Edge, no download)
 Write-Step 'Checking Microsoft Edge for the controlled browser'

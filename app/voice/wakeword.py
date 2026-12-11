@@ -124,14 +124,13 @@ class WakeWordService:
         self._verified: str | None | bool = False
 
     def availability(self) -> str | None:
-        try:
-            import numpy  # noqa: F401
-            import onnxruntime  # noqa: F401
-        except ImportError:
+        # find_spec, not import: asking whether the feature exists must not load onnxruntime (~tens of MB) into
+        # the server - Light mode never pays for a feature it does not use
+        from importlib.util import find_spec
+
+        if find_spec("onnxruntime") is None or find_spec("numpy") is None:
             return 'onnxruntime is not installed (pip install -e ".[wakeword]")'
-        try:
-            import websockets  # noqa: F401  (uvicorn serves the audio stream with it)
-        except ImportError:
+        if find_spec("websockets") is None:  # uvicorn serves the audio stream with it
             return 'websockets is not installed (pip install -e ".[wakeword]")'
         if self._verified is False:
             self._verified = verify_models(model_dir(self.settings))

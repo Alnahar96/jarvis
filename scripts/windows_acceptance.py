@@ -315,6 +315,113 @@ def main(argv: list[str] | None = None, *, ask: Callable[[str], bool] | None = N
 
     c.run("W-16", "Light mode: startup, memory, indexing and search speed on this computer", performance)
 
+    # ------------------------------------------------------------------ 0.6 (first real Windows run of these paths)
+    def hardware() -> tuple[str, str]:
+        from app.hardware import HardwareDetector
+
+        prof = HardwareDetector(settings).profile(refresh=True)
+        cpu, mem = prof["cpu"], prof["memory"]
+        val = lambda item: item.get("value") or {}  # noqa: E731
+        gpus = val(prof["gpus"]) if isinstance(val(prof["gpus"]), list) else []
+        detail = (f"CPU {val(cpu).get('model')} ({val(cpu).get('physical_cores')}/{val(cpu).get('logical_cores')}), "
+                  f"RAM {round((val(mem).get('total_mb') or 0) / 1024, 1)} GB, GPUs {[g.get('name') for g in gpus]}, "
+                  f"CUDA {prof['cuda']['status']}, displays {prof['displays']['status']}, power {prof['power']['status']}"
+                  " - compare with Task Manager")
+        ok = cpu["status"] == "detected" and mem["status"] == "detected"
+        return (PASS if ok else FAIL), detail
+
+    c.run("W-17", "Hardware profile (CPU, RAM, GPU, CUDA, displays, power)", hardware)
+
+    def monitors() -> tuple[str, str]:
+        if os.name != "nt" and "monitors" != "wake_cost":
+            return SKIP, "Windows only"
+        import ctypes
+
+        from app.hardware import HardwareDetector
+
+        shown = HardwareDetector(settings).profile(refresh=True)["displays"]
+        items = shown.get("value") or []
+        count = ctypes.windll.user32.GetSystemMetrics(80) if os.name == "nt" else -1  # SM_CMONITORS
+        sizes = ", ".join("{}x{} dpi {}".format(d.get("width"), d.get("height"), d.get("dpi")) for d in items)
+        detail = f"{len(items)} detected ({sizes}), Windows says {count}"
+        return (PASS if items and len(items) == count else FAIL), detail
+
+    c.run("W-18", "Monitors for screen capture match Windows (count, size, DPI)", monitors)
+
+    def sapi() -> tuple[str, str]:
+        if os.name != "nt" and "sapi" != "wake_cost":
+            return SKIP, "Windows only"
+        from app.voice.tts import WindowsSapiTTS
+
+        sizes = {}
+        for lang, text in (("de", "Hallo, ich bin JARVIS."), ("en", "Hello, I am JARVIS."), ("ar", "مرحبا، أنا جارفيس.")):
+            try:
+                sizes[lang] = len(WindowsSapiTTS().synth(text, lang))
+            except Exception as exc:  # noqa: BLE001
+                sizes[lang] = f"failed ({exc})"
+        ok = all(isinstance(v, int) and v > 1000 for k, v in sizes.items() if k in ("de", "en"))
+        return (PASS if ok else FAIL), f"WAV bytes per language: {sizes} (Arabic needs an Arabic voice installed)"
+
+    c.run("W-19", "Windows speech output (System.Speech, nothing is played)", sapi)
+
+    def hotkeys() -> tuple[str, str]:
+        if os.name != "nt" and "hotkeys" != "wake_cost":
+            return SKIP, "Windows only"
+        from app.desktop.shell import Hotkeys
+
+        class NoActions:
+            def run(self, *_a: Any) -> None:
+                return None
+
+        hk = Hotkeys(NoActions(), "ctrl+alt+shift+f12=quick")  # an unusual combination, released again
+        status = hk.start()
+        time.sleep(0.3)
+        hk.stop()
+        binding = status["bindings"][0]
+        return (PASS if binding["status"] in ("registered", "taken") else FAIL), str(binding)
+
+    c.run("W-20", "Global hotkey can be registered (Ctrl+Alt+Shift+F12, released again)", hotkeys)
+
+    def tray() -> tuple[str, str]:
+        if os.name != "nt" and "tray" != "wake_cost":
+            return SKIP, "Windows only"
+        from app.desktop.shell import Item, pystray_factory, tray_image
+
+        make = pystray_factory()
+        if isinstance(make, str):
+            return SKIP, make
+        state = {"stopped": False, "muted": False}
+        icon = make("JARVIS acceptance test", tray_image(state), [Item("JARVIS acceptance test", None)], lambda _i: None)
+        icon.run_detached()
+        seen = c.ask("A JARVIS icon should now be in the notification area (near the clock, maybe under ^). "
+                        "Do you see it?")
+        icon.stop()
+        return (PASS if seen else FAIL), "owner confirmed" if seen else "owner did not see it"
+
+    c.run("W-21", "Tray icon appears in the notification area", tray, acts=True)
+
+    def wake_cost() -> tuple[str, str]:
+        if os.name != "nt" and "wake_cost" != "wake_cost":
+            return SKIP, "Windows only"
+        from app.voice.wakeword import WakeWordDetector, model_dir, verify_models
+
+        folder = model_dir(settings)
+        problem = verify_models(folder)
+        if problem:
+            return SKIP, f"wake-word models not installed ({problem}) - install.ps1 -HandsFree"
+        import numpy as np
+
+        det = WakeWordDetector(folder, threads=1)
+        audio = np.random.default_rng(1).normal(0, 300, 16000 * 10).astype(np.int16).tobytes()
+        start = time.process_time()
+        top = 0.0
+        for i in range(0, len(audio), 2560):
+            top = max(top, max(det.process(audio[i:i + 2560]).values(), default=0.0))
+        per_s = (time.process_time() - start) / 10 * 1000
+        return (PASS if per_s < 150 and top < 0.5 else FAIL), f"{per_s:.0f} ms CPU per second of audio, noise score {top:.3f}"
+
+    c.run("W-22", "Wake word on this CPU (cost per second of audio, no false trigger on noise)", wake_cost)
+
     out = Path(args.out) if args.out else settings.data_path() / f"windows-acceptance-{datetime.now():%Y%m%d-%H%M%S}.md"
     path = c.report(out)
     print(f"\nReport: {path}")

@@ -1,4 +1,4 @@
-"""Automated acceptance checklist for milestones 0.2 and 0.3 (standard library only).
+"""Automated acceptance checklist for milestones 0.2 ... 0.6 (standard library only).
 
 Runs the automated test suite (offline, mocked providers) and the live process demo, maps the results
 to the milestone's acceptance criteria and prints which criteria are VERIFIED (automated, mocked where
@@ -197,6 +197,34 @@ CRITERIA: list[tuple[str, str, str, list[str]]] = [
      ["test_v5_cancellation::test_isolated_worker_memory_cap",
       "test_v5_cancellation::test_memory_exhaustion_while_a_library_loads",
       "test_v5_cancellation::test_memory_budget_does_not_depend"]),
+    # ---------------------------------------------------------------- 0.6.0
+    ("AC-52", "Hardware detection: every item with source and certainty; a failing probe is reported, not fatal; "
+              "GPU acceleration only when a library tested it", "automated (Linux probes real, Windows parsers with "
+              "sample output)", ["test_v6_modes::test_hardware_profile", "test_v6_modes::test_gpu_acceleration",
+                                 "test_v6_modes::test_parsers_with", "test_v6_modes::test_a_failing_probe",
+                                 "test_v6_modes::test_browser_reports", "test_v6_modes::test_sampling_is_cheap"]),
+    ("AC-53", "Scenario 11 - six operating modes and custom profiles: policies applied at once, explicit .env wins, "
+              "survive a restart, permissions never change, Auto never touches privacy or Private, no flapping",
+     "automated", ["test_v6_modes::test_six_modes", "test_v6_modes::test_switching", "test_v6_modes::test_explicit",
+                   "test_v6_modes::test_mode_and_custom", "test_v6_modes::test_legacy", "test_v6_modes::test_custom",
+                   "test_v6_modes::test_auto", "test_v6_modes::test_profile_setting"]),
+    ("AC-54", "Scenario 12 - private mode: no connection off the computer while private documents are processed "
+              "(socket-level monitor); every egress point refuses and audits; a running task stops using the cloud; "
+              "cloud screenshot analysis hidden", "automated + socket monitor",
+     ["test_v6_private::", "test_v6_screen::test_private_mode_hides"]),
+    ("AC-55", "Scenario 15 - resource pressure (RAM, CPU, battery): background work paused, new tasks limited, "
+              "busy refusal, idle models unloaded, a running task is never interrupted", "automated (sampled values "
+              "injected)", ["test_v6_resources::"]),
+    ("AC-56", "Voice (server): local 'Hey JARVIS' on synthetic speech, activation phrases AR/DE/EN, offline speech "
+              "output in three languages, global mute, audio stream refused without session/CSRF/origin",
+     "real models + eSpeak NG audio (synthetic voice, not a human)", ["test_v6_voice::"]),
+    ("AC-57", "Voice (browser): VAD with noise tracking, end of speech, pre-roll, barge-in, sentence splitting; "
+              "VAD on real speech levels", "Node test runner on the real browser module", ["test_v6_handsfree_js::"]),
+    ("AC-58", "Scenario 3 building blocks - screen: monitor/window capture, excluded apps and sensitive regions "
+              "masked before OCR, local description with errors and dialogs, comparison, owner-started watch (memory "
+              "only, mode policy, STOP)", "fake capture + real Tesseract OCR", ["test_v6_screen::"]),
+    ("AC-59", "Desktop: tray menu, global hotkeys (conflicts reported), quick window, one shared emergency stop",
+     "automated with fakes + pystray dummy backend", ["test_v6_desktop::"]),
 ]
 
 MANUAL = [
@@ -214,7 +242,7 @@ MANUAL = [
     ("MAN-11", "Live web search: Wikipedia (free) or Gemini 2.5 grounding with your key"),
     ("MAN-12", "Live cloud screenshot analysis with your key (redacted image, approval dialog)"),
     ("MAN-13", "install.ps1 / start.ps1 / stop.ps1 / configure.ps1 / diagnose.ps1 on Windows (docs/WINDOWS_SETUP.md)"),
-    ("MAN-14", "scripts\\windows_acceptance.py on Windows (W-01 ... W-16) and send the report"),
+    ("MAN-14", "scripts\\windows_acceptance.py on Windows (W-01 ... W-22) and send the report"),
     ("MAN-15", "A real multi-step task with Gemini: plan -> approvals -> continuation -> report (docs/USER_GUIDE.md)"),
     ("MAN-16", "Optional: Ollama with a local model (tool calls with a small model)"),
     ("MAN-18", "Push to GitHub: the 'ci' workflow (windows-latest) runs install.ps1, tests, start/stop, database,"
@@ -223,6 +251,18 @@ MANUAL = [
                " + verify_embeddings.py on the laptop"),
     ("MAN-20", "Browser setup wizard on the laptop with the real microphone, Gemini key and desktop check"),
     ("MAN-17", "Optional: install.ps1 -Embeddings, JARVIS_EMBEDDINGS=local, cross-language search AR<->DE"),
+    ("MAN-21", "Your voice: 'Hey JARVIS' with your microphone (Hybrid mode, install.ps1 -HandsFree) - hit rate in 20"
+               " tries, false activations during 30 min of talk/TV"),
+    ("MAN-22", "Scenario 1: hands-free conversation with local Whisper - Arabic question, interrupt the spoken answer"
+               " (speakers, not headphones), continue in German"),
+    ("MAN-23", "Activation phrases 'يا جارفس' / 'Hallo JARVIS' with local Whisper"),
+    ("MAN-24", "Speech output on Windows: eSpeak NG and Windows voices in AR/DE/EN, speaker selection"),
+    ("MAN-25", "Scenario 11 on the laptop: System -> modes, measured idle RAM/CPU per mode (scripts/measure.py)"),
+    ("MAN-26", "Scenario 12 on the laptop: Private mode with the network connected - Audit shows no provider_call"
+               " EXTERNAL, Resource Monitor shows no python.exe connection except 127.0.0.1"),
+    ("MAN-27", "Screen on Windows: second monitor, window capture, password manager blacked out, sensitive region,"
+               " watch until an error dialog appears; display scaling (125 %/150 %)"),
+    ("MAN-28", "Tray icon, Ctrl+Alt+J / Ctrl+Alt+M / Ctrl+Alt+End, quick window as a small app window"),
 ]
 
 
@@ -258,7 +298,7 @@ def main() -> int:
                           encoding="utf-8", errors="replace", check=False)
     demo_ok = demo.returncode == 0
 
-    print("\nMilestones 0.2 + 0.3 + 0.4 + 0.5 + 0.5.1 acceptance checklist")
+    print("\nMilestones 0.2 + 0.3 + 0.4 + 0.5 + 0.5.1 + 0.6.0 acceptance checklist")
     print("=" * 78)
     failed = 0
     for cid, description, kind, selectors in CRITERIA:

@@ -1,3 +1,3 @@
-"""JARVIS personal assistant - release 0.1 (local text MVP)."""
+"""JARVIS personal assistant - 0.6.0 (interaction and hardware awareness)."""
 
-__version__ = "0.5.1"
+__version__ = "0.6.0"
