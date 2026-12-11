@@ -15,6 +15,9 @@ from ..memory.text import fold
 from ..providers.fake import parse_command
 from .definitions import owner_for_tool
 
+_PATH = re.compile(r"(?:^|[\s\"'(])[\w\-]+[/\\][^\s\"']*\.[A-Za-z0-9]{1,5}\b")
+_CODE_EXTS = frozenset({"py", "js", "ts", "tsx", "jsx", "java", "c", "h", "cpp", "hpp", "cs", "go", "rs", "rb", "php",
+                        "sh", "ps1", "sql", "kt", "swift", "vue", "css", "scss", "toml", "ipynb"})
 _RULES: dict[str, list[tuple[re.Pattern[str], float]]] = {
     "personal_assistant": [
         (re.compile(r"\b(add|create|new) (a )?task\b|\btask(s)?\b|\btodo\b|\bremind me\b|\breminder\b"), 2.0),
@@ -114,12 +117,19 @@ def rule_route(message: str, *, fake_provider: bool) -> Route:
         if parsed.calls:
             owner = owner_for_tool(parsed.calls[0][0])
             return Route([(owner, message)], "fake_grammar", 1.0, {owner: 1.0})
-    text = fold(message)
+    # 0.5: words inside an explicit path ("notes/todo.txt") are names, not intents: score the text without them
+    # and let the path itself count for files (documents) or code (source files).
+    paths = _PATH.findall(message)
+    text = fold(_PATH.sub(" ", message))
     scores: dict[str, float] = {}
     for agent, patterns in _RULES.items():
         score = sum(weight for pattern, weight in patterns if pattern.search(text))
         if score:
             scores[agent] = score
+    if paths:
+        ext = paths[0].rsplit(".", 1)[-1].lower()
+        agent = "developer" if ext in _CODE_EXTS else "file_intelligence"
+        scores[agent] = scores.get(agent, 0.0) + 2.0
     if not scores:
         return Route([("personal_assistant", message)], "rules", 0.3, {})
     best = max(scores.values())

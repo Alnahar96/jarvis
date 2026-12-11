@@ -55,7 +55,7 @@ def test_approval_stops_the_run_and_the_decision_resumes_it_with_the_real_result
     assert messages[-1]["content"] == cont["reply"]
 
 
-def test_rejection_is_reported_to_the_model_and_the_run_completes_without_the_action(tmp_path: Path) -> None:
+def test_rejection_is_reported_to_the_model_and_the_objective_is_blocked(tmp_path: Path) -> None:
     provider = Script(call("generate_document", path="jarvis-output/x.md", format="md", title="X", content="x"),
                       text("Understood, nothing was written."))
     env = V3(tmp_path, provider)
@@ -63,7 +63,9 @@ def test_rejection_is_reported_to_the_model_and_the_run_completes_without_the_ac
     decided = env.b.decide(reply["actions"][0]["approval"]["id"], "reject").json()
     told = _told(provider.requests[1], "generate_document")
     assert told["status"] == "denied" and told["error_code"] == "rejected_by_owner"
-    assert decided["continuation"]["run_state"] == "completed"
+    # 0.5 (AUDIT-001): 0.4 called this run "completed"; the requested file was never written -> BLOCKED
+    assert decided["continuation"]["run_state"] == "failed"
+    assert env.run(reply["run_id"])["outcome"] == "BLOCKED"
     assert not (env.settings.data_path("output") / "x.md").exists()
 
 
@@ -146,7 +148,8 @@ def test_expired_approval_is_reported_when_the_run_is_resumed(tmp_path: Path) ->
     assert _resume(env, reply["run_id"]).status_code == 409  # still pending
     env.clock.advance(env.settings.approval_ttl_s + 1)
     resumed = _resume(env, reply["run_id"]).json()
-    assert resumed["run_state"] == "completed"
+    # 0.5 (AUDIT-001): nothing was written because the approval expired -> BLOCKED, not "completed"
+    assert resumed["run_state"] == "failed" and env.run(reply["run_id"])["outcome"] == "BLOCKED"
     told = _told(provider.requests[1], "generate_document")
     assert told["status"] == "denied" and told["error_code"] == "approval_expired"
 

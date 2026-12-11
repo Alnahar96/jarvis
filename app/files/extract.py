@@ -146,6 +146,38 @@ def extract(path: Path, *, ocr: Any = None, ocr_languages: str = "eng+deu+ara") 
     return result
 
 
+def extract_in_child(path: str, ocr_cmd: str | None, langs: str) -> Extracted:
+    """Entry point inside the isolated worker process (no other JARVIS state there)."""
+    from .ocr import TesseractOcr
+
+    return extract(Path(path), ocr=TesseractOcr(ocr_cmd) if ocr_cmd else None, ocr_languages=langs)
+
+
+def extract_guarded(path: Path, *, settings: Any, ocr: Any, token: Any = None) -> Extracted:
+    """0.5: parse an (untrusted) document in a killable child process with a memory cap, so a hanging or
+    exploding parser can be stopped for real (cancel/timeout kill the process; termination is verified).
+    Falls back to in-process parsing when isolation is off or the OCR engine cannot run in the child."""
+    from ..tool_errors import ToolError
+    from .ocr import TesseractOcr
+
+    if not getattr(settings, "isolate_parsing", False) or (ocr is not None and not isinstance(ocr, TesseractOcr)):
+        return extract(path, ocr=ocr, ocr_languages=settings.ocr_languages)
+    from ..execution import shared_runner
+
+    runner = shared_runner(settings.isolated_memory_mb)
+    try:
+        return runner.call("app.files.extract:extract_in_child", str(path), getattr(ocr, "cmd", None),
+                           settings.ocr_languages, timeout_s=float(settings.parse_timeout_s), token=token)
+    except ToolError as exc:
+        if exc.code == "extraction_error":
+            raise ExtractionError(str(exc.detail.get("reason") or "parse_failed")) from None
+        if exc.code in ("worker_crashed", "worker_memory_limit"):
+            raise ExtractionError("file_too_complex") from None
+        if exc.code == "tool_timeout":
+            raise ExtractionError("parse_timeout") from None
+        raise
+
+
 # ---------------------------------------------------------------------------------------------- formats
 def _pdf(path: Path, *, ocr: Any, langs: str) -> Extracted:
     from pypdf import PdfReader

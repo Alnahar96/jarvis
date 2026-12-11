@@ -110,6 +110,7 @@ class Settings(BaseSettings):
     cancel_grace_s: float = Field(default=3.0, ge=0.1, le=60.0)
     isolated_memory_mb: int = Field(default=1024, ge=128, le=8192)
     isolate_parsing: bool = True  # parse documents in a killable child process (hard cancellation, memory cap)
+    parse_timeout_s: float = Field(default=120.0, ge=5.0, le=900.0)
     max_actions_per_run: int = Field(default=25, ge=1, le=100)
     provider_timeout_s: float = Field(default=30.0, gt=0, le=60.0)
     request_deadline_s: float = Field(default=120.0, gt=0, le=600.0)

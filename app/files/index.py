@@ -32,7 +32,7 @@ from ..untrusted import injection_signals
 from ..util import Clock, iso
 
 log = logging.getLogger("jarvis.index")
-from .extract import Extracted, ExtractionError, extract, kind_for
+from .extract import Extracted, ExtractionError, extract, extract_guarded, kind_for
 
 SKIP_DIRS = {".git", ".hg", ".svn", "node_modules", ".venv", "venv", "env", "__pycache__", ".mypy_cache",
              ".pytest_cache", ".ruff_cache", ".idea", ".vs", ".vscode", "dist", "build", ".tox", ".next",
@@ -227,7 +227,7 @@ class FileIndex:
             error = "too_large"
         elif kind != "other":
             try:
-                extracted = extract(path, ocr=self.ocr, ocr_languages=self.settings.ocr_languages)
+                extracted = extract_guarded(path, settings=self.settings, ocr=self.ocr, token=cancel)
                 status = "indexed"
             except ExtractionError as exc:
                 status, error = "error", exc.code

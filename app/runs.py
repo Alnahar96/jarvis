@@ -234,6 +234,8 @@ class RunStore:
     def request_cancel(self, run_id: str, reason: str) -> bool:
         """Phase 1: cancellation requested. The run shows 'stopping' until its workers have really ended."""
         now = iso(self._clock())
+        if self.state(run_id) in TERMINAL or self.state(run_id) == "stopping":
+            return False
         moved = self.transition(run_id, "stopping", error_code=reason, strict=False)
         with self._db.transaction() as conn:
             conn.execute("UPDATE runs SET cancel_requested_at = COALESCE(cancel_requested_at, ?) WHERE id = ?",

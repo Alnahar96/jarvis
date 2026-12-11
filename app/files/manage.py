@@ -22,7 +22,7 @@ from typing import Any
 from ..db import Database
 from ..permissions.paths import PathGuard, Resolved
 from ..tool_errors import ToolError
-from ..execution import check_cancelled, fault, file_intent, perform
+from ..execution import fault, file_intent, perform, refuse_if_cancelled
 from ..permissions.cancel import Cancelled
 from ..util import Clock, canonical_json, iso, sha256_hex
 from .extract import kind_for
@@ -283,7 +283,7 @@ class FileManager:
             self.guard.recheck_before_write(target)
             if os.path.lexists(target.path) and not op.overwrite:
                 raise ToolError("target_exists")
-            check_cancelled()
+            refuse_if_cancelled(f"file_{op.op}", {"virtual": target.virtual})
             backup = self._backup(target, batch_id) if os.path.lexists(target.path) else None
             digest = sha256_file(source.path) if source.path.is_file() else None
             if op.op == "copy":
@@ -303,11 +303,11 @@ class FileManager:
                         _remove_tmp(tmp)
                 return {"trash_copy": target.virtual, "sha256": digest, "restore": backup}, digest
 
-            def move() -> None:
+            def move() -> None:  # runs inside perform() below
                 if source.path.is_dir():
-                    shutil.move(source.path, target.path)
+                    shutil.move(source.path, target.path)  # effect-ok: called by perform("file_move")
                 else:
-                    os.replace(source.path, target.path)
+                    os.replace(source.path, target.path)  # effect-ok: called by perform("file_move")
 
             perform("file_move", file_intent("file_move", src=source.path, dst=target.path, virtual=target.virtual),
                     move)
@@ -324,7 +324,7 @@ class FileManager:
             self.guard.recheck_before_write(target)
             if os.path.lexists(target.path) and not op.overwrite:
                 raise ToolError("target_exists")
-            check_cancelled()
+            refuse_if_cancelled("file_write", {"virtual": target.virtual})
             backup = self._backup(target, batch_id) if os.path.lexists(target.path) else None
             data = (op.content or "").encode("utf-8")
             digest = hashlib.sha256(data).hexdigest()
@@ -345,9 +345,9 @@ class FileManager:
         if not target.path.is_file():
             raise ToolError("cannot_overwrite_directory")
         folder = self.backup_dir / batch_id
-        folder.mkdir(parents=True, exist_ok=True)
+        folder.mkdir(parents=True, exist_ok=True)  # effect-ok: JARVIS's own backup folder (data/backups)
         dest = folder / f"{uuid.uuid4().hex[:8]}_{target.path.name}"
-        shutil.copy2(target.path, dest)
+        shutil.copy2(target.path, dest)  # effect-ok: backup copy into data/backups (never the owner's folders)
         return json.dumps({"backup": str(dest), "original": target.virtual})
 
     def _verify(self, op: Op, digest: str | None) -> bool:

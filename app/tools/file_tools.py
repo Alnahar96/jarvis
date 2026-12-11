@@ -295,12 +295,12 @@ class TablesArgs(PathArgs):
 def extract_tables(ctx: ToolContext, args: TablesArgs) -> dict[str, Any]:
     h = hub(ctx)
     resolved = h.guard.resolve(args.path, kind="file")
-    from ..files.extract import ExtractionError, extract
+    from ..files.extract import ExtractionError, extract_guarded
 
     if not content_allowed(ctx, resolved.folder):
         return {"document": resolved.virtual, **WITHHELD}
     try:
-        doc = extract(resolved.path, ocr=h.ocr, ocr_languages=ctx.settings.ocr_languages)
+        doc = extract_guarded(resolved.path, settings=ctx.settings, ocr=h.ocr, token=ctx.cancel)
     except ExtractionError as exc:
         raise ToolError(f"unreadable:{exc.code}") from None
     tables = [{"page": t.page, "title": t.title, "heuristic": t.heuristic, "rows": t.rows[: args.max_rows],

@@ -59,9 +59,9 @@ class ServiceHub:
     def isolated(self) -> Any:
         """Child process for work that must be hard-cancellable (document parsing); started on first use."""
         if self._isolated is None:
-            from .execution import ProcessRunner
+            from .execution import shared_runner
 
-            self._isolated = ProcessRunner(memory_mb=self.settings.isolated_memory_mb)
+            self._isolated = shared_runner(self.settings.isolated_memory_mb)
         return self._isolated
 
     def recover_operations(self, transactional: Any) -> list[dict[str, Any]]:

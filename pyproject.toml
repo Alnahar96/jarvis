@@ -61,4 +61,5 @@ app = ["static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["live: opt-in tests that call real provider APIs (skipped unless JARVIS_LIVE_TESTS=1)"]
+markers = ["live: opt-in tests that call real provider APIs (skipped unless JARVIS_LIVE_TESTS=1)",
+           "e2e: tests against a real JARVIS server process (python -m app), killed and restarted for real"]

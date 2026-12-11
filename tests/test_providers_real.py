@@ -116,7 +116,9 @@ def test_gemini_cannot_delete_without_confirmation(tmp_path: Path) -> None:
     assert b.get("/api/notes").json()["count"] == 1
     assert len(transport.calls) == 3 and reply["run_state"] == "awaiting_approval"  # 0.4: stops at the approval
     decided = b.decide(approval["id"], "reject").json()
-    assert decided["continuation"]["reply"] == "Understood, I kept the note."
+    # 0.5 (AUDIT-001): the owner refused the only step, so the objective ("forget that note") is BLOCKED
+    assert decided["continuation"]["reply"].startswith("Understood, I kept the note.")
+    assert "Outcome: blocked" in decided["continuation"]["reply"]
     told = transport.calls[3]["body"]["contents"][-1]["parts"][0]["functionResponse"]["response"]
     assert told["status"] == "denied" and told["error_code"] == "rejected_by_owner"
     assert b.get("/api/notes").json()["count"] == 1

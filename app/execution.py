@@ -115,6 +115,15 @@ def check_cancelled() -> None:
         raise Cancelled((ctx.token.reason if ctx.token is not None else None) or "cancelled")
 
 
+def refuse_if_cancelled(kind: str, intent: dict[str, Any]) -> None:
+    """Before preparing an effect (backups, temp files): refuse - and log the refusal - once cancelled."""
+    ctx = _CURRENT.get()
+    if ctx is not None and ctx.cancelled():
+        if ctx.journal is not None:
+            ctx.journal.effect(ctx.op_id, kind, intent, "blocked")
+        raise Cancelled("effect_blocked_after_cancel")
+
+
 def perform(kind: str, intent: dict[str, Any], fn: Callable[[], Any]) -> Any:
     """Run one side effect: refuse after cancellation, log the intent first, mark it done afterwards."""
     ctx = _CURRENT.get()
@@ -191,6 +200,8 @@ class OperationJournal:
     def finish(self, op_id: str, status: str, *, result: Any = None, error_code: str | None = None,
                conn: Any = None) -> None:
         outcome = {"succeeded": "done", "failed": None, "cancelled": None}.get(status)
+        if status != "succeeded" and isinstance(result, dict) and result.get("outcome") in ("partial", "unknown"):
+            outcome = result["outcome"]  # stopped mid-way or not confirmed: the effect is uncertain
         body = None
         if result is not None:
             body = json.dumps(result, ensure_ascii=False, default=str)
@@ -689,6 +700,8 @@ class ProcessRunner:
                         return reply[1]
                     if reply[1] == "ToolError":
                         raise ToolError(reply[2])
+                    if reply[1] == "ExtractionError":
+                        raise ToolError("extraction_error", reason=reply[2])
                     if reply[1] == "MemoryError":
                         self.kill_tree()
                         self._reap()
@@ -709,3 +722,16 @@ class ProcessRunner:
                     self._proc.kill()
                     self._proc.join(2)
                 self._proc, self._conn = None, None
+
+
+_SHARED: dict[int, ProcessRunner] = {}
+_SHARED_LOCK = threading.Lock()
+
+
+def shared_runner(memory_mb: int) -> ProcessRunner:
+    """One isolated worker process per JARVIS process (and memory limit), started on first use."""
+    with _SHARED_LOCK:
+        runner = _SHARED.get(memory_mb)
+        if runner is None:
+            runner = _SHARED[memory_mb] = ProcessRunner(memory_mb=memory_mb)
+        return runner

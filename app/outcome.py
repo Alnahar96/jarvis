@@ -97,6 +97,7 @@ def _parse_ts(value: str | None) -> float | None:
 class Assessor:
     def __init__(self, hub: Any, strong: Any = None) -> None:
         self.hub = hub
+        self._written: set[str] = set()
         # strong(tool) -> True when a successful result of that tool is itself proof of the change
         # (database tools: the change committed atomically with the result)
         self.strong = strong or (lambda tool: False)
@@ -146,7 +147,9 @@ class Assessor:
                 head.decode("utf-8")
             except UnicodeDecodeError:
                 pass  # a multi-byte character cut at 4096 bytes is fine; the file is non-empty text
-        fresh = resolved.virtual in artifacts or (since is not None and path.stat().st_mtime >= since - 2)
+        # "Written during this task" comes from JARVIS's own effect log (which operations of this run wrote which
+        # file), never from file timestamps or the model's wording.
+        fresh = resolved.virtual in artifacts or resolved.virtual in self._written or str(path) in self._written
         if not fresh:
             result["evidence"] = "file exists but was not written during this task"
             return result
@@ -201,6 +204,7 @@ class Assessor:
             if e.get("kind") == "artifact" and e.get("detail") and e["detail"] not in artifacts:
                 artifacts.append(e["detail"])
         since = _parse_ts(run.get("created_at"))
+        self._written = self._written_paths(run["id"])
         plan = json.loads(run["plan_json"]) if run.get("plan_json") else {}
         model_plan = plan.get("model_plan") or {}
 
@@ -217,6 +221,15 @@ class Assessor:
             resolved = any(t == tool and st == "ok" for t, st, _ in tools[i + 1:])
             if not resolved:
                 failures.append({"tool": tool, "error": code})
+        # Proposals the owner rejected or let expire never appear as tool results: read them from the approvals.
+        with self.hub.db.read() as conn:
+            refused = conn.execute("SELECT tool, status, decided_at FROM pending_actions WHERE run_id = ? AND status IN"
+                                   " ('rejected', 'expired') ORDER BY created_at", (run["id"],)).fetchall()
+        for row in refused:
+            later_ok = any(t == row["tool"] and st == "ok" for t, st, _ in tools)
+            if not later_ok:
+                failures.append({"tool": row["tool"], "error": "rejected_by_owner" if row["status"] == "rejected"
+                                 else "approval_expired"})
         uncertain = dict(getattr(getattr(state, "loop", None), "uncertain", None) or {})
         uncertain_ops = self._uncertain_operations(run["id"])
 
@@ -310,6 +323,21 @@ class Assessor:
             return "COMPLETED", detail
         detail["reason"] = "no answer and no result"
         return "FAILED", detail
+
+    def _written_paths(self, run_id: str) -> set[str]:
+        out: set[str] = set()
+        with self.hub.db.read() as conn:
+            rows = conn.execute("SELECT e.intent_json FROM effect_log e JOIN operations o ON o.op_id = e.op_id"
+                                " WHERE o.run_id = ? AND e.status IN ('done', 'reconciled_done')", (run_id,)).fetchall()
+        for row in rows:
+            try:
+                intent = json.loads(row["intent_json"])
+            except (TypeError, ValueError):
+                continue
+            for key in ("virtual", "path", "dst"):
+                if intent.get(key):
+                    out.add(str(intent[key]))
+        return out
 
     def _changes(self, tool: str | None) -> bool:
         spec = self.hub.extras.get("registry").get(tool) if (tool and self.hub.extras.get("registry")) else None

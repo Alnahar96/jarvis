@@ -1203,7 +1203,7 @@ class Orchestrator:
         assert spec is not None and args is not None
 
         if verdict.decision is Decision.CONFIRM or force_confirm is not None:
-            reason = verdict.reason if verdict.decision is Decision.CONFIRM else force_confirm
+            reason = force_confirm or verdict.reason  # the uncertainty is what the owner most needs to know
             try:
                 approval = await asyncio.to_thread(
                     self.approvals.create, session_id=session_id, request_id=request_id, spec=spec, args=args,
