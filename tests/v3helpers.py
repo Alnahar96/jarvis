@@ -59,11 +59,13 @@ class V3:
         self.b = Browser(self.app)
         self.hub = self.app.state.services.hub
 
-    def folder(self, name: str, *, access: str = "readwrite", external_ai: bool = False) -> Path:
+    def folder(self, name: str, *, access: str = "readwrite", external_ai: bool = False,
+               trusted_code: bool = False) -> Path:
         path = self.home / name
         path.mkdir(parents=True, exist_ok=True)
         response = self.b.client.post("/api/folders", json={"path": str(path), "label": name, "access": access,
-                                                            "external_ai": external_ai}, headers=self.b.headers())
+                                                            "external_ai": external_ai, "trusted_code": trusted_code},
+                                       headers=self.b.headers())
         assert response.status_code == 200, response.text
         return path
 

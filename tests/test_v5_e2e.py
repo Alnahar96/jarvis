@@ -284,3 +284,47 @@ def test_uncertain_desktop_action_is_never_repeated_without_a_fresh_approval(
     with jarvis.db() as conn:
         clipboard_effects = conn.execute("SELECT COUNT(*) FROM effect_log WHERE kind = 'desktop_input'").fetchone()[0]
     assert clipboard_effects == 1  # the clipboard was written once, never silently again
+
+
+@pytest.mark.skipif(not os.path.exists("/proc"), reason="checks /proc; Windows relies on the Job Object (untested)")
+def test_test_processes_do_not_survive_a_hard_kill_of_jarvis(jarvis: JarvisProcess, model: FakeOllama) -> None:
+    import time
+
+    jarvis.start(JARVIS_CODE_EXECUTION="trusted_only", JARVIS_CODE_TIMEOUT_S="300")
+    code = jarvis.home / "files" / "code"
+    (code / "demo" / "tests").mkdir(parents=True)
+    marker = jarvis.home / "pid.txt"
+    (code / "demo" / "tests" / "test_slow.py").write_text(
+        f"import os, time\n\ndef test_sleep():\n    open({str(marker)!r}, 'w').write(str(os.getpid()))\n"
+        "    time.sleep(120)\n", encoding="utf-8")
+    response = jarvis.post("/api/folders", {"path": str(code), "label": "code", "access": "readwrite",
+                                            "trusted_code": True})
+    assert response.status_code == 200, response.text
+    model.push(tool("run_tests", path="code/demo", command="pytest"))
+    reply = jarvis.chat("run the tests of the project code/demo")
+    approval_id = reply["actions"][0]["approval"]["id"]
+    import threading
+
+    def approve() -> None:
+        try:
+            jarvis.post(f"/api/approvals/{approval_id}", {"session_id": jarvis.session_id, "decision": "approve"})
+        except OSError:
+            pass  # the server is killed while this request runs
+
+    threading.Thread(target=approve, daemon=True).start()
+    wait_until(lambda: marker.exists() and marker.read_text().strip(), timeout=60)
+    pid = int(marker.read_text())
+    os.kill(pid, 0)  # the test process is running now
+    jarvis.kill()
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+            with open(f"/proc/{pid}/stat", encoding="utf-8") as fh:
+                if fh.read().split()[2] == "Z":
+                    break
+        except OSError:
+            break
+        time.sleep(0.1)
+    else:
+        raise AssertionError(f"test process {pid} survived the hard kill of JARVIS")

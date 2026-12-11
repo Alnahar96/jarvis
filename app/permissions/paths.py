@@ -90,11 +90,13 @@ class Folder:
     last_indexed_at: str | None = None
     watch: bool = False            # 0.4: background re-indexing of changed files
     last_scan_at: str | None = None
+    trusted_code: bool = False     # 0.5: the owner's own code: tests may run here (not isolated)
 
     def public(self) -> dict[str, Any]:
         return {"id": self.id, "label": self.label, "path": self.path, "access": self.access,
                 "external_ai": self.external_ai, "index_enabled": self.index_enabled, "managed": self.managed,
-                "last_indexed_at": self.last_indexed_at, "watch": self.watch, "last_scan_at": self.last_scan_at}
+                "last_indexed_at": self.last_indexed_at, "watch": self.watch, "last_scan_at": self.last_scan_at,
+                "trusted_code": self.trusted_code}
 
 
 @dataclass(frozen=True)
@@ -126,7 +128,8 @@ class FolderStore:
                       external_ai=bool(row["external_ai"]), index_enabled=bool(row["index_enabled"]),
                       managed=bool(row["managed"]), last_indexed_at=row["last_indexed_at"],
                       watch=bool(row["watch"]) if "watch" in row.keys() else False,
-                      last_scan_at=row["last_scan_at"] if "last_scan_at" in row.keys() else None)
+                      last_scan_at=row["last_scan_at"] if "last_scan_at" in row.keys() else None,
+                      trusted_code=bool(row["trusted_code"]) if "trusted_code" in row.keys() else False)
 
     def list(self) -> list[Folder]:
         with self._db.read() as conn:
@@ -200,7 +203,7 @@ class FolderStore:
         return folder
 
     def update(self, folder_id: int, **changes: Any) -> Folder:
-        allowed = {"access", "external_ai", "index_enabled", "watch"}
+        allowed = {"access", "external_ai", "index_enabled", "watch", "trusted_code"}
         fields = {k: v for k, v in changes.items() if k in allowed and v is not None}
         if "access" in fields and fields["access"] not in ("read", "readwrite"):
             raise FolderError("invalid_access")

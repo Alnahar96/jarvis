@@ -38,6 +38,7 @@ class FolderCreate(_Model):
     external_ai: bool = False
     index_enabled: bool = True
     watch: bool = False
+    trusted_code: bool = False  # 0.5: owner's own code - tests may run (not isolated)
 
 
 class FolderPatch(_Model):
@@ -45,6 +46,7 @@ class FolderPatch(_Model):
     external_ai: bool | None = None
     index_enabled: bool | None = None
     watch: bool | None = None
+    trusted_code: bool | None = None  # 0.5: owner's own code - tests may run (not isolated)
 
 
 class ToolPatch(_Model):
@@ -316,6 +318,8 @@ def register_v3_routes(app: FastAPI, services: Callable[[Request], Any], rid: Ca
                                    external_ai=payload.external_ai, index_enabled=payload.index_enabled)
             if payload.watch:
                 folder = h.folders.update(folder.id, watch=True)
+            if payload.trusted_code:
+                folder = h.folders.update(folder.id, trusted_code=True)
         except FolderError as exc:
             raise AppError(422, exc.code) from None
         h.audit.record(event_type="folder_authorized", status="ok", request_id=rid(request), tool=folder.label,

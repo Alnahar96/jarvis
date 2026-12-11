@@ -48,7 +48,7 @@ class Env:
         path = self.home / name
         path.mkdir(parents=True, exist_ok=True)
         body = {"path": str(path), "label": name, "access": kw.get("access", "readwrite"),
-                "external_ai": kw.get("external_ai", True)}
+                "external_ai": kw.get("external_ai", True), "trusted_code": kw.get("trusted_code", False)}
         assert self.b.client.post("/api/folders", json=body, headers=self.b.headers()).status_code == 200
         return path
 
@@ -192,8 +192,9 @@ def test_scenario_f_developer_inspects_proposes_and_runs_tests_in_isolation(tmp_
     env = Env(tmp_path, gemini_calls(("analyze_project", {"path": "code/demo"}), ("find_code_issues", {"path": "code/demo"})),
               gemini_call("propose_code_change", {"path": "code/demo/app/calc.py", "new_content": fixed,
                                                   "description": "remove eval, bare except and the hard-coded key"}),
-              gemini_text("Ich habe Probleme gefunden und eine Änderung vorgeschlagen."))
-    project = sample_project(env.folder("code", external_ai=True))
+              gemini_text("Ich habe Probleme gefunden und eine Änderung vorgeschlagen."),
+              code_execution="trusted_only")  # 0.5: running code is off by default (AUDIT-003)
+    project = sample_project(env.folder("code", external_ai=True, trusted_code=True))
     reply = env.b.ok("Inspect the Python project code/demo, identify potential issues and propose changes")
     analysis, issues, proposal = reply["actions"]
     assert {"eval-exec", "bare-except", "hardcoded-secret"} <= {i["code"] for i in issues["result"]["issues"]}

@@ -301,9 +301,10 @@ def test_real_browser_blocks_private_hosts_ai_sites_and_reports_captchas(tmp_pat
 
 
 # ------------------------------------------------------------------ developer tools and sandbox (Scenario F)
-def dev_env(tmp_path: Path, provider: Any = None, **kw: Any) -> tuple[V3, Path]:
+def dev_env(tmp_path: Path, provider: Any = None, *, trusted: bool = True, **kw: Any) -> tuple[V3, Path]:
+    kw.setdefault("code_execution", "trusted_only")  # 0.5: off by default (AUDIT-003); these tests opt in
     env = V3(tmp_path, provider, **kw)
-    project = sample_project(env.folder("code"))
+    project = sample_project(env.folder("code", trusted_code=trusted))
     return env, project
 
 
@@ -337,16 +338,17 @@ def test_sandbox_enforces_timeouts_output_and_memory_limits(tmp_path: Path) -> N
     env, project = dev_env(tmp_path, code_timeout_s=5, code_max_output_kb=8, code_memory_mb=256)
     (project / "tests" / "test_slow.py").write_text("import time\n\ndef test_sleep():\n    time.sleep(60)\n")
     started = time.monotonic()
-    result = env.hub.sandbox.run(project, "pytest", target="tests/test_slow.py")
+    code = env.hub.folders.by_label("code")  # 0.5: runs need the folder (it must be marked trusted code)
+    result = env.hub.sandbox.run(project, "pytest", target="tests/test_slow.py", folder=code)
     assert result["timed_out"] and not result["passed"] and time.monotonic() - started < 20
     (project / "tests" / "test_slow.py").unlink()
     (project / "tests" / "test_loud.py").write_text("def test_print():\n    print('x' * 100000)\n    assert False\n")
-    loud = env.hub.sandbox.run(project, "pytest", target="tests/test_loud.py")
+    loud = env.hub.sandbox.run(project, "pytest", target="tests/test_loud.py", folder=code)
     assert loud["output_truncated"] is True
     (project / "tests" / "test_loud.py").unlink()
     if os.name == "posix":
         (project / "tests" / "test_mem.py").write_text("def test_alloc():\n    b = bytearray(1024 * 1024 * 1024)\n")
-        mem = env.hub.sandbox.run(project, "pytest", target="tests/test_mem.py")
+        mem = env.hub.sandbox.run(project, "pytest", target="tests/test_mem.py", folder=code)
         assert mem["passed"] is False and "MemoryError" in mem["output_tail"]
 
 
@@ -354,8 +356,10 @@ def test_sandbox_stop_kills_the_process_tree(tmp_path: Path) -> None:
     env, project = dev_env(tmp_path, code_timeout_s=60)
     (project / "tests" / "test_slow.py").write_text("import time\n\ndef test_sleep():\n    time.sleep(60)\n")
     result: dict[str, Any] = {}
+    code = env.hub.folders.by_label("code")
     worker = threading.Thread(target=lambda: result.update(env.hub.sandbox.run(project, "pytest",
-                                                                               target="tests/test_slow.py")))
+                                                                               target="tests/test_slow.py",
+                                                                               folder=code)))
     worker.start()
     time.sleep(2.5)
     env.post("/api/stop")
@@ -455,3 +459,73 @@ def test_project_report_is_written_from_local_analysis(tmp_path: Path) -> None:
     report = (project.parent / "report.md").read_text(encoding="utf-8")
     assert result["verified"] and "## Potential issues" in report and "eval-exec" in report
     assert "sk-live" not in report  # secret values are never copied into reports
+
+
+# ---------------------------------------------------------------------- 0.5: AUDIT-003
+def test_code_execution_is_off_by_default_and_not_offered_to_the_model(tmp_path: Path) -> None:
+    provider = Script(call("run_tests", path="code/demo", command="pytest"), text("ok"))
+    env = V3(tmp_path, provider)
+    sample_project(env.folder("code", trusted_code=True))
+    assert env.settings.code_execution == "off"
+    status = env.hub.sandbox.status()
+    assert status["available"] is False and "no OS sandbox" in status["reason"]
+    assert status["isolation"]["security_boundary"] is False
+    reply = env.b.ok("run the tests of code/demo")
+    offered = {t["name"] for t in provider.requests[0].tools}
+    assert not offered & {"run_tests", "install_dependencies"}
+    assert reply["actions"][0]["status"] in ("error", "denied")  # proposed anyway: refused, nothing ran
+
+
+def test_legacy_approval_setting_does_not_silently_enable_unisolated_code(tmp_path: Path) -> None:
+    from app.config import Settings
+
+    assert Settings(_env_file=None, code_execution="approval").code_execution == "off"
+
+
+def test_trusted_only_requires_the_folder_to_be_marked_as_trusted_code(tmp_path: Path) -> None:
+    env, project = dev_env(tmp_path, trusted=False)
+    folder = env.hub.folders.by_label("code")
+    with pytest.raises(ToolError) as exc:
+        env.hub.sandbox.run(project, "pytest", folder=folder)
+    assert exc.value.code == "folder_not_trusted_for_code"
+    with pytest.raises(ToolError) as exc2:
+        env.hub.sandbox.install_dependencies(project, folder=folder)
+    assert exc2.value.code == "folder_not_trusted_for_code"
+    env.patch(f"/api/folders/{folder.id}", {"trusted_code": True})
+    assert env.hub.folders.by_label("code").trusted_code is True
+
+
+def test_approval_card_states_that_the_code_is_not_isolated(tmp_path: Path) -> None:
+    provider = Script(call("run_tests", path="code/demo", command="pytest"), text("ok"))
+    env, _ = dev_env(tmp_path, provider)
+    reply = env.b.ok("run the tests of code/demo")
+    approval = reply["actions"][0]["approval"]
+    assert "NOT isolated" in approval["summary"]
+    assert approval["preview"]["warning"].startswith("Not isolated")
+    assert approval["preview"]["isolation"]["security_boundary"] is False
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="PR_SET_PDEATHSIG is Linux; Windows: Job Object")
+def test_test_processes_die_with_the_operation_when_it_is_cancelled(tmp_path: Path) -> None:
+    from app.execution import OpContext, WorkerRegistry
+    from app.permissions.cancel import CancelToken
+
+    env, project = dev_env(tmp_path, code_timeout_s=120)
+    marker = tmp_path / "pid.txt"
+    (project / "tests" / "test_slow.py").write_text(
+        f"import os, time\n\ndef test_sleep():\n    open({str(marker)!r}, 'w').write(str(os.getpid()))\n"
+        "    time.sleep(60)\n")
+    registry = WorkerRegistry()
+    ctx = OpContext(op_id=None, tool="run_tests", run_id=None, token=CancelToken("r"), journal=None)
+    code = env.hub.folders.by_label("code")
+    worker = registry.start(lambda: env.hub.sandbox.run(project, "pytest", target="tests/test_slow.py",
+                                                        folder=code, cancel=ctx.token), ctx=ctx)
+    deadline = time.monotonic() + 30
+    while not marker.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    pid = int(marker.read_text())
+    registry.request_cancel(worker, "cancelled")
+    assert registry.wait_ended([worker], 10) == []
+    time.sleep(0.2)
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)

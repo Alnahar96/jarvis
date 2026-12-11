@@ -75,8 +75,8 @@ def test_workflow_2_project_inspected_fixed_and_tested_in_one_continued_task(tmp
               gemini_calls(("analyze_project", {"path": "code/demo"}), ("find_code_issues", {"path": "code/demo"})),
               gemini_call("propose_code_change", {"path": "code/demo/app/calc.py", "new_content": fixed,
                                                   "description": "remove eval, bare except and the hard-coded key"}),
-              gemini_text("PLACEHOLDER"))
-    project = sample_project(env.folder("code", external_ai=True))
+              gemini_text("PLACEHOLDER"), code_execution="trusted_only")  # 0.5: opt-in (AUDIT-003)
+    project = sample_project(env.folder("code", external_ai=True, trusted_code=True))
     reply = env.b.ok("Inspect the Python project code/demo, find problems and propose a fix")
     proposal = reply["actions"][-1]["result"]
     assert reply["run_state"] == "completed" and proposal["applied"] is False

@@ -165,7 +165,10 @@ class Settings(BaseSettings):
     browser_headless: bool = False  # a visible browser keeps the owner in the loop
 
     # --- 0.3: controlled code execution (developer agent). Each run needs an explicit approval.
-    code_execution: Literal["off", "approval"] = "approval"
+    # 0.5 (AUDIT-003): no OS-level sandbox is available for untrusted code, so running code is OFF by default.
+    # "trusted_only": tests/dependency installs run only for folders the owner marked "trusted code" (own code),
+    # in a temporary copy with limits - NOT a security boundary (the code runs with the owner's user rights).
+    code_execution: Literal["off", "trusted_only"] = "off"
     code_timeout_s: int = Field(default=120, ge=5, le=1800)
     code_memory_mb: int = Field(default=1024, ge=128, le=16_384)
     code_max_output_kb: int = Field(default=256, ge=8, le=10_240)
@@ -183,6 +186,13 @@ class Settings(BaseSettings):
     daily_request_budget: int = Field(default=200, ge=0)
     daily_token_budget: int = Field(default=200_000, ge=0)
     approval_ttl_s: int = Field(default=300, ge=10, le=3600)
+
+    @field_validator("code_execution", mode="before")
+    @classmethod
+    def _legacy_code_execution(cls, value: object) -> object:
+        # 0.4 used "approval" (the default). It meant unisolated execution after approval; 0.5 never enables that
+        # silently: the old value maps to "off" (set JARVIS_CODE_EXECUTION=trusted_only deliberately).
+        return "off" if value == "approval" else value
 
     @field_validator("provider")
     @classmethod

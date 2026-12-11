@@ -1,5 +1,6 @@
 """Developer tools (0.3): read-only Git, log analysis, project comparison, code-change proposals (shown as a
-diff, applied only after approval with a backup), sandboxed test runs and dependency installation."""
+diff, applied only after approval with a backup), test runs and dependency installation (0.5: off by default; only
+for folders marked as trusted code - not isolated, see app/dev/sandbox.py)."""
 
 from __future__ import annotations
 
@@ -202,9 +203,10 @@ class TestArgs(PathArgs):
 def run_tests(ctx: ToolContext, args: TestArgs) -> dict[str, Any]:
     h = hub(ctx)
     project = h.guard.resolve(args.path, kind="dir")
-    result = h.sandbox.run(project.path, args.command, target=args.target, keyword=args.keyword, cancel=ctx.cancel)
+    result = h.sandbox.run(project.path, args.command, target=args.target, keyword=args.keyword, cancel=ctx.cancel,
+                           folder=project.folder)
     result["project"] = project.virtual
-    result["output_tail"] = wrap("program_output", result["output_tail"], ref=f"{args.command} in sandbox")
+    result["output_tail"] = wrap("program_output", result["output_tail"], ref=f"{args.command} in a temporary copy")
     return result
 
 
@@ -213,14 +215,16 @@ def preview_tests(ctx: ToolContext, args: TestArgs, lang: str) -> dict[str, Any]
     project = h.guard.resolve(args.path, kind="dir")
     cmd = h.sandbox.build_command(args.command, project.path, target=args.target, keyword=args.keyword)
     status = h.sandbox.status()
-    return {"command": [os.path.basename(cmd[0]), *cmd[1:]], "working_directory": "isolated copy of " + project.virtual,
-            "isolation": status["isolation"], "limits": status["limits"], "plan_hash": None}
+    h.sandbox.check_trusted(project.folder)
+    return {"command": [os.path.basename(cmd[0]), *cmd[1:]], "working_directory": "temporary copy of " + project.virtual,
+            "warning": status["warning"], "isolation": status["isolation"], "limits": status["limits"],
+            "plan_hash": None}
 
 
 def install_dependencies(ctx: ToolContext, args: PathArgs) -> dict[str, Any]:
     h = hub(ctx)
     project = h.guard.resolve(args.path, kind="dir")
-    return h.sandbox.install_dependencies(project.path, cancel=ctx.cancel)
+    return h.sandbox.install_dependencies(project.path, cancel=ctx.cancel, folder=project.folder)
 
 
 class ReportArgs(PathArgs):
@@ -294,14 +298,16 @@ def specs() -> list[ToolSpec]:
              apply_code_change, permission=C, mutating=True, scopes=(W,), preview=preview_apply,
              summarize=_summary({"en": "Apply code change {proposal_id}", "de": "Code-Änderung {proposal_id} anwenden",
                                  "ar": "تطبيق تعديل الشيفرة {proposal_id}"}, "proposal_id"), category="developer"),
-        make("run_tests", "Run an approved test command (pytest, unittest, compileall, npm test) in an isolated copy "
-             "with limits and without network (asks first).", TestArgs, run_tests, permission=C, mutating=False,
+        make("run_tests", "Run an approved test command (pytest, unittest, compileall, npm test) in a temporary copy "
+             "of a folder the owner marked as trusted code, with limits. NOT a security sandbox (asks first).",
+             TestArgs, run_tests, permission=C, mutating=False,
              scopes=(X,), preview=preview_tests, automation=True, timeout_s=1900,
-             summarize=_summary({"en": "Run {command} for {path} in the sandbox", "de": "{command} für {path} in der Sandbox ausführen",
-                                 "ar": "تشغيل {command} للمشروع {path} في بيئة معزولة"}, "command", "path"),
+             summarize=_summary({"en": "Run {command} for {path} (your trusted code; NOT isolated - runs with your user rights)",
+                                 "de": "{command} für {path} ausführen (dein vertrauenswürdiger Code; NICHT isoliert - läuft mit deinen Benutzerrechten)",
+                                 "ar": "تشغيل {command} للمشروع {path} (شيفرتك الموثوقة؛ غير معزولة - تعمل بصلاحيات حسابك)"}, "command", "path"),
              category="developer"),
-        make("install_dependencies", "Install a project's Python dependencies into a separate sandbox virtualenv "
-             "(downloads from PyPI; asks first).", PathArgs, install_dependencies, permission=C, mutating=True,
+        make("install_dependencies", "Install a trusted project's Python dependencies into a separate virtualenv "
+             "(downloads from PyPI and runs their build scripts; asks first).", PathArgs, install_dependencies, permission=C, mutating=True,
              scopes=(X, N), automation=True, timeout_s=960,
              summarize=_summary({"en": "Install dependencies of {path} (internet download)",
                                  "de": "Abhängigkeiten von {path} installieren (Download aus dem Internet)",

@@ -63,6 +63,7 @@ BLOCKING_CODES = frozenset({
     "path_not_authorized", "provider_not_configured", "real_provider_required", "emergency_stop_active",
     "emergency_stop", "budget_exceeded", "daily_budget_exceeded", "external_transfer_not_allowed",
     "external_ai_not_allowed", "desktop_unavailable", "code_execution_unavailable", "permission_denied",
+    "tool_disabled", "folder_not_trusted_for_code",
 })
 # Engine bookkeeping refusals: they protect the run, they are not failures of the objective by themselves.
 ENGINE_REFUSALS = frozenset({"repeated_call", "repeated_failed_call", "too_many_calls", "replan_limit",

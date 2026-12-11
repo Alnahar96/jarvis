@@ -865,9 +865,10 @@ class Orchestrator:
             services=hub, trusted_urls=frozenset(urls_in(user_message)), run_id=run_id,
             tool_modes=hub.tool_modes.modes() if hub is not None and hub.tool_modes is not None else None,
         )
+        hidden = self._hidden_tools()
         tools = tuple(
             schema for schema in self.registry.schemas()
-            if config.allowed_tools is None or schema["name"] in config.allowed_tools
+            if (config.allowed_tools is None or schema["name"] in config.allowed_tools) and schema["name"] not in hidden
         )
         engine_rules = [ENGINE_RULES] if (persistent and provider.kind == "real") else []
         actions: list[ActionRecord] = []
@@ -989,6 +990,8 @@ class Orchestrator:
                     record = self._deny(call, round_no, "agent_not_permitted", request_id, config.agent)
                 elif cancel is not None and cancel.cancelled:
                     record = self._deny(call, round_no, "cancelled", request_id, config.agent)
+                elif name in hidden:  # not offered (code execution off / feature disabled): never executed
+                    record = self._deny(call, round_no, "tool_disabled", request_id, config.agent)
                 elif persistent and seen.get("failed", 0) >= 1:
                     record = self._deny(call, round_no, "repeated_failed_call", request_id, config.agent)
                 elif persistent and spec is not None and seen.get("ok", 0) >= repeat_cap:
@@ -1075,6 +1078,16 @@ class Orchestrator:
                 parts += [format_tool_result(lang, r) for r in round_results]
                 return done("\n\n".join(parts), awaiting=True)
             save()
+
+    def _hidden_tools(self) -> frozenset[str]:
+        """Tools the model is not even offered (0.5): code execution while it is off; disabled optional features."""
+        hidden: set[str] = set()
+        hub = self.hub
+        if hub is not None and hub.sandbox is not None and not hub.sandbox.status()["available"]:
+            hidden |= {"run_tests", "install_dependencies"}
+        if hub is not None:
+            hidden |= set(hub.extras.get("disabled_tools") or ())
+        return frozenset(hidden)
 
     def _run_limit(self, engine: EngineState | None) -> str | None:
         """Whole-run budgets (across approvals, pauses and restarts)."""

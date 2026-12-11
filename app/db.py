@@ -353,7 +353,8 @@ _V6_SCHEMA = """
         finished_at TEXT
     );
     CREATE INDEX idx_effect_log_op ON effect_log(op_id);
-    CREATE INDEX idx_effect_log_status ON effect_log(status)
+    CREATE INDEX idx_effect_log_status ON effect_log(status);
+    ALTER TABLE authorized_folders ADD COLUMN trusted_code INTEGER NOT NULL DEFAULT 0
 """
 
 # Each entry is one migration (SQL script or callable). Never edit a released migration; append a new one.
