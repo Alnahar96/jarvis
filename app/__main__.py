@@ -7,6 +7,7 @@ import sys
 import uvicorn
 from pydantic import ValidationError
 
+from . import __version__
 from .config import get_settings
 
 
@@ -21,7 +22,7 @@ def main() -> int:
         return 2
 
     print(
-        f"JARVIS 0.1 starting on http://{settings.host}:{settings.port} "
+        f"JARVIS {__version__} starting on http://{settings.host}:{settings.port} "
         f"(provider={settings.provider}, db={settings.resolved_db_path})",
         flush=True,
     )

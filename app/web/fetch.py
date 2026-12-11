@@ -22,7 +22,7 @@ from typing import Any, Callable
 
 from ..tool_errors import ToolError
 
-USER_AGENT = "JARVIS-Research/0.4 (personal desktop assistant; fetches only pages the user asked for)"
+USER_AGENT = "JARVIS-Research/0.5 (personal desktop assistant; fetches only pages the user asked for)"
 
 
 def domain_policy(url: str, settings: Any) -> None:

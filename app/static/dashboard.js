@@ -91,7 +91,11 @@ export function renderRun(run) {
   box.replaceChildren();
   if (!run) { box.append(el("p", { className: "muted", text: t("no_runs") })); return; }
   const head = el("div", { className: "run-head" });
-  head.append(el("span", { className: `run-state state-${run.state}`, text: t(`state_${run.state}`) }),
+  // 0.5: a finished run shows its checked outcome; the lifecycle state stays visible in the steps below
+  const badge = run.outcome && ["completed", "failed", "cancelled"].includes(run.state)
+    ? el("span", { className: `run-state outcome-${run.outcome.toLowerCase()}`, text: t(`outcome_${run.outcome}`) })
+    : el("span", { className: `run-state state-${run.state}`, text: t(`state_${run.state}`) });
+  head.append(badge,
     el("span", { className: "muted", dir: "auto", text: run.goal }));
   if (["planning", "executing", "verifying"].includes(run.state)) {
     head.append(button(t("pause_task"), "btn btn-quiet", async () => {

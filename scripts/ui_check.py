@@ -42,6 +42,9 @@ class Script:
             if done == 1:
                 return ProviderResponse(tool_calls=(ToolCall("g1", "generate_document", {
                     "path": "jarvis-output/plan.md", "format": "md", "title": "Plan", "content": "# Plan\n- read"}),))
+            if done == 2:  # a careful model closes its plan before answering
+                return ProviderResponse(tool_calls=(ToolCall("p2", "update_plan", {"steps": [
+                    {"title": "Write the plan file", "status": "done"}, {"title": "Report", "status": "done"}]}),))
             return ProviderResponse(text="The plan is saved as jarvis-output/plan.md.")
         if "clocks" in user:
             zones = ["UTC", "Asia/Tokyo", "Asia/Riyadh"]
@@ -149,8 +152,14 @@ def main() -> int:
         page.wait_for_selector("details.tool-perms", timeout=10000)
         page.click("details.tool-perms summary")
         page.select_option("select[aria-label='get_time']", "ask")
-        rules = page.request.get(base + "/api/permissions").json()["tools"]
-        check("per-tool rule saved", any(t["tool"] == "get_time" and t["override"] == "ask" for t in rules))
+        saved = False
+        for _ in range(40):  # the change is saved asynchronously
+            rules = page.request.get(base + "/api/permissions").json()["tools"]
+            if any(t["tool"] == "get_time" and t["override"] == "ask" for t in rules):
+                saved = True
+                break
+            time.sleep(0.1)
+        check("per-tool rule saved", saved)
         if shots:
             page.screenshot(path=str(shots / "v4_tool_rules.png"))
         page.keyboard.press("Escape")

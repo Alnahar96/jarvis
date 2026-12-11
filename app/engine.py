@@ -86,6 +86,7 @@ class LoopState:
     uncertain: dict[str, str] = field(default_factory=dict)        # signature -> outcome (partial / unknown)
     uncertain_desktop: bool = False
     op_seq: int = 0
+    plan_nudged: bool = False
 
     @property
     def results(self) -> list[ToolResult]:
@@ -98,7 +99,8 @@ class LoopState:
                 "provider_calls": self.provider_calls, "tokens": self.tokens, "untrusted": self.untrusted,
                 "seen": self.seen, "failed_rounds": self.failed_rounds, "replans": self.replans,
                 "notes": self.notes[-6:], "in_flight": self.in_flight, "actions": self.actions[-60:],
-                "uncertain": self.uncertain, "uncertain_desktop": self.uncertain_desktop, "op_seq": self.op_seq}
+                "uncertain": self.uncertain, "uncertain_desktop": self.uncertain_desktop, "op_seq": self.op_seq,
+                "plan_nudged": self.plan_nudged}
 
     @classmethod
     def from_json(cls, d: dict[str, Any]) -> LoopState:
@@ -110,7 +112,8 @@ class LoopState:
                    failed_rounds=int(d.get("failed_rounds", 0)), replans=int(d.get("replans", 0)),
                    notes=list(d.get("notes") or []), in_flight=list(d.get("in_flight") or []),
                    actions=list(d.get("actions") or []), uncertain=dict(d.get("uncertain") or {}),
-                   uncertain_desktop=bool(d.get("uncertain_desktop")), op_seq=int(d.get("op_seq", 0)))
+                   uncertain_desktop=bool(d.get("uncertain_desktop")), op_seq=int(d.get("op_seq", 0)),
+                   plan_nudged=bool(d.get("plan_nudged")))
 
     def pending_approval_ids(self) -> list[str]:
         if not self.rounds:

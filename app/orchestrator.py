@@ -961,6 +961,16 @@ class Orchestrator:
                 engine.tokens += used
 
             if not response.tool_calls:
+                open_steps = self._open_plan_steps(run_id) if (persistent and provider.kind == "real") else []
+                if open_steps and not loop.plan_nudged:
+                    # 0.5: the model wants to finish while its own plan has open steps - ask once to finish or
+                    # update them, so the checked outcome reflects reality instead of a forgotten plan update.
+                    loop.plan_nudged = True
+                    loop.notes.append("Before your final answer: your plan still has open steps ("
+                                      + "; ".join(open_steps[:5])[:300] + "). Do them, or mark each one done, "
+                                      "skipped or failed with update_plan. Then answer.")
+                    save()
+                    continue
                 return done((response.text or "").strip(), "provider")
 
             calls = response.tool_calls
@@ -1079,6 +1089,17 @@ class Orchestrator:
                 parts += [format_tool_result(lang, r) for r in round_results]
                 return done("\n\n".join(parts), awaiting=True)
             save()
+
+    def _open_plan_steps(self, run_id: str | None) -> list[str]:
+        if not run_id or self.hub is None:
+            return []
+        row = self.hub.runs.row(run_id) or {}
+        try:
+            plan = json.loads(row.get("plan_json") or "{}").get("model_plan") or {}
+        except ValueError:
+            return []
+        return [str(st.get("title")) for st in plan.get("steps") or []
+                if st.get("status") not in ("done", "skipped", "failed")]
 
     def _hidden_tools(self) -> frozenset[str]:
         """Tools the model is not even offered (0.5): code execution while it is off; disabled optional features."""

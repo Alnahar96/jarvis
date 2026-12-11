@@ -178,3 +178,18 @@ def test_a_question_answered_without_changes_is_completed(tmp_path: Path) -> Non
     verdict, detail = outcome(env, reply)
     assert verdict == "COMPLETED" and detail["basis"] == "answer"
     assert "Outcome:" not in reply["reply"]  # no footer when the checked outcome is COMPLETED
+
+
+def test_open_plan_steps_get_one_nudge_before_the_final_answer(tmp_path: Path) -> None:
+    provider = Script(call("update_plan", steps=[{"title": "Read", "status": "in_progress"},
+                                                 {"title": "Answer", "status": "pending"}]),
+                      call("read_document", path="uni/notes.txt"),
+                      text("Done."),                                    # wants to finish: plan still open
+                      call("update_plan", steps=[{"title": "Read", "status": "done"},
+                                                 {"title": "Answer", "status": "done"}]),
+                      text("Done, both steps finished."))
+    env = V3(tmp_path, provider)
+    (env.folder("uni") / "notes.txt").write_text("x", encoding="utf-8")
+    reply = env.b.ok("read uni/notes.txt and answer")
+    assert "open steps" in provider.requests[3].system and reply["reply"].startswith("Done, both steps")
+    assert outcome(env, reply)[0] == "COMPLETED"
