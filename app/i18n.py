@@ -74,6 +74,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "run_reason_round_limit": "step limit of this request reached",
         "run_reason_call_budget": "model call limit of this request reached",
         "run_reason_provider_failed": "the AI provider is not responding",
+        "run_reason_private_mode": "private mode is on and this task uses a cloud AI provider - choose a local model "
+                                   "(Ollama) or leave private mode, then continue",
         "run_reason_interrupted": "interrupted by a restart",
         "run_limit_reached": "Stopped: the task reached its limit ({limit}). Results so far are in the report.",
         "run_repeated_failures": "Stopped: several steps in a row failed. Results so far are in the report.",
@@ -199,6 +201,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "run_reason_round_limit": "Schrittlimit dieser Anfrage erreicht",
         "run_reason_call_budget": "Limit der Modellaufrufe dieser Anfrage erreicht",
         "run_reason_provider_failed": "der KI-Anbieter antwortet nicht",
+        "run_reason_private_mode": "der private Modus ist an und diese Aufgabe nutzt einen Cloud-KI-Anbieter - wähle "
+                                   "ein lokales Modell (Ollama) oder verlasse den privaten Modus und mache dann weiter",
         "run_reason_interrupted": "durch einen Neustart unterbrochen",
         "run_limit_reached": "Angehalten: Die Aufgabe hat ihr Limit erreicht ({limit}). Bisherige Ergebnisse stehen im Bericht.",
         "run_repeated_failures": "Angehalten: Mehrere Schritte nacheinander sind fehlgeschlagen. Bisherige Ergebnisse stehen im Bericht.",
@@ -321,6 +325,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "run_reason_round_limit": "تم بلوغ حد الخطوات لهذا الطلب",
         "run_reason_call_budget": "تم بلوغ حد استدعاءات النموذج لهذا الطلب",
         "run_reason_provider_failed": "مزود الذكاء الاصطناعي لا يستجيب",
+        "run_reason_private_mode": "الوضع الخاص مفعّل وهذه المهمة تستخدم مزود ذكاء اصطناعي سحابيًا - اختر نموذجًا "
+                                   "محليًا (Ollama) أو اخرج من الوضع الخاص ثم تابع",
         "run_reason_interrupted": "انقطعت بسبب إعادة التشغيل",
         "run_limit_reached": "توقفت: بلغت المهمة حدها ({limit}). النتائج حتى الآن موجودة في التقرير.",
         "run_repeated_failures": "توقفت: فشلت عدة خطوات متتالية. النتائج حتى الآن موجودة في التقرير.",

@@ -21,6 +21,28 @@ class ProviderSelectionError(Exception):
         self.reason = reason
 
 
+NETWORK_METHODS = frozenset({"complete", "transcribe", "describe_image", "grounded_search", "embed", "check"})
+
+
+class GatedProvider:
+    """Transparent wrapper: attributes pass through; network methods check the privacy gate first."""
+
+    def __init__(self, inner: Any, gate: Any) -> None:
+        self._inner = inner
+        self._gate = gate
+
+    def __getattr__(self, name: str) -> Any:
+        attr = getattr(self._inner, name)
+        if name not in NETWORK_METHODS:
+            return attr
+
+        async def gated(*args: Any, **kwargs: Any) -> Any:
+            self._gate()
+            return await attr(*args, **kwargs)
+
+        return gated
+
+
 class ProviderManager:
     def __init__(self, settings: Settings, store: SettingsStore, *, transport: Transport | None = None,
                  override: Provider | None = None) -> None:
@@ -31,6 +53,7 @@ class ProviderManager:
         self._cache: dict[tuple[str, str | None], Provider] = {}
         self._lock = threading.Lock()
         self.startup_notice: str | None = None
+        self.privacy: Any = None  # 0.6: EgressGuard; private mode blocks every cloud provider here
 
         name, model = settings.provider, settings.default_model(settings.provider)
         stored = store.get("provider.selection")
@@ -78,12 +101,31 @@ class ProviderManager:
                                   max_retries=self.settings.provider_max_retries)
         raise ProviderError("provider_not_configured")
 
+    def _gate(self, name: str) -> None:
+        """0.6: the single gate for every AI request (chat, vision, speech, embeddings, search grounding)."""
+        if self.privacy is None or name == "fake":
+            return
+        target = self.settings.ollama_url if name == "ollama" else None
+        try:
+            self.privacy.check("cloud_ai", target)
+        except Exception as exc:  # EgressBlocked
+            raise ProviderError("blocked_by_private_mode") from exc
+
+    def forget(self, name: str) -> None:
+        """Drop cached clients of a provider (rebuilt with current settings, e.g. a new context size)."""
+        with self._lock:
+            for key in [k for k in self._cache if k[0] == name]:
+                del self._cache[key]
+
     def get(self, name: str, model: str | None = None) -> Provider:
         model = model if model is not None else self.settings.default_model(name)
         with self._lock:
             key = (name, model if name != "fake" else None)
             if key not in self._cache:
-                self._cache[key] = self._build(name, model)
+                built = self._build(name, model)
+                # 0.6: every network call of a real provider passes the privacy gate at CALL time - so a task
+                # that is already running is stopped too when private mode is switched on
+                self._cache[key] = built if name == "fake" else GatedProvider(built, lambda n=name: self._gate(n))
             return self._cache[key]
 
     # ------------------------------------------------------------------ active provider
@@ -104,6 +146,9 @@ class ProviderManager:
     def select(self, name: str, model: str | None = None) -> None:
         if self._override is not None:
             raise ProviderSelectionError("provider is fixed by the test configuration")
+        if self.privacy is not None and name != "fake" and not self.privacy.allows(
+                "cloud_ai", self.settings.ollama_url if name == "ollama" else None):
+            raise ProviderSelectionError("private mode allows only local providers (Ollama on this computer)")
         model = model or self.settings.default_model(name)
         problem = provider_problem(self.settings, name, model if name != "fake" else None)
         if problem is not None:
@@ -116,6 +161,8 @@ class ProviderManager:
         """A Gemini client for auxiliary features (speech-to-text, embeddings) if a key is configured."""
         if not self.settings.api_key("gemini"):
             return None
+        if self.privacy is not None and not self.privacy.allows("cloud_ai"):
+            return None  # private mode: auxiliary cloud features are simply unavailable
         return self.get("gemini", model)
 
     def status(self) -> dict[str, Any]:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 from ..audit import AuditLog
@@ -43,12 +44,66 @@ class VoiceService:
         self._budget = budget
         self._usage = usage
         self._audit = audit
+        self.policy: dict[str, Any] = {"hands_free": True, "wake_word": False, "private": False,
+                                       "model_idle_unload_s": 120.0}
+        self._metrics: dict[str, list[float]] = {}
+        self._privacy: Any = None
         self.engines: dict[str, SpeechToText] = {
             "local_whisper": LocalWhisperSTT(settings.whisper_model, settings.whisper_compute_type,
                                              model_factory=whisper_factory),
             "gemini": GeminiSTT(lambda: providers.gemini_client(settings.gemini_stt_model),
                                 settings.voice_allow_external_audio),
         }
+
+    # ------------------------------------------------------------------ 0.6: mode policy, privacy, mute, metrics
+    @property
+    def privacy(self) -> Any:
+        return self._privacy
+
+    @privacy.setter
+    def privacy(self, guard: Any) -> None:
+        self._privacy = guard
+        gemini = self.engines.get("gemini")
+        if gemini is not None:
+            gemini.privacy = guard
+
+    def configure(self, *, model_idle_unload_s: float, private: bool, hands_free: bool, wake_word: bool) -> None:
+        self.policy = {"hands_free": hands_free, "wake_word": wake_word, "private": private,
+                       "model_idle_unload_s": model_idle_unload_s}
+        whisper = self.engines.get("local_whisper")
+        if whisper is not None:
+            whisper.local_files_only = private
+
+    def unload_if_idle(self, idle_s: float) -> bool:
+        whisper = self.engines.get("local_whisper")
+        return bool(whisper is not None and hasattr(whisper, "unload_if_idle") and whisper.unload_if_idle(idle_s))
+
+    @property
+    def muted(self) -> bool:
+        return bool(self._store.get("voice.muted", False))
+
+    def set_muted(self, muted: bool) -> dict[str, Any]:
+        """Global microphone mute (dashboard, quick window, tray). The browser owns the microphone: it closes it
+        and refuses to open it while muted; the server refuses transcription and wake-word audio."""
+        self._store.set("voice.muted", bool(muted))
+        self._audit.record(event_type="voice_mute", status="on" if muted else "off")
+        return {"muted": bool(muted)}
+
+    METRIC_KINDS = ("stt_latency_ms", "first_audio_ms", "interrupt_ms", "end_of_speech_ms", "wake_latency_ms")
+
+    def record_metric(self, kind: str, value: float, engine: str | None = None) -> None:
+        if kind not in self.METRIC_KINDS or not 0 <= value <= 120_000:
+            raise AppError(422, "invalid_input", detail="unknown metric or out of range")
+        key = f"{kind}:{engine or 'any'}"
+        self._metrics[key] = [*self._metrics.get(key, [])[-199:], float(value)]
+
+    def metrics(self) -> dict[str, Any]:
+        out = {}
+        for key, values in sorted(self._metrics.items()):
+            ordered = sorted(values)
+            out[key] = {"n": len(values), "median": round(ordered[len(ordered) // 2], 1),
+                        "p95": round(ordered[min(len(ordered) - 1, int(len(ordered) * 0.95))], 1)}
+        return {"metrics": out, "source": "measured in this session (browser + server); not stored"}
 
     # ------------------------------------------------------------------ settings
     def preferences(self) -> dict[str, Any]:
@@ -87,6 +142,8 @@ class VoiceService:
             "raw_audio_stored": False,
             "continuous_listening": False,
             "enabled": self.settings.feature_voice,  # 0.5: JARVIS_FEATURE_VOICE=false switches voice off
+            "muted": self.muted,
+            "policy": self.policy,   # 0.6: from the operating mode (hands-free / wake word allowed, private)
         }
 
     def update(self, patch: dict[str, Any]) -> dict[str, Any]:
@@ -109,6 +166,8 @@ class VoiceService:
                          request_id: str) -> tuple[Transcript, float]:
         if not self.settings.feature_voice:
             raise AppError(409, "feature_disabled", detail="voice is switched off (JARVIS_FEATURE_VOICE=false)")
+        if self.muted:
+            raise AppError(409, "microphone_muted")
         name = engine_name or self.preferences()["stt_engine"]
         engine = self.engines.get(name)
         if engine is None:
@@ -130,6 +189,7 @@ class VoiceService:
                 self._budget.reserve(billable=billable)
             except BudgetExceeded as exc:
                 raise AppError(429, exc.code) from None
+        started = time.monotonic()
         try:
             transcript = await engine.transcribe(wav, language)
         except STTUnavailable as exc:
@@ -150,4 +210,5 @@ class VoiceService:
                                audio_input_tokens=int(info.duration_s * 25))  # 25 tokens/s per Gemini docs
         self._audit.record(event_type="voice_transcribe", status="ok", request_id=request_id, tool=name,
                            provider="gemini" if engine.external else None, external=engine.external)
+        self.record_metric("stt_latency_ms", (time.monotonic() - started) * 1000, name)  # server-side, measured
         return transcript, info.duration_s

@@ -2,6 +2,7 @@
 import { api, newKey, setSessionEndedHandler } from "./api.js";
 import { language, setLanguage, t } from "./i18n.js";
 import { initDashboard, refreshRun, renderFiles, renderControl, renderPermissions, renderPreview, setSessionForRuns, stopWatching, watchActiveRun } from "./dashboard.js";
+import { initModeBar, renderSystem, reportClient } from "./system.js";
 import { VoiceInput, browserRecognitionAvailable, installOnDevice, onDeviceStatus, recordingAvailable, speak, stopSpeaking, voicesFor, listVoices } from "./voice.js";
 
 const $ = (id) => document.getElementById(id);
@@ -682,6 +683,9 @@ function memoryItem(m, rerender) {
 // ------------------------------------------------------------------ tasks
 $("open-tasks").addEventListener("click", () => openDialog("dlg-tasks", renderTasks));
 $("open-files").addEventListener("click", () => openDialog("dlg-files", () => renderFiles($("files-body"))));
+$("open-system").addEventListener("click", () => openDialog("dlg-system", () => renderSystem($("system-body"))));
+initModeBar();
+reportClient();
 $("open-control").addEventListener("click", () => openDialog("dlg-control", () => renderControl($("control-body"))));
 $("open-permissions").addEventListener("click", () => openDialog("dlg-permissions", () => renderPermissions($("permissions-body"))));
 document.addEventListener("jarvis:batch-decided", (event) => {

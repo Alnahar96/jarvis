@@ -48,6 +48,7 @@ class WebResearch:
         self.settings = settings
         self.hub = hub
         self.fetcher = SafeFetcher(settings, transport=transport)
+        self.fetcher.privacy = getattr(hub, "privacy", None)
         self.search_service = SearchService(settings, hub, self.fetcher)
         self._known: dict[str, set[str]] = {}
         self._lock = threading.Lock()

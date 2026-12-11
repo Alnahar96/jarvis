@@ -195,6 +195,7 @@ class SafeFetcher:
     def __init__(self, settings: Any, transport: Transport | None = None) -> None:
         self.settings = settings
         self.transport = transport or direct_transport(settings.web_allow_private_hosts)
+        self.privacy: Any = None  # 0.6: EgressGuard (private mode)
 
     def get(self, url: str, *, max_bytes: int | None = None, accept: str = "text/html,application/xhtml+xml,*/*;q=0.5",
             extra_headers: dict[str, str] | None = None) -> FetchResult:
@@ -202,6 +203,9 @@ class SafeFetcher:
         current = url
         for hop in range(6):
             check_url(current)
+            from ..privacy import require
+
+            require(self.privacy, "web", current)  # every hop: a redirect may not leave in private mode
             domain_policy(current, self.settings)
             headers = {"User-Agent": user_agent(getattr(self.settings, "web_contact", None)), "Accept": accept,
                        "Accept-Language": "en,de;q=0.8,ar;q=0.6"}

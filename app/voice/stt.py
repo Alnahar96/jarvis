@@ -6,6 +6,7 @@ import asyncio
 import io
 import logging
 import threading
+import time
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -62,6 +63,8 @@ class LocalWhisperSTT:
         self._factory = model_factory
         self._model: Any = None
         self._lock = threading.Lock()
+        self.last_used = 0.0
+        self.local_files_only = False  # 0.6: private mode - never download a model
 
     def _load_factory(self) -> Any:
         if self._factory is not None:
@@ -83,10 +86,12 @@ class LocalWhisperSTT:
         factory = self._load_factory()
         with self._lock:
             if self._model is None:
-                self._model = factory(self.model_size, device=self.device, compute_type=self.compute_type)
+                extra = {"local_files_only": True} if self.local_files_only else {}
+                self._model = factory(self.model_size, device=self.device, compute_type=self.compute_type, **extra)
             segments, info = self._model.transcribe(io.BytesIO(wav), language=language, beam_size=1,
                                                     vad_filter=True)
             text = " ".join(segment.text.strip() for segment in segments).strip()
+            self.last_used = time.monotonic()
         detected = getattr(info, "language", None)
         probability = getattr(info, "language_probability", None)
         return Transcript(text=text, language=detected if detected in LANGUAGES else (language or detected),
@@ -95,6 +100,21 @@ class LocalWhisperSTT:
 
     async def transcribe(self, wav: bytes, language: str | None) -> Transcript:
         return await asyncio.to_thread(self._transcribe_blocking, wav, language)
+
+    @property
+    def loaded(self) -> bool:
+        return self._model is not None
+
+    def unload_if_idle(self, idle_s: float) -> bool:
+        """0.6: free the model's memory after `idle_s` without use (it reloads on the next request)."""
+        with self._lock:
+            if self._model is None or time.monotonic() - self.last_used < idle_s:
+                return False
+            self._model = None
+        import gc
+
+        gc.collect()
+        return True
 
 
 class GeminiSTT:
@@ -107,8 +127,11 @@ class GeminiSTT:
     def __init__(self, client_factory: Any, consent: bool) -> None:
         self._client_factory = client_factory
         self._consent = consent
+        self.privacy: Any = None  # 0.6
 
     def availability(self) -> str | None:
+        if self.privacy is not None and not self.privacy.allows("external_audio"):
+            return "blocked in private mode (audio may not leave this computer)"
         if not self._consent:
             return "external audio is not authorized (set JARVIS_VOICE_ALLOW_EXTERNAL_AUDIO=true)"
         if self._client_factory() is None:

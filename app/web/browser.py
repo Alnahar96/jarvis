@@ -197,6 +197,9 @@ class BrowserController:
     # ------------------------------------------------------------------ actions (run on the browser thread)
     def open(self, url: str, *, max_chars: int = 5000) -> dict[str, Any]:
         check_url(url)
+        from ..privacy import require
+
+        require(getattr(self.hub, "privacy", None), "web", url)  # 0.6: private mode
         if blocked_host(url):
             raise ToolError("consumer_ai_site_blocked")
         domain_policy(url, self.settings)

@@ -22,6 +22,13 @@
       <button id="open-permissions" class="btn" type="button" aria-haspopup="dialog" data-i18n="permissions">Permissions</button>
     </nav>
     <button id="provider-badge" class="mode-badge" type="button" aria-haspopup="dialog">…</button>
+    <div class="mode-bar">
+      <label for="mode-select" class="visually-hidden" data-i18n="operating_mode">Operating mode</label>
+      <select id="mode-select" class="select-compact" data-i18n-label="operating_mode"></select>
+      <span id="privacy-badge" class="privacy-badge" role="status" hidden></span>
+      <span id="res-meter" class="res-meter" role="status" aria-live="off"></span>
+      <button id="open-system" class="btn" type="button" aria-haspopup="dialog" data-i18n="system">System</button>
+    </div>
     <div class="top-actions">
       <label for="ui-lang" class="visually-hidden" data-i18n="ui_language">Interface language</label>
       <select id="ui-lang" class="select-compact">
@@ -37,6 +44,7 @@
     <span data-i18n="setup_hint">JARVIS is not set up yet.</span>
     <a class="btn btn-primary" href="/setup" data-i18n="setup_open">Open the setup (2 minutes)</a>
   </div>
+  <div id="res-banner" class="banner banner-warn" role="status" hidden></div>
   <div id="banner" class="banner" role="alert" hidden>
     <span id="banner-text"></span>
     <button id="banner-reload" class="btn" type="button" data-i18n="reload">Reload page</button>
@@ -139,6 +147,12 @@
     <div class="dialog-head"><h2 id="dlg-files-title" data-i18n="files">Files</h2>
       <button class="btn btn-quiet" type="button" data-close data-i18n="close">Close</button></div>
     <div id="files-body"></div>
+  </dialog>
+
+  <dialog id="dlg-system" class="dialog xwide" aria-labelledby="dlg-system-title">
+    <div class="dialog-head"><h2 id="dlg-system-title" data-i18n="system">System</h2>
+      <button class="btn btn-quiet" type="button" data-close data-i18n="close">Close</button></div>
+    <div id="system-body"></div>
   </dialog>
 
   <dialog id="dlg-control" class="dialog xwide" aria-labelledby="dlg-control-title">

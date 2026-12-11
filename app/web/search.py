@@ -70,6 +70,9 @@ class SearchService:
         return info
 
     def search(self, query: str, *, limit: int = 6, lang: str = "en", request_id: str | None = None) -> dict[str, Any]:
+        from ..privacy import require
+
+        require(getattr(self.hub, "privacy", None), "web")  # 0.6: even a local SearXNG forwards queries outside
         status = self.status()
         if not status["available"]:
             raise ToolError("search_unavailable", reason=status["reason"])

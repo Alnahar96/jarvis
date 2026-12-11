@@ -257,8 +257,15 @@ def register_v3_routes(app: FastAPI, services: Callable[[Request], Any], rid: Ca
         s = services(request)
         rate_limit(s, rid(request))
         _check_run_id(run_id)
-        outcome, state = await s.orchestrator.resume(run_id, reason="owner", request_id=rid(request),
-                                                     session_id=payload.session_id)
+        from .resources import Busy
+
+        try:  # 0.6: a resumed task needs a free slot like a new one; refused = it simply stays paused
+            async with s.hub.resources.slot():
+                outcome, state = await s.orchestrator.resume(run_id, reason="owner", request_id=rid(request),
+                                                             session_id=payload.session_id)
+        except Busy as busy:
+            raise AppError(503, "busy", detail=f"{busy.running} task(s) running; this mode allows "
+                                               f"{busy.capacity} at a time") from None
         active = s.providers.active()
         from .sessions import add_message, session_exists
 

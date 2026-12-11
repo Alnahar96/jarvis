@@ -132,6 +132,13 @@ def build_hub(settings: Settings, db: Database, clock: Clock, *, providers: Any 
         ocr=ocr, providers=providers, budget=budget, usage=usage, audit=audit,
     )
     hub.tool_modes = ToolPermissionStore(db, clock)
+    # 0.6: the egress gate (private mode) - before anything that can send data out is built
+    from .privacy import EgressGuard
+
+    hub.privacy = EgressGuard(audit, allowed_hosts=tuple(
+        h.strip().lower() for h in str(settings.private_allowed_hosts or "").split(",") if h.strip()))
+    if providers is not None:
+        providers.privacy = hub.privacy
     from .execution import OperationJournal, WorkerRegistry
 
     hub.journal = OperationJournal(db, clock)
@@ -165,6 +172,15 @@ def build_hub(settings: Settings, db: Database, clock: Clock, *, providers: Any 
 
     hub.sandbox = Sandbox(settings, hub)
     hub.extras["disabled_tools"] = disabled_tools(settings)
+    # 0.6: hardware awareness and the resource manager (the mode manager is attached in create_app)
+    from .hardware import HardwareDetector, ollama_probe
+    from .resources import ResourceManager, ollama_unloader
+
+    hub.hardware = HardwareDetector(settings, ollama_probe=ollama_probe(settings))
+    hub.resources = ResourceManager(hub, hub.hardware, queue_wait_s=settings.queue_wait_s)
+    hub.resources.unloaders["ollama"] = ollama_unloader(settings)
+    if hub.index.dense is not None and hasattr(hub.index.dense, "unload_if_idle"):
+        hub.resources.idle_checks["embedding model"] = hub.index.dense.unload_if_idle
     hub.stop.add_hook("desktop", hub.desktop.emergency_release)
     hub.stop.add_hook("browser", hub.browser.emergency_close)
     hub.stop.add_hook("sandbox", hub.sandbox.kill_all)

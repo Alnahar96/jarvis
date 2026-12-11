@@ -69,6 +69,7 @@ PROVIDER_FAILURES = {
     "provider_model_not_found": (503, "provider_model_not_found"),
     "provider_unreachable": (503, "provider_unreachable"),
     "provider_blocked": (503, "provider_blocked"),
+    "blocked_by_private_mode": (409, "blocked_by_private_mode"),
 }
 
 # Provider failures worth one more attempt inside a run (the call only proposes, it never executes anything).
@@ -925,6 +926,7 @@ class Orchestrator:
             tool_modes=hub.tool_modes.modes() if hub is not None and hub.tool_modes is not None else None,
         )
         hidden = self._hidden_tools()
+        private_blocked = self._private_blocked_tools()
         tools = tuple(
             schema for schema in self.registry.schemas()
             if (config.allowed_tools is None or schema["name"] in config.allowed_tools) and schema["name"] not in hidden
@@ -1007,8 +1009,8 @@ class Orchestrator:
                             and attempts <= settings.engine_provider_retries):
                         continue
                     if persistent and loop.rounds:
-                        return pause({"turn_call_budget": "call_budget",
-                                      "deadline_exceeded": "deadline"}.get(failure.code, "provider_failed"))
+                        return pause({"turn_call_budget": "call_budget", "deadline_exceeded": "deadline",
+                                      "blocked_by_private_mode": "private_mode"}.get(failure.code, "provider_failed"))
                     if actions:  # never hide side effects that already happened
                         return done(t(lang, "provider_failed_partial", code=failure.code), partial=True,
                                     error_code=failure.code)
@@ -1060,6 +1062,8 @@ class Orchestrator:
                     record = self._deny(call, round_no, "agent_not_permitted", request_id, config.agent)
                 elif cancel is not None and cancel.cancelled:
                     record = self._deny(call, round_no, "cancelled", request_id, config.agent)
+                elif name in private_blocked:  # 0.6: private mode - the tool would send data off this computer
+                    record = self._deny(call, round_no, "blocked_by_private_mode", request_id, config.agent)
                 elif name in hidden:  # not offered (code execution off / feature disabled): never executed
                     record = self._deny(call, round_no, "tool_disabled", request_id, config.agent)
                 elif persistent and (seen.get("failed", 0) >= 1 or seen.get("rejected", 0) >= 1):
@@ -1160,14 +1164,23 @@ class Orchestrator:
                 if st.get("status") not in ("done", "skipped", "failed")]
 
     def _hidden_tools(self) -> frozenset[str]:
-        """Tools the model is not even offered (0.5): code execution while it is off; disabled optional features."""
+        """Tools the model is not even offered (0.5): code execution while it is off; disabled optional features;
+        (0.6) tools that would send data off this computer while private mode is on."""
         hidden: set[str] = set()
         hub = self.hub
         if hub is not None and hub.sandbox is not None and not hub.sandbox.status()["available"]:
             hidden |= {"run_tests", "install_dependencies"}
         if hub is not None:
             hidden |= set(hub.extras.get("disabled_tools") or ())
-        return frozenset(hidden)
+        return frozenset(hidden | self._private_blocked_tools())
+
+    def _private_blocked_tools(self) -> frozenset[str]:
+        guard = getattr(self.hub, "privacy", None) if self.hub is not None else None
+        if guard is None or guard.allows("web"):
+            return frozenset()
+        specs = (self.registry.get(name) for name in self.registry.names())
+        return frozenset(spec.name for spec in specs
+                         if spec is not None and (spec.category in ("web", "browser") or spec.name == "download_file"))
 
     def _run_limit(self, engine: EngineState | None) -> str | None:
         """Whole-run budgets (across approvals, pauses and restarts)."""

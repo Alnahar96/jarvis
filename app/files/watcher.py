@@ -26,11 +26,15 @@ class FolderWatcher:
         self.interval_s = interval_s
         self.pass_budget_s = pass_budget_s
         self._stop = threading.Event()
+        self._wake = threading.Event()
         self._thread: threading.Thread | None = None
         self.last_pass: dict[str, Any] | None = None
         self.passes = 0
+        self.enabled = False          # 0.6: started by the app (lifespan); the mode may switch the thread off/on
+        self.paused_reason: str | None = None  # 0.6: paused by the resource manager or the mode
 
     def start(self) -> bool:
+        self.enabled = True
         if self.interval_s <= 0 or (self._thread is not None and self._thread.is_alive()):
             return False
         self._stop.clear()
@@ -40,22 +44,49 @@ class FolderWatcher:
 
     def stop(self, timeout: float = 5.0) -> None:
         self._stop.set()
+        self._wake.set()
         if self._thread is not None:
             self._thread.join(timeout)
+
+    # ------------------------------------------------------------------ 0.6: mode and resource control
+    def reconfigure(self, interval_s: float, pass_budget_s: float) -> None:
+        """Apply a new interval at once (the sleeping loop wakes up); 0 switches the thread off."""
+        self.interval_s, self.pass_budget_s = float(interval_s), float(pass_budget_s)
+        if self.interval_s <= 0:
+            if self.running():
+                self.stop()
+            return
+        if self.enabled and not self.running():
+            self.start()
+        self._wake.set()
+
+    def pause(self, reason: str) -> None:
+        """Skip background passes (a pass in progress finishes its current folder budget; nothing is cut off)."""
+        self.paused_reason = reason or "paused"
+
+    def resume(self) -> None:
+        self.paused_reason = None
 
     def running(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
 
+    def _sleep(self, seconds: float) -> bool:
+        """Sleep until the interval passes, the interval changes, or stop. True = stop requested."""
+        self._wake.clear()
+        self._wake.wait(seconds)
+        return self._stop.is_set()
+
     def _run(self) -> None:
         # first pass shortly after start, then every interval
-        if self._stop.wait(min(15.0, self.interval_s)):
+        if self._sleep(min(15.0, self.interval_s)):
             return
         while not self._stop.is_set():
-            try:
-                self.scan_once()
-            except Exception:  # noqa: BLE001 - a failing pass must not kill the watcher
-                log.exception("folder watcher pass failed")
-            if self._stop.wait(self.interval_s):
+            if self.paused_reason is None:
+                try:
+                    self.scan_once()
+                except Exception:  # noqa: BLE001 - a failing pass must not kill the watcher
+                    log.exception("folder watcher pass failed")
+            if self._sleep(self.interval_s):
                 return
 
     def scan_once(self) -> dict[str, Any]:
@@ -81,4 +112,4 @@ class FolderWatcher:
 
     def status(self) -> dict[str, Any]:
         return {"interval_s": self.interval_s, "running": self.running(), "passes": self.passes,
-                "last_pass": self.last_pass}
+                "last_pass": self.last_pass, "paused": self.paused_reason}

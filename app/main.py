@@ -147,6 +147,26 @@ def _rid(request: Request) -> str:
     return getattr(request.state, "request_id", None) or "req_unknown"
 
 
+def _run_slot(s: Any, run_id: str) -> Any:
+    """0.6: a task may start only when the operating mode allows another one (backpressure, not a pile-up).
+    A task that waited too long is refused as busy and marked failed - it never ran anything."""
+    import contextlib
+
+    from .resources import Busy
+
+    @contextlib.asynccontextmanager
+    async def slot():  # type: ignore[no-untyped-def]
+        try:
+            async with s.hub.resources.slot():
+                yield
+        except Busy as busy:
+            s.hub.runs.transition(run_id, "failed", error_code="busy", strict=False)
+            raise AppError(503, "busy", detail=f"{busy.running} task(s) running; this mode allows "
+                                               f"{busy.capacity} at a time") from None
+
+    return slot()
+
+
 def create_app(
     settings: Settings | None = None,
     *,
@@ -202,15 +222,29 @@ def create_app(
 
     from contextlib import asynccontextmanager
 
+    # 0.6: operating modes. Applied before anything runs; never touches permissions or approvals.
+    import time as _time
+
+    from .modes import ModeManager
+
+    services.voice.privacy = hub.privacy
+    hub.modes = ModeManager(settings, store, hub, audit=audit, providers=providers, voice=services.voice,
+                            clock=_time.time)
+    hub.resources.idle_checks["speech recognition"] = services.voice.unload_if_idle
+    hub.modes.apply()
+
     @asynccontextmanager
     async def lifespan(_: FastAPI):  # type: ignore[no-untyped-def]
-        # 0.4: the only background job: re-indexing folders the owner marked "watch" (off when interval is 0)
+        # 0.4: re-indexing folders the owner marked "watch" (off when interval is 0)
+        # 0.6: the resource sampler (interval from the operating mode; no thread work when it is 0)
         watcher = hub.extras.get("watcher")
         if watcher is not None:
             watcher.start()
+        hub.resources.start()
         try:
             yield
         finally:
+            hub.resources.stop()
             if watcher is not None:
                 watcher.stop()
             if hub.browser is not None:
@@ -330,13 +364,14 @@ def create_app(
                     language=None if reply_language in (None, "auto") else reply_language)
         token = s.hub.stop.token(run_id)
         try:
-            with s.hub.workers.driving(run_id):
-                outcome = await s.orchestrator.run_turn(
-                    session_id=session_id, request_id=rid, user_message=payload.message,
-                    history=history, idempotency_key=idempotency_key,
-                    reply_language=None if reply_language in (None, "auto") else reply_language,
-                    run_id=run_id, cancel=token,
-                )
+            async with _run_slot(s, run_id):
+                with s.hub.workers.driving(run_id):
+                    outcome = await s.orchestrator.run_turn(
+                        session_id=session_id, request_id=rid, user_message=payload.message,
+                        history=history, idempotency_key=idempotency_key,
+                        reply_language=None if reply_language in (None, "auto") else reply_language,
+                        run_id=run_id, cancel=token,
+                    )
         except ProviderFailure as failure:
             runs.transition(run_id, "failed", error_code=failure.code, strict=False)
             s.orchestrator.store_report(run_id, None)
@@ -646,6 +681,9 @@ def create_app(
     from .api_v3 import register_v3_routes
 
     register_v3_routes(app, _services, _rid, _rate_limit)
+    from .api_v6 import register_v6_routes
+
+    register_v6_routes(app, _services, _rid)
     from .api_setup import register_setup_routes
 
     register_setup_routes(app, _services, _rid)

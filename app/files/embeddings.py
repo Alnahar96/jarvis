@@ -19,6 +19,7 @@ from __future__ import annotations
 import logging
 import math
 import threading
+import time
 from array import array
 from typing import Any, Protocol
 
@@ -89,13 +90,30 @@ class FastEmbedEmbedder:
                 if local is not None:
                     self._impl = TextEmbedding(model_name=self.model, cache_dir=self.cache_dir, threads=self.threads,
                                                specific_model_path=local, local_files_only=True)
+                elif getattr(self, "local_files_only", False):
+                    # 0.6 private mode: no download - load from the cache only (fails if it is not there)
+                    self._impl = TextEmbedding(model_name=self.model, cache_dir=self.cache_dir, threads=self.threads,
+                                               local_files_only=True)
                 else:
                     self._impl = TextEmbedding(model_name=self.model, cache_dir=self.cache_dir, threads=self.threads)
         return self._impl
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         impl = self._load()
-        return [[float(x) for x in vec] for vec in impl.embed([t[:2000] for t in texts], batch_size=16)]
+        out = [[float(x) for x in vec] for vec in impl.embed([t[:2000] for t in texts], batch_size=16)]
+        self._last_used = time.monotonic()
+        return out
+
+    def unload_if_idle(self, idle_s: float) -> bool:
+        """0.6: free the model after `idle_s` without use; it loads again on the next request."""
+        with self._lock:
+            if self._impl is None or time.monotonic() - getattr(self, "_last_used", 0.0) < idle_s:
+                return False
+            self._impl = None
+        import gc
+
+        gc.collect()
+        return True
 
 
 def safe_name(model: str) -> str:

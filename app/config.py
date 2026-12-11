@@ -20,20 +20,19 @@ DEFAULT_OPENAI_MODEL = "gpt-5.4-mini"
 DEFAULT_OPENAI_MODELS = "gpt-5.4-mini,gpt-5-nano"
 
 
-# 0.5 operating profiles. Measured on the development machine, see docs/PERFORMANCE.md; the Windows laptop numbers
-# come from scripts/windows_acceptance.py (W-16).
-PROFILES: dict[str, dict[str, object]] = {
-    "light": {
-        "watch_interval_s": 900, "watch_pass_budget_s": 15.0, "index_time_budget_s": 60.0,
-        "embedding_threads": 2, "isolated_memory_mb": 768, "isolated_idle_s": 60.0, "web_max_sources": 4,
-        "ollama_num_ctx": 4096, "ollama_keep_alive": "2m",
-    },
-    "standard": {
-        "watch_interval_s": 300, "watch_pass_budget_s": 30.0, "index_time_budget_s": 120.0,
-        "embedding_threads": 4, "isolated_memory_mb": 1536, "isolated_idle_s": 600.0, "web_max_sources": 5,
-        "ollama_num_ctx": 8192, "ollama_keep_alive": "10m",
-    },
-}
+# 0.5 operating profiles, 0.6 operating modes. The values of each mode live in app/modes.py (one source of truth);
+# here they only fill settings the owner did not set, at load time. "standard" (0.5) = Hybrid.
+def _mode_defaults() -> dict[str, dict[str, object]]:
+    from .modes import BUILTIN_MODES, SETTINGS_KEYS
+
+    table = {name: {key: getattr(mode.resources, key) for key in SETTINGS_KEYS}
+             for name, mode in BUILTIN_MODES.items()}
+    table["standard"] = table["hybrid"]
+    table["auto"] = table["light"]  # auto chooses at runtime
+    return table
+
+
+PROFILES: dict[str, dict[str, object]] = _mode_defaults()
 
 
 class Settings(BaseSettings):
@@ -48,7 +47,13 @@ class Settings(BaseSettings):
     provider: str = "fake"
     # 0.5: "light" (default) is tuned for a 16 GB laptop with an older 4-core CPU and no GPU: fewer background
     # passes, smaller limits, short local-model context and unloading. Explicit settings always win.
-    profile: Literal["light", "standard"] = "light"
+    profile: Literal["eco", "light", "hybrid", "power", "private", "auto", "standard"] = "light"
+    # 0.6: settings the owner set explicitly (filled by the validator; modes never override them)
+    mode_explicit_keys: frozenset[str] = Field(default=frozenset(), exclude=True)
+    # 0.6: hosts besides loopback that count as "this computer" in private mode (e.g. an Ollama box on the LAN)
+    private_allowed_hosts: str = ""
+    # 0.6: how long a new task waits for a free slot before it is refused as busy
+    queue_wait_s: float = Field(default=30.0, ge=1.0, le=600.0)
     # Optional features: off = their tools are not offered and nothing of them is loaded.
     feature_desktop: bool = True
     feature_browser: bool = True
@@ -227,6 +232,7 @@ class Settings(BaseSettings):
             return data
         profile = str(data.get("profile") or "light").lower()
         defaults = PROFILES.get(profile, {})
+        data["mode_explicit_keys"] = frozenset(k for k in defaults if data.get(k) is not None)
         for key, value in defaults.items():
             if data.get(key) is None:
                 data[key] = value
