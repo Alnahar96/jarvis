@@ -11,7 +11,7 @@ model has been called. Everything listed as "verified" below was verified on Lin
 Evidence commands (all run for this release, results in docs/TEST_REPORT.md):
 
 ```
-.venv/bin/python -m pytest -q -p no:cacheprovider       535 passed, 2 skipped (opt-in live tests)
+.venv/bin/python -m pytest -q -p no:cacheprovider       536 passed, 2 skipped (opt-in live tests)
 .venv/bin/python scripts/acceptance.py                  AC-01 ... AC-47 VERIFIED
 .venv/bin/python scripts/ui_check.py                    19/19 (headless Chrome, incl. setup wizard)
 .venv/bin/python scripts/db_check.py                    4/4

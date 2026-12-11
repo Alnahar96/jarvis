@@ -20,7 +20,8 @@
 ## Commands and results
 | Command | Result |
 |---|---|
-| `python -m pytest -q -p no:cacheprovider` | **535 passed, 0 failed, 2 skipped** (opt-in live provider tests) |
+| `python -m pytest -q -p no:cacheprovider` | **536 passed, 0 failed, 2 skipped** (opt-in live provider tests) |
+| Clean install: `git clone` -> new venv -> `pip install -e ".[dev,browser]" -c constraints.txt` -> `acceptance.py`, `ui_check.py`, `db_check.py` | **534 passed, 0 failed, 4 skipped** (2 opt-in live, 2 need the optional `fastembed`), AUTOMATED CRITERIA MET, UI 19/19, DB 4/4. The first clean run failed (benchmark file hidden by `.gitignore`) - fixed, defect 10 |
 | `python scripts/acceptance.py` | **AUTOMATED CRITERIA MET** - AC-01 ... AC-47 VERIFIED; MAN-01 ... MAN-20 pending |
 | `python scripts/ui_check.py` | **19/19** headless-Chrome checks (0.4 dashboard + 0.5 setup wizard incl. microphone via Chrome's fake audio device, Arabic RTL, no console errors); run 3 times in a row after fixing a timing race in the check itself |
 | `python scripts/db_check.py` | **4/4** (fresh schema v6 in WAL; 0.3 database with data upgraded, every row kept; 4 concurrent writers, 800/800 rows; database intact after a hard-killed writer) |

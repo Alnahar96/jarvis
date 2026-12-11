@@ -129,4 +129,4 @@ Legend: [x] done and verified by executed tests/demo · [~] done, needs owner ve
 - [~] Req 7 Windows CI workflow (written, linted, not executed) · [x] db_check
 - [x] Req 8 sanitized diagnostics · [x] Req 9 setup page · [x] Req 10/11 light profile, lazy loading, switches
 - [x] Req 12 real-process E2E workflows (10)
-- [x] Tests: 535 passed, 2 skipped; acceptance AC-01 ... AC-47; UI 19/19; db 4/4; demo 26/26
+- [x] Tests: 536 passed, 2 skipped; acceptance AC-01 ... AC-47; UI 19/19; db 4/4; demo 26/26

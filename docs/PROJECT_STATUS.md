@@ -9,7 +9,7 @@ been called.**
 ## Verified results (executed 2026-12-11, real output)
 | Check | Command | Result |
 |---|---|---|
-| Automated tests | `python -m pytest -q -p no:cacheprovider` | **535 passed, 0 failed, 2 skipped** (opt-in live tests) |
+| Automated tests | `python -m pytest -q -p no:cacheprovider` | **536 passed, 0 failed, 2 skipped** (opt-in live tests) |
 | Acceptance | `python scripts/acceptance.py` | AC-01 ... AC-47 VERIFIED |
 | Browser UI incl. setup wizard | `python scripts/ui_check.py` | 19/19 |
 | Database operations | `python scripts/db_check.py` | 4/4 (fresh, 0.3 upgrade with data, concurrency, killed writer) |
