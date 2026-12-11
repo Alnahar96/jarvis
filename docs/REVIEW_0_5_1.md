@@ -218,4 +218,4 @@ authorized folders briefly became "cannot be checked"; they are "not produced" (
 | `python scripts/acceptance.py` | AUTOMATED CRITERIA MET, AC-01 ... AC-51 |
 | `python scripts/ui_check.py` / `db_check.py` / `demo.py` | 19/19 · 4/4 · 26/26 |
 | 0.5.0 database (written by the 0.5.0 code) opened by 0.5.1 | schema 6 -> 7, all rows kept, `quick_check` ok |
-| clean clone + fresh venv + install + acceptance | see TEST_REPORT.md |
+| clean clone + fresh venv + `pip install -e ".[dev,browser]"` + acceptance / UI / DB | 580 passed, 4 skipped (2 live, 2 optional fastembed); criteria met; 19/19; 4/4 |

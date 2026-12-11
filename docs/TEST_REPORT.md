@@ -12,7 +12,7 @@
 | Same scenarios on the unmodified 0.5.0 code (git worktree of v0.5.0) | B/A failure -> 0.5.0 **COMPLETED** (0.5.1 PARTIALLY_COMPLETED); move of an uncertain file by another tool -> 0.5.0 **executed** (0.5.1 waits for the owner); real-process crash E2E -> **fails on 0.5.0**; junk `.docx` -> 0.5.0 **met**; PDF `file_contains` -> 0.5.0 **never met**; met + unverifiable -> 0.5.0 **COMPLETED**; memory exhaustion while a library loads -> 0.5.0 **worker_error 9/9** |
 | Memory-limit tests, 10 consecutive runs | 10/10 passed |
 | Database written by the real 0.5.0 code, opened by 0.5.1 | schema 6 -> 7, every row kept (runs, operations, approvals, events, effect log), quick_check ok |
-| Clean clone + fresh venv + `pip install -e ".[dev,browser]" -c constraints.txt` + acceptance + UI + DB checks | see "Clean install (0.5.1)" below |
+| Clean clone + fresh venv + `pip install -e ".[dev,browser]" -c constraints.txt` + acceptance + UI + DB checks | **580 passed, 0 failed, 4 skipped** (2 opt-in live, 2 need the optional `fastembed`), AUTOMATED CRITERIA MET, UI 19/19, DB 4/4 |
 
 Details per finding: [REVIEW_0_5_1.md](REVIEW_0_5_1.md).
 
