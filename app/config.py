@@ -57,6 +57,7 @@ class Settings(BaseSettings):
     feature_screen: bool = True
     timezone: str = "Europe/Berlin"
     db_path: Path = Path("data/jarvis.db")
+    env_path: Path | None = None  # where the setup page saves settings (default: the project's .env)
     host: str = "127.0.0.1"
     port: int = Field(default=8000, ge=1024, le=65535)
 

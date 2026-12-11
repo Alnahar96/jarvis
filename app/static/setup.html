@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{CSRF_TOKEN}}">
+  <meta name="color-scheme" content="dark">
+  <title>JARVIS setup</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/style.css">
+  <script type="module" src="/static/setup.js"></script>
+</head>
+<body class="setup-page">
+  <main class="setup" aria-labelledby="setup-title">
+    <header class="setup-head">
+      <h1 id="setup-title" data-t="title">Set up JARVIS</h1>
+      <label class="visually-hidden" for="setup-lang">Language</label>
+      <select id="setup-lang" class="select-compact">
+        <option value="en">English</option><option value="de">Deutsch</option><option value="ar">العربية</option>
+      </select>
+    </header>
+    <ol class="setup-steps" id="steps" aria-label="Steps">
+      <li data-step="provider" data-t="s_provider">AI</li>
+      <li data-step="mic" data-t="s_mic">Microphone</li>
+      <li data-step="folders" data-t="s_folders">Folders</li>
+      <li data-step="desktop" data-t="s_desktop">Computer</li>
+      <li data-step="finish" data-t="s_finish">Done</li>
+    </ol>
+
+    <section class="panel setup-step" id="step-provider" aria-labelledby="h-provider">
+      <h2 id="h-provider" data-t="provider_h">Which AI should JARVIS use?</h2>
+      <p class="muted" data-t="provider_p">You can change this later. Nothing is paid unless you switch on paid usage yourself.</p>
+      <div class="choice-list" role="radiogroup" aria-labelledby="h-provider">
+        <label class="choice"><input type="radio" name="prov" value="gemini">
+          <span><b data-t="gemini_t">Google Gemini (free tier)</b><br><span class="muted" data-t="gemini_d">Best answers. Needs internet and a free API key from Google AI Studio. Google may use free-tier data to improve its products.</span></span></label>
+        <label class="choice"><input type="radio" name="prov" value="ollama">
+          <span><b data-t="ollama_t">Ollama (on this computer)</b><br><span class="muted" data-t="ollama_d">Private and free. Needs Ollama installed; slower on a laptop without graphics card.</span></span></label>
+        <label class="choice"><input type="radio" name="prov" value="fake" checked>
+          <span><b data-t="fake_t">No AI for now</b><br><span class="muted" data-t="fake_d">Only simple commands (tasks, notes, time). You can add an AI later.</span></span></label>
+      </div>
+      <div id="gemini-box" class="field-block" hidden>
+        <label for="gemini-key" data-t="key_l">Gemini API key</label>
+        <input id="gemini-key" type="password" autocomplete="off" spellcheck="false" maxlength="200">
+        <p class="muted" data-t="key_p">Stored only in the private .env file on this computer. It is never shown again or sent anywhere except to Google.</p>
+      </div>
+      <div id="ollama-box" class="field-block" hidden>
+        <label for="ollama-model" data-t="model_l">Local model</label>
+        <select id="ollama-model"></select>
+        <p class="muted" id="ollama-note"></p>
+      </div>
+      <div class="setup-actions">
+        <button class="btn btn-primary" id="save-provider" type="button" data-t="save_test">Save and test</button>
+        <span id="provider-result" role="status" aria-live="polite"></span>
+      </div>
+    </section>
+
+    <section class="panel setup-step" id="step-mic" aria-labelledby="h-mic">
+      <h2 id="h-mic" data-t="mic_h">Microphone test</h2>
+      <p class="muted" data-t="mic_p">Say something. The level is measured in this browser only - nothing is recorded or sent.</p>
+      <button class="btn" id="mic-test" type="button" data-t="mic_start">Start test</button>
+      <div class="meter" aria-hidden="true"><div id="mic-level"></div></div>
+      <span id="mic-result" role="status" aria-live="polite"></span>
+    </section>
+
+    <section class="panel setup-step" id="step-folders" aria-labelledby="h-folders">
+      <h2 id="h-folders" data-t="folders_h">Which folders may JARVIS use?</h2>
+      <p class="muted" data-t="folders_p">JARVIS can only see folders you add here. Read-only is safest.</p>
+      <div id="suggested"></div>
+      <div class="field">
+        <label for="folder-path" data-t="folder_l">Folder path</label>
+        <input id="folder-path" type="text" spellcheck="false" maxlength="1024" placeholder="C:\Users\...\Documents">
+        <select id="folder-access"><option value="read" data-t="read">read only</option><option value="readwrite" data-t="readwrite">read and change</option></select>
+        <button class="btn" id="add-folder" type="button" data-t="add">Add</button>
+      </div>
+      <ul id="folder-list" class="plain-list"></ul>
+      <span id="folder-result" role="status" aria-live="polite"></span>
+    </section>
+
+    <section class="panel setup-step" id="step-desktop" aria-labelledby="h-desktop">
+      <h2 id="h-desktop" data-t="desktop_h">Computer control check</h2>
+      <p class="muted" data-t="desktop_p">Checks whether JARVIS can see windows through Windows UI Automation. "Try it" opens Notepad once - close it yourself afterwards.</p>
+      <button class="btn" id="desktop-check" type="button" data-t="check">Check</button>
+      <button class="btn" id="desktop-try" type="button" data-t="try">Try it (open Notepad)</button>
+      <span id="desktop-result" role="status" aria-live="polite"></span>
+    </section>
+
+    <section class="panel setup-step" id="step-finish" aria-labelledby="h-finish">
+      <h2 id="h-finish" data-t="finish_h">Finish</h2>
+      <ul id="summary" class="plain-list"></ul>
+      <div class="setup-actions">
+        <button class="btn btn-primary" id="finish" type="button" data-t="finish">Start using JARVIS</button>
+        <a class="btn btn-quiet" href="/api/diagnostics" data-t="diag">Download diagnostic report</a>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

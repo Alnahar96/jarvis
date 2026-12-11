@@ -254,6 +254,16 @@ def create_app(
         response.set_cookie(COOKIE_NAME, auth.session_token, httponly=True, samesite="strict", path="/")
         return response
 
+    setup_template = (STATIC_DIR / "setup.html").read_text(encoding="utf-8")
+
+    @app.get("/setup", include_in_schema=False)
+    def setup_page() -> HTMLResponse:
+        """0.5: first-run wizard (same session and CSRF protection as the main UI)."""
+        html = setup_template.replace("{{CSRF_TOKEN}}", auth.csrf_token)
+        response = HTMLResponse(html, headers={"Cache-Control": "no-store"})
+        response.set_cookie(COOKIE_NAME, auth.session_token, httponly=True, samesite="strict", path="/")
+        return response
+
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
     # ---------------------------------------------------------------- health
@@ -636,6 +646,9 @@ def create_app(
     from .api_v3 import register_v3_routes
 
     register_v3_routes(app, _services, _rid, _rate_limit)
+    from .api_setup import register_setup_routes
+
+    register_setup_routes(app, _services, _rid)
 
     return app
 

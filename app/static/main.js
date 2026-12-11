@@ -752,5 +752,16 @@ async function init() {
     } catch (err) { if (err.code === "session_not_found" || err.status === 422) setSession(null); }
   }
   $("message").focus();
+  showSetupHint();
+}
+
+// 0.5: first-run wizard hint (the wizard itself is /setup)
+async function showSetupHint() {
+  try {
+    const st = await api("GET", "/api/setup/status");
+    if (st.done) return;
+    const hint = $("setup-hint");
+    if (hint) hint.hidden = false;
+  } catch (_) { /* optional */ }
 }
 init();
