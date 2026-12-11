@@ -263,3 +263,6 @@ it.
 7. On Windows, killing a venv `python.exe` leaves the real interpreter running (launcher) - tree kills everywhere.
 8. Test code used `os.kill(pid, 0)` (terminates a process on Windows) and a `/tmp` fallback - fixed.
 9. Rejected/expired approvals were invisible to completion checks (they never produce a tool result) - now counted.
+10. Found by the clean-clone check, not by the tests in the build workspace: `data/` in `.gitignore` also matched
+    `tests/data/`, so the retrieval benchmark was missing from every clone (one test failed only there). Fixed with
+    `!tests/data/`; `tests/test_v5_release_files.py` now fails if any source/test/doc file is ignored by git.

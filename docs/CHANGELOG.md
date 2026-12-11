@@ -25,7 +25,7 @@ evidence and remaining limits: docs/AUDIT_RESPONSE.md. Database schema v6 (migra
   `install.ps1 -NonInteractive`, `-ConsoleWizard`.
 - Scripts: `db_check.py`, `measure.py`, `verify_embeddings.py`, `embedding_model.py` (offline model with SHA-256
   manifest); Windows acceptance W-16 (performance).
-- Tests: 62 new, incl. a real-process E2E harness (`tests/e2e_harness.py`: JARVIS as `python -m app`, killed with
+- Tests: 63 new, incl. a real-process E2E harness (`tests/e2e_harness.py`: JARVIS as `python -m app`, killed with
   SIGKILL / `os._exit` at named points, a local server speaking the Ollama API that can misbehave) and seeded random
   model output with safety invariants.
 

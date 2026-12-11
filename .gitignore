@@ -5,6 +5,8 @@
 
 # Local data, logs and private backups
 data/
+# ...but the test fixtures are source (the benchmark was missing from 0.5 clones)
+!tests/data/
 logs/
 backups/
 *.db

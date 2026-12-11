@@ -32,7 +32,7 @@
 | `actionlint .github/workflows/ci.yml` | no problems - **the workflow has not run** |
 | Extra robustness sweep (15 seeds x 40 random model sessions) | 600 sessions, 0 invariant violations, 0 unexpected tool errors |
 
-## New tests in 0.5 (62)
+## New tests in 0.5 (63)
 | File | Tests | What |
 |---|---|---|
 | `test_v5_e2e.py` | 10 | real process: approval continuation and rejection across SIGKILL; crash after effect / after intent / during approval / mid-batch / external SIGKILL; uncertain desktop effect; test processes die with JARVIS; core documents workflow |
@@ -44,6 +44,7 @@
 | `test_v5_diagnostics.py` | 3 | planted keys/names/paths/e-mail/IP/document names never leave; UI download |
 | `test_v5_embeddings.py` | 3 | baselines cannot cross languages; pinned fastembed knows the model; tampered offline model refused |
 | `test_v5_db.py` | 1 | database operations check |
+| `test_v5_release_files.py` | 1 | no source, fixture, script or doc is hidden by `.gitignore` (found by the clean-clone check) |
 | `test_v5_env_example.py` | 1 | the shipped `.env.example` keeps the light profile and code execution off |
 | `test_v3_web_dev.py` (added) | 5 | code execution off by default, legacy value, trusted-only folder flag, "NOT isolated" approval, processes die with the operation |
 
@@ -88,10 +89,10 @@ Multilingual retrieval baselines (`docs/measurements-embeddings-baselines.json`,
 | Voice | Mocked; real speech needs manual verification (MAN-02 ... MAN-04) |
 
 ## Defects found and fixed during 0.5 testing
-See "Defects found by the new tests" in docs/AUDIT_RESPONSE.md (9 items: misrouted file tasks, cut-off provider
+See "Defects found by the new tests" in docs/AUDIT_RESPONSE.md (10 items: misrouted file tasks, cut-off provider
 responses, Ollama parser crash, re-proposable rejected actions, non-atomic copies and late file journal, pickle from
 the parsing process, Windows launcher process kills, Windows-unsafe test code, rejected approvals invisible to the
-outcome).
+outcome, test fixtures missing from clones because of `.gitignore`).
 
 ## What still needs a real run (owner)
 1. Push the repository to GitHub - the `ci` workflow is the first real Windows execution (MAN-18).
