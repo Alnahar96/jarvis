@@ -90,3 +90,12 @@
 - DNS rebinding is prevented by connection pinning only without a system proxy.
 - UI Automation can type into an allowlisted app's embedded terminal (e.g. VS Code) — each keystroke action is
   approved individually and shows the exact text.
+
+## 0.5.1
+- After an interruption, an uncertain effect blocks every changing call on the same files, folder, desktop or browser
+  session - whatever tool or argument spelling the model uses - until JARVIS can reconcile the real state or the owner
+  approves again (card: "Changes something an interrupted action may already have changed - check first").
+- Deliverables are parsed in the isolated, memory-capped worker; packages are checked for zip-slip names, declared
+  sizes (zip bombs) and CRC before use; XML with DTDs is rejected.
+- Timeline events carry only digests of operation identities, never paths; the diagnostics zip counts unsettled
+  operations by tool only.

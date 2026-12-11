@@ -1,19 +1,22 @@
-# Project status - release 0.5.0 (2026-12-11)
+# Project status - release 0.5.1 (2026-12-11)
 
-**Classification: not production-ready.** 0.5 fixes the five findings of the independent v0.4.0 audit and the twelve
-reliability requirements (details, evidence and remaining limits per item: [AUDIT_RESPONSE.md](AUDIT_RESPONSE.md)).
-Everything that could run in the Linux build workspace was run, much of it against a real `python -m app` process
-that was killed hard and restarted. **Nothing has run on Windows, no live AI model and no real embedding model has
-been called.**
+**Classification: not production-ready.** 0.5.1 is a targeted correction release: the four findings of the
+independent review of 0.5.0 (operation-level completion, deliverable validation, crash-recovery binding, a memory-limit
+test failure) - root causes, evidence and remaining limits in [REVIEW_0_5_1.md](REVIEW_0_5_1.md); the 0.5.0 audit
+response stays in [AUDIT_RESPONSE.md](AUDIT_RESPONSE.md). **Feature work stops here: the next decisions depend on real
+Windows usage and acceptance evidence.** Nothing has run on Windows, no live AI model and no real embedding model has
+been called.
 
-## Verified results (executed 2026-12-11, real output)
+## Verified results (executed 2026-12-11 for 0.5.1, real output)
 | Check | Command | Result |
 |---|---|---|
-| Automated tests | `python -m pytest -q -p no:cacheprovider` | **536 passed, 0 failed, 2 skipped** (opt-in live tests) |
-| Acceptance | `python scripts/acceptance.py` | AC-01 ... AC-47 VERIFIED |
+| Automated tests | `python -m pytest -q -p no:cacheprovider` | **582 passed, 0 failed, 2 skipped** (opt-in live tests) |
+| Acceptance | `python scripts/acceptance.py` | AC-01 ... AC-51 VERIFIED |
+| Defects of the review reproduced on the 0.5.0 code | worktree of tag v0.5.0 | findings 1-3 reproduced; finding 4: mechanism reproduced (9/9), the reviewer's exact failure not; all fixed |
+| 0.5.0 database opened by 0.5.1 | real 0.5.0-written database | schema 6 -> 7, every row kept, quick_check ok |
 | Browser UI incl. setup wizard | `python scripts/ui_check.py` | 19/19 |
 | Database operations | `python scripts/db_check.py` | 4/4 (fresh, 0.3 upgrade with data, concurrency, killed writer) |
-| Live process demo | `python scripts/demo.py` | 26/26; latency median 58 ms, p95 109 ms |
+| Live process demo | `python scripts/demo.py` | 26/26; latency median 72 ms, p95 115 ms |
 | Light profile, 300 documents | `python scripts/measure.py --idle-check` | 0.53 s start, 59 MB idle, 91 MB after work, worker freed when idle |
 | Retrieval baselines | `python scripts/verify_embeddings.py --no-dense` | no cross-language retrieval without the model (Recall@5 0.125 / 0.0) |
 | Static checks | `ruff`, `actionlint` | clean (the CI workflow itself has not run) |
@@ -28,6 +31,9 @@ execution · **Sim** = automated with mocked AI or simulated parts · **Untested
 | Engine | approval continuation from persisted state across a restart | Real-P (AI decisions mocked) |
 | Engine | crash recovery with side effects, no blind repeats | Real-P (files reconciled; desktop/browser = unknown -> fresh approval) |
 | Engine | objective-level outcomes (completed / partial / failed / blocked / cancelled / unknown) | Sim (AI mocked; checks real) |
+| Engine | operation-level matching of failures, retries and uncertain operations (0.5.1) | Sim (AI mocked; journal and checks real) |
+| Engine | uncertain effects bound to resources: no repeat by other tool/arguments without reconciliation or approval (0.5.1) | Real-P (crash via os._exit; Linux) |
+| Files | deliverables parsed + structurally validated (PDF, DOCX/XLSX/PPTX, JSON, ZIP, text) (0.5.1) | Real (Linux) |
 | Engine | cancellation requested vs confirmed, no effects after cancel, hard kill of child processes | Real (Linux) |
 | Engine | robustness against malformed, hostile, hanging model output | Real-P + seeded random |
 | Engine | quality of a real model's plans | Blocked (MAN-15) |

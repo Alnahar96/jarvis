@@ -1,4 +1,4 @@
-# Acceptance checklist — milestones 0.2 + 0.3 + 0.4 + 0.5
+# Acceptance checklist — milestones 0.2 + 0.3 + 0.4 + 0.5 + 0.5.1
 
 Automated part: `.venv\Scripts\python scripts\acceptance.py` (runs the full offline suite + live process demo
 and prints this checklist with real results). Evidence types: **automated** = real code paths, no network;
@@ -58,6 +58,10 @@ real-world verification on Windows.
 | AC-45 | Database: fresh, 0.3 upgrade with data, concurrent writers, killed writer | real SQLite | VERIFIED |
 | AC-46 | Retrieval benchmark tooling + offline model install; baselines measured | baselines real; **real model NOT verified** | VERIFIED (tooling only) |
 | AC-47 | Core workflow: documents -> cited search -> approved summary -> checked deliverable | real server process, isolated parser | VERIFIED |
+| AC-48 | Operation-level completion: failures, refusals, commands and uncertain operations matched by operation identity and time (0.5.1) | automated (AI mocked) | VERIFIED |
+| AC-49 | Deliverables parsed and structurally validated; format vs content separated; unverifiable criteria never counted as met (0.5.1) | real files, real parsers in the isolated worker | VERIFIED |
+| AC-50 | Uncertain effects bound to resources: no repeat by another tool/argument spelling without reconciliation or a fresh approval (0.5.1) | automated + real server process (os._exit) | VERIFIED |
+| AC-51 | Isolated worker memory budget independent of startup mappings; exhaustion during library loads = worker_memory_limit (0.5.1) | real child processes (Linux) | VERIFIED |
 | UI-03 | 0.4 UI: approval → continuation, report + download, pause → Continue, per-tool rules, Arabic RTL, mobile | headless Chrome (`scripts/ui_check.py`) | VERIFIED |
 | UI-04 | 0.5 setup page: hint in main UI, offline choice saved, microphone (fake device), folder, desktop check, Arabic RTL, finish | headless Chrome (`scripts/ui_check.py`, 19 checks in total) | VERIFIED |
 | MAN-01 | Live Gemini call with the owner's key | `pytest -m live` | **PENDING (owner)** |

@@ -1,4 +1,4 @@
-# JARVIS - personal desktop assistant (release 0.5)
+# JARVIS - personal desktop assistant (release 0.5.1)
 
 A local-first assistant built incrementally from `JARVIS_Engineering_Blueprint.md`. Runs on `127.0.0.1` with a web
 dashboard in **English, German and Arabic (RTL)**. One Python process, SQLite, no Docker, no GPU; the default
@@ -7,7 +7,9 @@ dashboard in **English, German and Arabic (RTL)**. One Python process, SQLite, n
 **Status: not production-ready.** 0.5 is a reliability and safety release: it makes tasks finish honestly, survive
 crashes without repeating side effects, stop for real, and refuse unsafe code execution. Windows-specific parts and
 real AI models have not been run in the build environment - see [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md)
-and [docs/AUDIT_RESPONSE.md](docs/AUDIT_RESPONSE.md).
+and [docs/AUDIT_RESPONSE.md](docs/AUDIT_RESPONSE.md). 0.5.1 corrects four findings of an independent review of 0.5.0
+(operation-level completion, deliverable validation, crash-recovery binding, worker memory limit) without adding
+features: [docs/REVIEW_0_5_1.md](docs/REVIEW_0_5_1.md). Next step: real Windows testing.
 
 - **AI providers (optional):** Google Gemini (free tier), a local model through Ollama (free, nothing leaves the PC)
   or OpenAI (billed, off by default). EUR 0 per month by default; never an automatic switch to a paid provider.
@@ -64,6 +66,7 @@ database, diagnostics). Manual checks: [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) 
 | User guide | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) |
 | Status and evidence per capability | [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md), [docs/TEST_REPORT.md](docs/TEST_REPORT.md) |
 | Audit findings and 0.5 requirements: what was done, evidence, limits | [docs/AUDIT_RESPONSE.md](docs/AUDIT_RESPONSE.md) |
+| 0.5.1 review findings: root causes, evidence on the 0.5.0 code, limits | [docs/REVIEW_0_5_1.md](docs/REVIEW_0_5_1.md) |
 | Architecture | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | Security and privacy (incl. remaining limits) / threat model | [docs/SECURITY.md](docs/SECURITY.md), [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) |
 | Permissions, agents and tools | [docs/PERMISSIONS.md](docs/PERMISSIONS.md), [docs/AGENTS.md](docs/AGENTS.md) |

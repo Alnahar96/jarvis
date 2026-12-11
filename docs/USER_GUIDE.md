@@ -1,4 +1,4 @@
-# JARVIS user guide (0.5)
+# JARVIS user guide (0.5.1)
 
 JARVIS runs on your computer at `http://127.0.0.1:8000` (start it with `start.ps1`). You talk to it in English,
 German or Arabic; the interface language is switched top right (EN / DE / ع). The first start opens the **setup
@@ -25,7 +25,9 @@ page** (`/setup`): choose the AI, test the microphone, add folders, check comput
    | not verifiable | something happened whose effect JARVIS cannot check (e.g. typed text) - look yourself |
    | cancelled | you stopped it |
    The AI's own words never decide this. Tip: name the file you want ("... save it as summary.pdf") - then JARVIS
-   can check it.
+   can check it. "Checked" means: the file exists, was written by this task and is a well-formed file of its type
+   (a PDF opens, a Word file has its document part); it does **not** mean the content is right - read it. Anything
+   JARVIS cannot check itself is listed under "check yourself".
 
 **Pause / Continue / Cancel** are in the Timeline tab. A task also pauses by itself when a request takes too long or
 reaches its step limit, when the AI service does not answer, or when JARVIS was restarted - press **Continue**.
@@ -34,7 +36,10 @@ every further change at once, then wait until running work has really ended - me
 
 **After a crash or power cut** JARVIS checks what really happened to the interrupted actions: finished file changes
 are not repeated, unfinished ones are reported, and anything it cannot check (typed text, browser clicks) is never
-repeated without a new approval card that says *"May already have happened before an interruption"*.
+repeated without a new approval card that says *"May already have happened before an interruption"*. This also
+applies when the AI tries to do the same thing another way (another tool, the same file written differently): the
+card then says *"Changes something an interrupted action may already have changed - check first"*. Look at the file
+or folder first, then approve or reject.
 
 Offline (no AI service) only fixed commands work - type `help`, `hilfe` or `مساعدة` (e.g. `find files: Klausur`,
 `organize: inbox`, `research: Augsburg`).

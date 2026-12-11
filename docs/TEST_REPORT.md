@@ -1,4 +1,20 @@
-# Test report - release 0.5.0 (2026-12-11)
+# Test report - release 0.5.1 (2026-12-11)
+
+0.5.1 additions are in the next section; the 0.5.0 results below were re-run on the 0.5.1 code where stated.
+
+## 0.5.1 (targeted corrections) - executed 2026-12-11
+| Check | Result |
+|---|---|
+| `python -m pytest -q -p no:cacheprovider` (0.5.1 code) | **582 passed, 0 failed, 2 skipped** (opt-in live provider tests) |
+| `python scripts/acceptance.py` | AUTOMATED CRITERIA MET - AC-01 ... AC-51 |
+| `scripts/ui_check.py` / `db_check.py` / `demo.py` | 19/19 · 4/4 · 26/26 |
+| New tests | 46: `test_v51_operations.py` (19), `test_v51_validation.py` (23), `test_v51_e2e.py` (1, real process), `test_v5_cancellation.py` (+3 memory-limit) |
+| Same scenarios on the unmodified 0.5.0 code (git worktree of v0.5.0) | B/A failure -> 0.5.0 **COMPLETED** (0.5.1 PARTIALLY_COMPLETED); move of an uncertain file by another tool -> 0.5.0 **executed** (0.5.1 waits for the owner); real-process crash E2E -> **fails on 0.5.0**; junk `.docx` -> 0.5.0 **met**; PDF `file_contains` -> 0.5.0 **never met**; met + unverifiable -> 0.5.0 **COMPLETED**; memory exhaustion while a library loads -> 0.5.0 **worker_error 9/9** |
+| Memory-limit tests, 10 consecutive runs | 10/10 passed |
+| Database written by the real 0.5.0 code, opened by 0.5.1 | schema 6 -> 7, every row kept (runs, operations, approvals, events, effect log), quick_check ok |
+| Clean clone + fresh venv + `pip install -e ".[dev,browser]" -c constraints.txt` + acceptance + UI + DB checks | see "Clean install (0.5.1)" below |
+
+Details per finding: [REVIEW_0_5_1.md](REVIEW_0_5_1.md).
 
 ## Environment
 | Item | Value |

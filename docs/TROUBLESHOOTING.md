@@ -54,6 +54,8 @@ pywinauto and sandbox isolation.
 | A task stays "stopping" | an action that cannot be interrupted is still finishing; it can no longer change anything | wait; `/api/workers` lists it; restarting JARVIS also ends it |
 | Outcome "not verifiable" | the task changed something JARVIS cannot check (e.g. typed text) or had no checkable goal | look at the result yourself; next time name the file you want |
 | An approval says "May already have happened before an interruption" | JARVIS crashed during that action and cannot check it | look first (e.g. the clipboard, the app); approve only if it did not happen |
+| An approval says "Changes something an interrupted action may already have changed - check first" | an interrupted action touched the same file, folder or the desktop and its result is unknown | look at that file/folder first; approve only what is still needed. `diagnose.ps1` counts such unsettled actions |
+| Outcome lists "check yourself: ..." | a requirement JARVIS cannot check (e.g. a scan without text, a path outside your folders) | check that point yourself |
 | "code_execution_unavailable" / tests are not offered | code execution is off by default | only for your own code: `JARVIS_CODE_EXECUTION=trusted_only` + mark the folder "trusted code" |
 | The setup page does not open | setup already finished | open http://127.0.0.1:8000/setup yourself |
 | Ollama: `provider_unreachable` | Ollama not running / wrong URL | start Ollama; `JARVIS_OLLAMA_URL`; `ollama list` for the model name |

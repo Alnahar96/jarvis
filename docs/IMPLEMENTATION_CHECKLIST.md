@@ -130,3 +130,11 @@ Legend: [x] done and verified by executed tests/demo · [~] done, needs owner ve
 - [x] Req 8 sanitized diagnostics · [x] Req 9 setup page · [x] Req 10/11 light profile, lazy loading, switches
 - [x] Req 12 real-process E2E workflows (10)
 - [x] Tests: 536 passed, 2 skipped; acceptance AC-01 ... AC-47; UI 19/19; db 4/4; demo 26/26
+
+## Release 0.5.1 - targeted corrections ([x] done and tested here)
+- [x] Finding 1 operation-level completion matching - `test_v51_operations.py`
+- [x] Finding 2 structural deliverable validation, format vs content, unverifiable never met - `test_v51_validation.py`
+- [x] Finding 3 uncertain effects bound to resources, reconciliation / fresh approval - `test_v51_operations.py`, `test_v51_e2e.py`
+- [x] Finding 4 memory-limit root cause (mechanism reproduced, fixed) - `test_v5_cancellation.py`
+- [x] Schema v7 (additive), 0.5.0 database upgrade verified; diagnostics count unsettled operations
+- [ ] Windows execution (CI / laptop) - owner

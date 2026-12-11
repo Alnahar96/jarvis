@@ -199,6 +199,16 @@ flowchart TB
 - **Platform split**: `desktop/base.py` defines the interface; `windows.py` (ctypes + pywinauto) is the real backend,
   `mock.py` the simulation used by tests and demos.
 
+## 0.5.1 additions
+| Module | Purpose |
+|---|---|
+| `app/opident.py` | Operation identity: tool + normalized arguments + resources it is about / may change (PathGuard-resolved paths, URLs, windows, records, desktop/browser channels). Used for outcome matching and recovery binding (ADR 0022). |
+| `app/files/validate.py` | Structural format validation of deliverables (PDF, DOCX/XLSX/PPTX packages, JSON, ZIP, text), run in the isolated worker. |
+| `OperationJournal.writes_of / open_uncertain / rereconcile / settle` | Resources of an uncertain operation (stored identity + effect log + channel), re-reconciliation, settlement by an approved later operation (`operations.resolved_by`). |
+| `Orchestrator._uncertain_guard` | Before every changing call: overlapping unsettled uncertain operations -> reconcile again, otherwise fresh approval (`uncertain_repeat` / `uncertain_resource` / `uncertain_desktop`). |
+
+Schema v7: `operations.identity`, `operations.resources_json`, `operations.resolved_by`, `pending_actions.reason`.
+
 ## Module map (new in 0.5)
 | Module | Purpose |
 |---|---|

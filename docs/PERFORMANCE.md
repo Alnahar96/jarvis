@@ -8,7 +8,7 @@ graphics card. `standard` gives more headroom. A profile only fills settings you
 |---|---|---|
 | Background re-indexing of watched folders | every 900 s, 15 s per pass | every 300 s, 30 s per pass |
 | Indexing time budget per request | 60 s | 120 s |
-| Document parsing worker | 768 MB cap, exits after 60 s idle | 1536 MB cap, exits after 600 s idle |
+| Document parsing worker | 768 MB budget, exits after 60 s idle | 1536 MB budget, exits after 600 s idle |
 | Embedding threads (only with `JARVIS_EMBEDDINGS=local`) | 2 | 4 |
 | Web sources per research | 4 | 5 |
 | Ollama context window / keep loaded | 4096 tokens / 2 min | 8192 tokens / 10 min |
@@ -41,3 +41,9 @@ into its report; the CI job writes `measurements-windows.json` for a GitHub Wind
 Ollama runs on the CPU. Use a small model (the setup page suggests `qwen2.5:3b`, `llama3.2:3b` or `gemma3:4b` in light
 mode); expect several seconds per answer. Small models follow tool schemas less reliably - every action still goes
 through the same permissions and approvals, and the checked outcome tells you what really happened.
+
+## 0.5.1: what the worker's memory budget means
+The budget is address space the parsing/validation worker may use **on top of** what the bare interpreter maps at
+startup (Linux `RLIMIT_AS`). 0.5.0 capped the total, which includes shared libraries and - on some Linux
+distributions - a 220+ MB locale archive, so the usable budget differed per machine. Windows: no cap for this worker.
+Format validation of deliverables (0.5.1) runs in the same worker; it parses only files the task itself wrote.

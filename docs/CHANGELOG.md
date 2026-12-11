@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.5.1 - 2026-12-11 (Targeted corrections before real Windows testing - no new features)
+Four findings of the independent review of 0.5.0; root causes, evidence (each defect reproduced on the 0.5.0 code),
+tests and remaining limits: docs/REVIEW_0_5_1.md. Database schema v7 (additive; 0.5.0 databases upgrade in place).
+
+### Fixed
+- **Operation-level completion** (`app/outcome.py`, new `app/opident.py`): a failure, a refused approval or a grammar
+  command is settled only by a LATER success of the SAME operation (same tool + same affected resources or normalized
+  arguments). 0.5.0 matched by tool name: a successful write of file B "resolved" a failed write of file A. Uncertain
+  operations are settled only by reconciliation or a later owner-approved operation on the same resources.
+- **Deliverable validation** (new `app/files/validate.py`, in the isolated worker): PDFs parsed (header, EOF, pages),
+  DOCX/XLSX/PPTX checked as Office Open XML packages (content types, main part, relationships to sheets/slides, CRC,
+  zip-bomb and zip-slip guards), JSON parsed, ZIP checked; 0.5.0 accepted any file starting with `PK\x03\x04`.
+  Reports separate format from content. Content criteria read PDF/Word text through the extractor (0.5.0 searched the
+  raw bytes and could never match). A criterion that cannot be checked is never counted as met.
+- **Crash recovery bound to resources** (`app/orchestrator.py`, `app/execution.py`, `app/approvals.py`): an uncertain
+  effect blocks every changing call on the same resources (folder covers contents; desktop/browser channels), whatever
+  tool or argument spelling the model uses, until reconciliation or a fresh approval (new reason
+  `uncertain_resource`, EN/DE/AR). 0.5.0 only recognized the identical call.
+- **Isolated worker memory limit** (`app/isolated_worker.py`): budget on top of the interpreter's startup mappings
+  (was an absolute cap that varied per machine); memory exhaustion while a library loads (`ImportError: failed to map
+  segment`) is reported as `worker_memory_limit`, not `worker_error`, with the original exception as cause.
+
+### Changed
+- Timeline tool events carry operation-identity digests (`ik`, `rk`; no paths). Approvals store their reason.
+- Diagnostics report counts of unsettled/settled uncertain operations and a hint when some are unsettled.
+- Version 0.5.1.
+
+### Tests
+- 46 new (`test_v51_operations.py`, `test_v51_validation.py`, `test_v51_e2e.py`, 3 in `test_v5_cancellation.py`);
+  acceptance AC-48 ... AC-51. Changed expectations (2, both stronger or a version literal) listed in REVIEW_0_5_1.md.
+
 ## 0.5.0 - 2026-12-11 (Reliability and safety: honest outcomes, crash safety, real stops, safe defaults)
 Response to the independent v0.4.0 audit (AUDIT-001 ... AUDIT-005) and the twelve v0.5 requirements - details,
 evidence and remaining limits: docs/AUDIT_RESPONSE.md. Database schema v6 (migration keeps all data).

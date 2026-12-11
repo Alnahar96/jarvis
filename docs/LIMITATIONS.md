@@ -1,4 +1,4 @@
-# Known limitations and outstanding blockers (0.5.0)
+# Known limitations and outstanding blockers (0.5.1)
 
 ## Outstanding blockers (need the owner)
 1. **Not run on Windows.** Built and tested on Linux (Python 3.12.3). The PowerShell scripts were **not executed**
@@ -13,6 +13,22 @@
 5. **Multilingual embedding model not verified.** Hugging Face is blocked here (HTTP 403). Measured baselines show
    that without the model JARVIS has no cross-language retrieval except AI-written query translations
    (docs/EMBEDDINGS.md, MAN-19).
+
+## 0.5.1: operation matching, validation, recovery binding, worker memory
+- Operation identity = tool + resources (files, folders, records, URLs, windows) or, without resources, normalized
+  arguments. A retry on the same file with different text settles an earlier failure; whether the content is right
+  is decided by acceptance criteria, not by the matching.
+- Format validation is structural (parsers, Office Open XML parts and relationships, CRC), not rendering: a file
+  that is structurally valid but that Office refuses for another reason would pass. Formats without a validator
+  (e.g. images) are reported as "format not checked". Format validity never means correct content.
+- Uncertain effects are bound to what JARVIS's tools change. Uploads through the web page and changes made outside
+  JARVIS are not gated. Operations recorded by 0.5.0 and executed directly (not via an approval) are bound only to
+  the files their effect log names. The binding is deliberately broad (a folder covers its contents; any desktop
+  input after an uncertain desktop action), so the owner may be asked more often than strictly needed.
+- Desktop and browser effects cannot be reconciled from outside; after an interruption they always need the owner.
+- The isolated worker's memory budget is enforced on Linux/POSIX only (RLIMIT_AS on top of the startup mappings);
+  on Windows this worker has no memory cap. The exact failure the reviewer saw (`worker_error`) was not reproduced
+  byte-for-byte; the mechanism was (see REVIEW_0_5_1.md).
 
 ## 0.5: outcomes, crash recovery, cancellation
 - An outcome is COMPLETED only from checkable evidence. A request without named files, without a plan and with one

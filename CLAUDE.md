@@ -8,10 +8,11 @@
 - `docs/ACCEPTANCE.md` + `scripts/acceptance.py` define the acceptance criteria. ADRs live in `docs/adr/`.
 
 ## Current state
-- Release **0.5.0** (audit AUDIT-001 ... 005 answered, see docs/AUDIT_RESPONSE.md). Owner verification pending
-  (MAN-01 ... MAN-20: first Windows CI run, Windows install scripts, windows_acceptance.py, desktop backend, overlay,
-  OCR, Edge, live Gemini/Ollama, real multilingual model, setup page with a real microphone). Fix what it reveals
-  first; the next milestone needs explicit owner approval.
+- Release **0.5.1** (0.5.0 audit answered in docs/AUDIT_RESPONSE.md; the four review findings of 0.5.0 in
+  docs/REVIEW_0_5_1.md). **Feature freeze:** the owner decided that no features are added until real Windows usage
+  and acceptance evidence exist. Owner verification pending (MAN-01 ... MAN-20: first Windows CI run, install
+  scripts, windows_acceptance.py, desktop backend, overlay, OCR, Edge, live Gemini/Ollama, real multilingual model,
+  setup page with a real microphone). Fix what it reveals first; the next milestone needs explicit owner approval.
 - Out of scope until approved: smart home, scheduled/background automation, Gmail/Calendar, remote access,
   any shell or arbitrary command execution, credential/password access, automatic purchases/messages/form
   submission, publishing or pushing code.
@@ -70,6 +71,12 @@ static/ (ES modules, no build step). Permission matrix: docs/PERMISSIONS.md (reg
   approval. New mutating tools need crash tests (`JARVIS_FAULT_INJECTION`) at after_effect / before_success_record.
 - Outcomes (0.5): a run is `completed` only when `app/outcome.py` says COMPLETED from checked evidence; never let
   the model's text decide; never change a test expectation to hide a wrong outcome - document every change.
+- Operation identity (0.5.1): never match failures, retries, commands or uncertain operations by tool name; use
+  `app/opident.py` (tool + resources / normalized arguments) and chronology. A new tool that changes files must list
+  its argument roles in `opident.WRITES` (a test fails otherwise). Uncertain effects are bound to resources: keep
+  `_uncertain_guard` in front of every changing call; settle only by reconciliation or an approved later operation.
+- Deliverables (0.5.1): validate with `app/files/validate.py` (in the isolated worker); format validity is never
+  content correctness; a criterion that cannot be checked is never counted as met.
 - Heavy libraries load lazily; respect `JARVIS_FEATURE_*` switches; profile-controlled settings stay commented out
   in `.env.example`. Measure with `scripts/measure.py` before claiming performance.
 - Never describe semantic/multilingual retrieval as verified without `scripts/verify_embeddings.py` results from a
