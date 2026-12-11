@@ -249,12 +249,9 @@ def test_hard_kill_from_outside_during_a_mutating_operation(jarvis: JarvisProces
     jarvis.kill()  # SIGKILL from outside while the operation is still running
     worker.join(10)
     assert jarvis.proc.returncode != 0
-    try:
-        os.kill(proc_pid, 0)
-        alive = True
-    except OSError:
-        alive = False
-    assert not alive
+    import psutil
+
+    assert not psutil.pid_exists(proc_pid) or psutil.Process(proc_pid).status() == psutil.STATUS_ZOMBIE
     jarvis.start(JARVIS_FAULT_INJECTION="")
     with jarvis.db() as conn:
         op = dict(conn.execute("SELECT * FROM operations ORDER BY started_at DESC LIMIT 1").fetchone())
@@ -328,3 +325,36 @@ def test_test_processes_do_not_survive_a_hard_kill_of_jarvis(jarvis: JarvisProce
         time.sleep(0.1)
     else:
         raise AssertionError(f"test process {pid} survived the hard kill of JARVIS")
+
+
+def test_core_workflow_documents_to_a_verified_summary(jarvis: JarvisProcess, model: FakeOllama) -> None:
+    """The main everyday workflow, end to end in a real process: PDFs in a folder -> indexed by the isolated
+    parser -> found -> read -> the owner approves writing -> the requested PDF exists and is CHECKED."""
+    from tests.docfixtures import make_pdf
+
+    jarvis.start()
+    uni = jarvis.folder("uni")
+    make_pdf(uni / "Datenbanken.pdf", ["Datenbanken speichern Daten dauerhaft.", "Transaktionen sind atomar."])
+    make_pdf(uni / "Statistik.pdf", ["Der Mittelwert beschreibt die zentrale Tendenz."])
+    folder_id = next(f["id"] for f in jarvis.get("/api/folders").json()["folders"] if f["label"] == "uni")
+    indexed = jarvis.post(f"/api/folders/{folder_id}/index").json()
+    assert indexed.get("added") == 2 and not indexed.get("errors"), indexed
+    model.push(tool("search_files", query="Transaktionen atomar", folder="uni"),
+               tool("read_document", path="uni/Datenbanken.pdf"),
+               tool("generate_document", path="jarvis-output/zusammenfassung.pdf", format="pdf",
+                    title="Zusammenfassung", content="Datenbanken: dauerhaft, Transaktionen atomar (S. 2)."))
+    reply = jarvis.chat("Finde meine Notizen zu Transaktionen und speichere eine Zusammenfassung als "
+                        "zusammenfassung.pdf")
+    hits = model.tool_messages(1)[0]["output"]["results"]
+    assert hits[0]["path"] == "uni/Datenbanken.pdf" and hits[0]["page"] == 2  # citation: file + page
+    pending = reply["actions"][-1]
+    assert pending["status"] == "pending_approval"  # writing after reading a document needs the owner
+    model.push(say("Die Zusammenfassung liegt in jarvis-output/zusammenfassung.pdf."))
+    decided = jarvis.approve(pending["approval"]["id"])
+    assert decided["run_state"] == "completed"
+    run = jarvis.run(reply["run_id"])
+    assert run["outcome"] == "COMPLETED"
+    check = next(c for c in run["outcome_detail"]["checks"] if c.get("source") == "request")
+    assert check["met"] is True and check["path"] == "jarvis-output/zusammenfassung.pdf"
+    out = jarvis.home / "data" / "output" / "zusammenfassung.pdf"
+    assert out.read_bytes().startswith(b"%PDF")

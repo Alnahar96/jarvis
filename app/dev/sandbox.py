@@ -382,6 +382,9 @@ def _kill_tree(proc: subprocess.Popen[bytes], job: Any) -> None:
             import ctypes
 
             ctypes.windll.kernel32.TerminateJobObject(job, 1)
+            # a child started before the Job Object assignment is not in the job: also kill the tree by PID
+            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True,  # noqa: S603,S607
+                           timeout=15, check=False)
         elif os.name == "posix":
             import signal
 

@@ -1,0 +1,159 @@
+# JARVIS CI (0.5). The Windows job is the first place the Windows-specific code paths run for real:
+# install.ps1 / start.ps1 / stop.ps1 under Windows PowerShell 5.1, the test suite (unit, integration, real-process
+# E2E with hard kills), database operations, the read-only Windows acceptance checks and diagnostics.
+# A CI runner is not the owner's desktop: UI Automation checks that need an interactive session stay manual (MAN-*).
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      embeddings:
+        description: "Download the multilingual embedding model and measure real AR/DE/EN retrieval"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: PowerShell scripts parse under Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $failed = $false
+          foreach ($file in Get-ChildItem -Path . -Filter *.ps1) {
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$errors)
+            if ($errors) { $errors | ForEach-Object { Write-Host "$($file.Name): $($_.Message)" }; $failed = $true }
+          }
+          if ($failed) { exit 1 }
+
+      - name: PSScriptAnalyzer (errors fail the build)
+        shell: pwsh
+        run: |
+          Install-Module PSScriptAnalyzer -Scope CurrentUser -Force -ErrorAction Stop
+          $issues = Invoke-ScriptAnalyzer -Path . -Recurse -Severity Error, Warning -ExcludeRule PSAvoidUsingWriteHost
+          $issues | Format-Table -AutoSize | Out-String -Width 200 | Write-Host
+          if ($issues | Where-Object Severity -eq 'Error') { exit 1 }
+
+      - name: install.ps1 (non-interactive, per-user, no administrator rights)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -NonInteractive -Dev
+
+      - name: Database operations (fresh, 0.3 upgrade, concurrent writers, killed writer)
+        shell: powershell
+        run: .\.venv\Scripts\python.exe scripts\db_check.py
+
+      - name: Test suite (unit, integration, real-process E2E)
+        shell: powershell
+        run: .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --junitxml=test-results.xml
+
+      - name: Automated acceptance criteria
+        shell: powershell
+        run: .\.venv\Scripts\python.exe scripts\acceptance.py
+
+      - name: start.ps1 -> /health -> stop.ps1
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1 -NoBrowser
+          if ($LASTEXITCODE -ne 0) { Get-Content data\logs\*.log -Tail 40; exit 1 }
+          $health = Invoke-WebRequest -UseBasicParsing -Uri http://127.0.0.1:8000/health
+          if ($health.StatusCode -ne 200) { exit 1 }
+          $setup = Invoke-WebRequest -UseBasicParsing -Uri http://127.0.0.1:8000/setup
+          if ($setup.StatusCode -ne 200) { exit 1 }
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\stop.ps1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Start-Sleep -Seconds 2
+          try { Invoke-WebRequest -UseBasicParsing -Uri http://127.0.0.1:8000/health -TimeoutSec 3; exit 1 }
+          catch { Write-Host 'stopped: OK' }
+
+      - name: Windows acceptance (read-only checks; a CI runner has no owner desktop)
+        shell: powershell
+        continue-on-error: true
+        run: .\.venv\Scripts\python.exe scripts\windows_acceptance.py --readonly --out windows-acceptance.md
+
+      - name: Resource use (light profile)
+        shell: powershell
+        run: .\.venv\Scripts\python.exe scripts\measure.py --docs 200 --out measurements-windows.json
+
+      - name: Sanitized diagnostics export
+        shell: powershell
+        run: |
+          .\.venv\Scripts\python.exe -m app.diagnose
+          if ($LASTEXITCODE -gt 1) { exit 1 }
+          exit 0
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-evidence
+          path: |
+            test-results.xml
+            windows-acceptance.md
+            measurements-windows.json
+            data/diagnostics-*.zip
+          if-no-files-found: warn
+
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/python -m pip install -e ".[dev,browser]" -c constraints.txt
+          .venv/bin/python -m playwright install --with-deps chromium
+      - name: Tests
+        run: .venv/bin/python -m pytest -q -p no:cacheprovider
+      - name: Acceptance, database and browser UI checks
+        run: |
+          .venv/bin/python scripts/acceptance.py
+          .venv/bin/python scripts/db_check.py
+          .venv/bin/python scripts/ui_check.py
+
+  embeddings:
+    if: github.event_name == 'workflow_dispatch' && inputs.embeddings
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install with the embeddings extra
+        shell: powershell
+        run: |
+          python -m venv .venv
+          .\.venv\Scripts\python.exe -m pip install -e ".[dev,embeddings]" -c constraints.txt
+      - name: Real-model multilingual retrieval benchmark (downloads ~220 MB from Hugging Face)
+        shell: powershell
+        run: .\.venv\Scripts\python.exe scripts\verify_embeddings.py --out embeddings-report.json
+      - name: Pack the model for offline installation
+        shell: powershell
+        run: .\.venv\Scripts\python.exe scripts\embedding_model.py fetch --out jarvis-embedding-model.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: embeddings-evidence
+          path: |
+            embeddings-report.json
+            jarvis-embedding-model.zip

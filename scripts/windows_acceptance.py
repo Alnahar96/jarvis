@@ -296,6 +296,25 @@ def main(argv: list[str] | None = None, *, ask: Callable[[str], bool] | None = N
 
     c.run("W-15", "Controlled browser (Edge channel, separate profile)", browser, acts=True)
 
+    def performance() -> tuple[str, str]:
+        """0.5: light-profile resource use measured on THIS computer (scripts/measure.py)."""
+        import json
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_file = Path(tmp) / "m.json"
+            proc = subprocess.run([sys.executable, str(ROOT / "scripts" / "measure.py"), "--docs", "100", "--out",
+                                   str(out_file)], capture_output=True, text=True, timeout=600)
+            if proc.returncode != 0 or not out_file.exists():
+                return FAIL, (proc.stderr or proc.stdout)[-300:]
+            m = json.loads(out_file.read_text("utf-8"))
+        detail = (f"startup {m['startup_s']} s, idle {m['rss_idle_mb']} MB, 100 docs indexed in {m['index_s']} s, "
+                  f"search median {m['search_ms_median']} ms, parsing worker {m['isolated_worker_rss_mb']} MB")
+        ok = m["startup_s"] < 15 and m["rss_idle_mb"] < 300
+        return (PASS if ok else FAIL), detail
+
+    c.run("W-16", "Light mode: startup, memory, indexing and search speed on this computer", performance)
+
     out = Path(args.out) if args.out else settings.data_path() / f"windows-acceptance-{datetime.now():%Y%m%d-%H%M%S}.md"
     path = c.report(out)
     print(f"\nReport: {path}")

@@ -12,13 +12,16 @@
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File .\install.ps1
     powershell -ExecutionPolicy Bypass -File .\install.ps1 -Embeddings -Shortcut
+    powershell -ExecutionPolicy Bypass -File .\install.ps1 -NonInteractive -Dev     # CI / scripted
 #>
 [CmdletBinding()]
 param(
     [switch]$Dev,          # also install the test tools (pytest)
     [switch]$Embeddings,   # multilingual search (Arabic/German/English) with a local model (~200 MB packages)
     [switch]$Voice,        # local Whisper speech recognition (large download on first use)
-    [switch]$NoWizard,     # do not run the first-run questions
+    [switch]$NoWizard,     # (kept for compatibility) the setup now runs in the browser after start.ps1
+    [switch]$ConsoleWizard, # run the old console questions instead of the browser setup page
+    [switch]$NonInteractive, # never ask anything (CI, scripted installs): optional parts are skipped
     [switch]$Shortcut      # create a "JARVIS" entry in your Start menu
 )
 
@@ -39,6 +42,7 @@ function Invoke-Probe([scriptblock]$Block) {
     try { & $Block } finally { $ErrorActionPreference = $previous }
 }
 function Ask-Yes([string]$Question) {
+    if ($NonInteractive) { return $false }
     $answer = Read-Host "$Question [y/N]"
     return ($answer -match '^(y|yes|j|ja)$')
 }
@@ -132,10 +136,12 @@ if (-not (Test-Path -LiteralPath $envFile)) {
     Write-Ok 'Created your private .env from .env.example (never share or commit it)'
 }
 
-if (-not $NoWizard) {
-    Write-Step 'First-run setup (AI provider, API key, first folder)'
+if ($ConsoleWizard -and -not $NonInteractive) {
+    Write-Step 'First-run setup in this window (AI provider, API key, first folder)'
     Invoke-Probe { & $VenvPython -m app.setup }
     if ($LASTEXITCODE -ne 0) { Write-Note 'Setup wizard did not finish; you can run configure.ps1 any time.' }
+} else {
+    Write-Ok 'Setup: start JARVIS with start.ps1 - the setup page opens in your browser (AI, microphone, folders).'
 }
 
 # ------------------------------------------------------------------ 7. checks

@@ -96,7 +96,8 @@ CRITERIA: list[tuple[str, str, str, list[str]]] = [
                                                              "test_v3_web_dev::test_search_services"]),
     ("AC-23", "Controlled browser: separate profile, sensitive fields refused, submit only after approval",
      "real integration (Playwright + Chrome, local site)", ["test_v3_web_dev::test_real_browser"]),
-    ("AC-24", "Code execution sandbox: isolated copy, no secrets, no network, limits, STOP kills",
+    ("AC-24", "Code execution (0.5: off by default, trusted-only): temporary copy, no secrets, limits, STOP kills;"
+              " NOT a security boundary (network blocked only by a Linux namespace)",
      "real integration (subprocess, rlimits, network namespace on Linux)", ["test_v3_web_dev::test_tests_run",
                                                                             "test_v3_web_dev::test_sandbox",
                                                                             "test_v3_web_dev::test_only_fixed",
@@ -116,7 +117,8 @@ CRITERIA: list[tuple[str, str, str, list[str]]] = [
     ("AC-29", "Restart recovery: interrupted runs are paused and resumed without repeating completed steps",
      "real process state + database (AI mocked)",
      ["test_v4_engine::test_restart_recovery", "test_v4_workflows::test_workflow_7"]),
-    ("AC-30", "Knowledge: watched folders, hybrid RRF search, cross-language retrieval, persistent vectors",
+    ("AC-30", "Knowledge: watched folders, hybrid RRF search, persistent vectors; cross-language only through AI query"
+              " translations (the multilingual model is NOT verified - see AC-46)",
      "real files + SQLite; multilingual model SIMULATED", ["test_v4_knowledge::"]),
     ("AC-31", "Research: publication dates, source checks, PDF discovery, PDF/DOCX reports with clickable links",
      "real document generation; web SIMULATED", ["test_v4_research::"]),
@@ -129,6 +131,42 @@ CRITERIA: list[tuple[str, str, str, list[str]]] = [
      ["test_v4_ollama::"]),
     ("AC-35", "Personal-assistant workflows 1-7 end to end", "AI mocked, desktop simulated, OCR/files/sandbox real",
      ["test_v4_workflows::", "test_v4_research::test_research_report_exports"]),
+    # ---------------------------------------------------------------- milestone 0.5 (requirements 1-12, audit)
+    ("AC-36", "Approval continuation from the persisted engine state across a hard restart (SIGKILL)",
+     "REAL server process + real Ollama adapter over HTTP (model decisions scripted)",
+     ["test_v5_e2e::test_approval_continuation", "test_v5_e2e::test_rejection_after_restart"]),
+    ("AC-37", "Crash recovery with side effects: durable op ids, write-ahead effect log, reconciliation, uncertain"
+              " outcomes need a fresh approval (AUDIT-004)", "REAL process deaths (SIGKILL, os._exit at named points)",
+     ["test_v5_e2e::test_crash", "test_v5_e2e::test_partially", "test_v5_e2e::test_hard_kill",
+      "test_v5_e2e::test_uncertain_desktop", "test_v4_engine::test_restart_recovery"]),
+    ("AC-38", "Cancellation requested vs confirmed; non-cooperative tools; delayed writes refused; hard kill of child"
+              " processes verified (AUDIT-002)", "real threads and processes",
+     ["test_v5_cancellation::"]),
+    ("AC-39", "Untrusted code execution off by default; trusted-only mode labelled NOT isolated; test processes die"
+              " with the operation and with JARVIS (AUDIT-003)", "real subprocesses (Linux)",
+     ["test_v3_web_dev::test_code_execution_is_off", "test_v3_web_dev::test_legacy_approval",
+      "test_v3_web_dev::test_trusted_only", "test_v3_web_dev::test_approval_card_states",
+      "test_v3_web_dev::test_test_processes_die", "test_v5_e2e::test_test_processes_do_not_survive"]),
+    ("AC-40", "Objective-level outcomes (COMPLETED / PARTIALLY_COMPLETED / FAILED / BLOCKED / CANCELLED /"
+              " UNKNOWN_OUTCOME) from checked deliverables and criteria (AUDIT-001)", "automated (AI mocked)",
+     ["test_v5_outcomes::"]),
+    ("AC-41", "Malformed, incomplete, hostile model output; wrong tool choice; failing plans; seeded random"
+              " invariants", "REAL server process for transport/structure cases; real adapter + orchestrator",
+     ["test_v5_model_failures::"]),
+    ("AC-42", "Light profile (default), feature switches, heavy libraries loaded only on use",
+     "measured in a fresh interpreter", ["test_v5_light::"]),
+    ("AC-43", "Sanitized diagnostics export: no keys, names, paths or contents (planted data)", "automated",
+     ["test_v5_diagnostics::"]),
+    ("AC-44", "First-run wizard: provider + key test, microphone, folders, desktop check", "API automated;"
+              " page checked in headless Chrome by scripts/ui_check.py", ["test_v5_setup_wizard::"]),
+    ("AC-45", "Database: fresh, 0.3 upgrade with data, concurrent writers, hard-killed writer", "real SQLite",
+     ["test_v5_db::"]),
+    ("AC-46", "Embedding verification tooling: method-separated benchmark, offline install with hash checks;"
+              " baselines measured. REAL MODEL NOT VERIFIED HERE (download blocked)", "baselines real; model MANUAL",
+     ["test_v5_embeddings::"]),
+    ("AC-47", "Core workflow: documents -> search with page citation -> approved summary -> CHECKED deliverable",
+     "REAL server process, isolated parser, real PDF (model decisions scripted)",
+     ["test_v5_e2e::test_core_workflow"]),
 ]
 
 MANUAL = [
@@ -141,13 +179,19 @@ MANUAL = [
     ("MAN-07", "Windows overlay STOP window appears during automation and stops it"),
     ("MAN-08", "Windows screenshot of the active window + OCR (Tesseract or Windows OCR)"),
     ("MAN-09", "Browser with Microsoft Edge channel (no Playwright download) on Windows"),
-    ("MAN-10", "Sandbox on Windows: Job Object limits; network is only blocked for Python (socket guard)"),
+    ("MAN-10", "Code execution (JARVIS_CODE_EXECUTION=trusted_only) on Windows: Job Object limits; NOT isolated,"
+               " network NOT blocked"),
     ("MAN-11", "Live web search: Wikipedia (free) or Gemini 2.5 grounding with your key"),
     ("MAN-12", "Live cloud screenshot analysis with your key (redacted image, approval dialog)"),
     ("MAN-13", "install.ps1 / start.ps1 / stop.ps1 / configure.ps1 / diagnose.ps1 on Windows (docs/WINDOWS_SETUP.md)"),
-    ("MAN-14", "scripts\\windows_acceptance.py on Windows (W-01 ... W-15) and send the report"),
+    ("MAN-14", "scripts\\windows_acceptance.py on Windows (W-01 ... W-16) and send the report"),
     ("MAN-15", "A real multi-step task with Gemini: plan -> approvals -> continuation -> report (docs/USER_GUIDE.md)"),
     ("MAN-16", "Optional: Ollama with a local model (tool calls with a small model)"),
+    ("MAN-18", "Push to GitHub: the 'ci' workflow (windows-latest) runs install.ps1, tests, start/stop, database,"
+               " diagnostics - first real Windows execution"),
+    ("MAN-19", "Real multilingual retrieval: CI job 'embeddings' (workflow_dispatch) or embedding_model.py install"
+               " + verify_embeddings.py on the laptop"),
+    ("MAN-20", "Browser setup wizard on the laptop with the real microphone, Gemini key and desktop check"),
     ("MAN-17", "Optional: install.ps1 -Embeddings, JARVIS_EMBEDDINGS=local, cross-language search AR<->DE"),
 ]
 
@@ -184,7 +228,7 @@ def main() -> int:
                           encoding="utf-8", errors="replace", check=False)
     demo_ok = demo.returncode == 0
 
-    print("\nMilestones 0.2 + 0.3 + 0.4 acceptance checklist")
+    print("\nMilestones 0.2 + 0.3 + 0.4 + 0.5 acceptance checklist")
     print("=" * 78)
     failed = 0
     for cid, description, kind, selectors in CRITERIA:

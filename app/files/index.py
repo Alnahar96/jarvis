@@ -347,7 +347,7 @@ class FileIndex:
 
     def search(self, query: str, *, folder_ids: list[int] | None = None, exts: list[str] | None = None,
                mode: str = "auto", limit: int = 10, doc_ids: list[int] | None = None,
-               variants: list[str] | None = None) -> list[dict[str, Any]]:
+               variants: list[str] | None = None, only: frozenset[str] | None = None) -> list[dict[str, Any]]:
         """Hybrid search: file names, keywords (FTS5/BM25), local hashing similarity and - if enabled - multilingual
         dense embeddings, fused with Reciprocal Rank Fusion. `variants` are the same query in other languages
         (written by the model) for cross-language retrieval."""
@@ -414,6 +414,8 @@ class FileIndex:
                 if self.dense is not None:
                     for qi, ranked in enumerate(self._dense_rank(conn, queries, marks, ext_sql, doc_sql, filters)):
                         rankings.append(("meaning", qi > 0, ranked))
+            if only is not None:  # 0.5 benchmark: evaluate one retrieval method on its own
+                rankings = [r for r in rankings if r[0] in only]
             scores: dict[int, dict[str, Any]] = {}
             for kind, from_variant, ranked in rankings:
                 rank = 0

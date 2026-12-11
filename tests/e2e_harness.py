@@ -339,8 +339,8 @@ class JarvisProcess:
         if self.proc is not None and self.proc.poll() is None:
             if os.name == "posix":
                 os.kill(self.proc.pid, signal.SIGKILL)
-            else:
-                self.proc.kill()
+            else:  # the venv launcher runs the real interpreter as its child: kill the whole tree
+                subprocess.run(["taskkill", "/PID", str(self.proc.pid), "/T", "/F"], capture_output=True, check=False)
             self.proc.wait(10)
         self._close_client()
 

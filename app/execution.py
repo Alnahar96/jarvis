@@ -651,7 +651,7 @@ class ProcessRunner:
     def kill_tree(self) -> None:
         proc = self._proc
         if proc is not None and proc.poll() is None:
-            proc.kill()
+            kill_process_tree(proc)
 
     def poll(self) -> int | None:
         return self._proc.poll() if self._proc is not None else 0
@@ -661,7 +661,7 @@ class ProcessRunner:
         if proc is None:
             return True
         if kill and proc.poll() is None:
-            proc.kill()
+            kill_process_tree(proc)
             self.kills += 1
         try:
             proc.wait(5)
@@ -738,6 +738,20 @@ class ProcessRunner:
                 except Exception:  # noqa: BLE001
                     pass
                 self._reap(kill=True)
+
+
+def kill_process_tree(proc: Any) -> None:
+    """Kill a child process and everything it started. On Windows a venv's python.exe is a launcher that runs the
+    real interpreter as ITS child, so killing only the launcher would leave the work running: taskkill /T."""
+    if sys.platform == "win32":  # pragma: no cover - Windows
+        import subprocess
+
+        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, timeout=15,  # noqa: S603,S607
+                       check=False)
+        if proc.poll() is None:
+            proc.kill()
+    else:
+        proc.kill()
 
 
 def _child_dies_with_parent() -> None:  # pragma: no cover - runs in the child before exec

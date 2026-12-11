@@ -6,7 +6,12 @@ through `fastembed` (ONNX Runtime, CPU, optional extra `.[embeddings]`): Arabic,
 same thing gets similar vectors, so a German question finds an Arabic note and vice versa.
 
 Everything runs on this machine. The model files are downloaded once from Hugging Face by fastembed into
-`data/models` (a few hundred MB); after that no network access is needed. Vectors are stored in `doc_vectors`.
+`data/models` (about 220 MB); after that no network access is needed. Where Hugging Face is blocked, the model
+can be installed offline from a verified zip (scripts/embedding_model.py). Vectors are stored in `doc_vectors`.
+
+0.5 status: the integration is tested with simulated vectors only. Real multilingual retrieval quality is
+measured by scripts/verify_embeddings.py and has NOT been verified in the development environment (the model
+download was blocked there). See docs/EMBEDDINGS.md.
 """
 
 from __future__ import annotations
@@ -68,17 +73,33 @@ class FastEmbedEmbedder:
             return False
         return True
 
+    def local_model_dir(self) -> str | None:
+        """0.5: a model installed offline (scripts/embedding_model.py install) - used without any download."""
+        import os
+
+        folder = os.path.join(self.cache_dir, safe_name(self.model))
+        return folder if os.path.isfile(os.path.join(folder, "manifest.json")) else None
+
     def _load(self) -> Any:
         with self._lock:
             if self._impl is None:
                 from fastembed import TextEmbedding
 
-                self._impl = TextEmbedding(model_name=self.model, cache_dir=self.cache_dir, threads=self.threads)
+                local = self.local_model_dir()
+                if local is not None:
+                    self._impl = TextEmbedding(model_name=self.model, cache_dir=self.cache_dir, threads=self.threads,
+                                               specific_model_path=local, local_files_only=True)
+                else:
+                    self._impl = TextEmbedding(model_name=self.model, cache_dir=self.cache_dir, threads=self.threads)
         return self._impl
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         impl = self._load()
         return [[float(x) for x in vec] for vec in impl.embed([t[:2000] for t in texts], batch_size=16)]
+
+
+def safe_name(model: str) -> str:
+    return "".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in model)
 
 
 def build_dense(settings: Any) -> DenseEmbedder | None:

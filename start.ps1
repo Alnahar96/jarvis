@@ -32,6 +32,8 @@ if (Test-Path -LiteralPath $EnvFile) {
     }
 }
 $Url = "http://127.0.0.1:$Port"
+# 0.5: until the first-run setup is finished, the browser opens the setup page
+$OpenUrl = if (Test-Path -LiteralPath (Join-Path $DataDir '.setup-done')) { $Url } else { "$Url/setup" }
 
 function Test-Health {
     try {
@@ -44,7 +46,7 @@ if (Test-Path -LiteralPath $PidFile) {
     $old = Get-Content -LiteralPath $PidFile -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($old -and (Get-Process -Id ([int]$old) -ErrorAction SilentlyContinue) -and (Test-Health)) {
         Write-Host "JARVIS is already running: $Url" -ForegroundColor Green
-        if (-not $NoBrowser) { Start-Process $Url }
+        if (-not $NoBrowser) { Start-Process $OpenUrl }
         exit 0
     }
     Remove-Item -LiteralPath $PidFile -Force -ErrorAction SilentlyContinue
@@ -82,7 +84,7 @@ while ((Get-Date) -lt $deadline) {
     }
     if (Test-Health) {
         Write-Host "JARVIS is running: $Url   (stop with stop.ps1, logs in data\logs)" -ForegroundColor Green
-        if (-not $NoBrowser) { Start-Process $Url }
+        if (-not $NoBrowser) { Start-Process $OpenUrl }
         exit 0
     }
     Start-Sleep -Milliseconds 500

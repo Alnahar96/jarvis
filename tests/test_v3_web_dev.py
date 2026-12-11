@@ -61,7 +61,9 @@ def fake_web(url: str, headers: dict[str, str], timeout: float, max_bytes: int) 
     if url == "https://example.org/paper.pdf":
         from .docfixtures import make_pdf
 
-        path = Path(os.environ.get("TMPDIR", "/tmp")) / "jarvis-paper.pdf"
+        import tempfile
+
+        path = Path(tempfile.gettempdir()) / "jarvis-paper.pdf"
         make_pdf(path, ["Public paper"])
         return RawResponse(200, {"content-type": "application/pdf"}, path.read_bytes())
     return RawResponse(404, {"content-type": "text/html"}, b"not found")

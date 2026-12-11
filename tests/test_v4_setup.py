@@ -18,7 +18,11 @@ def scripted(*answers: str, secrets: tuple[str, ...] = ()) -> WizardIO:
     return io
 
 
-def test_wizard_writes_gemini_settings_without_echoing_the_key(tmp_path: Path) -> None:
+def test_wizard_writes_gemini_settings_without_echoing_the_key(tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    # the optional "multilingual search" question appears only when fastembed is installed: keep the script fixed
+    from app.files.embeddings import FastEmbedEmbedder
+
+    monkeypatch.setattr(FastEmbedEmbedder, "installed", staticmethod(lambda: False))
     env = tmp_path / ".env"
     env.write_text("# my notes\nJARVIS_TIMEZONE=Europe/Berlin\n", encoding="utf-8")
     study = tmp_path / "Studium"
