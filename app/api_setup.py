@@ -168,7 +168,7 @@ def register_setup_routes(app: FastAPI, services: Any, rid: Any) -> None:
     def setup_finish(request: Request) -> dict[str, Any]:
         s = svc(request)
         marker = setup_done_marker(s.settings)
-        marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.write_text("ok\n", encoding="utf-8")
+        marker.parent.mkdir(parents=True, exist_ok=True)  # effect-ok: JARVIS's own data folder
+        marker.write_text("ok\n", encoding="utf-8")  # effect-ok: setup marker in JARVIS's own data folder
         s.audit.record(event_type="setup_finished", status="ok", request_id=rid(request))
         return {"done": True}
