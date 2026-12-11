@@ -19,6 +19,9 @@ const T = {
     ok: "OK", failed: "Fehlgeschlagen", saved: "Gespeichert", mic_ok: "Mikrofon funktioniert", mic_quiet: "Kein Ton erkannt – Mikrofon prüfen",
     mic_denied: "Kein Zugriff auf das Mikrofon", not_available: "Nicht verfügbar", added: "Hinzugefügt", windows: "Fenster sichtbar",
     no_models: "Keine Modelle gefunden",
+    s_mode: "Modus", mode_h: "Wie viel von diesem Computer darf JARVIS nutzen?",
+    mode_p: "Der Betriebsmodus ändert nur den Ressourcenverbrauch (und bei Privat, was den Computer verlassen darf) - nie Berechtigungen. Du kannst ihn jederzeit oben ändern.",
+    mode_l: "Betriebsmodus", recommended: "empfohlen", detected: "Erkannt", mode_saved: "Modus gespeichert",
   },
   ar: {
     title: "إعداد JARVIS", s_provider: "الذكاء الاصطناعي", s_mic: "الميكروفون", s_folders: "المجلدات", s_desktop: "الحاسوب", s_finish: "تم",
@@ -36,6 +39,9 @@ const T = {
     ok: "تم", failed: "فشل", saved: "حُفظ", mic_ok: "الميكروفون يعمل", mic_quiet: "لم يُكتشف صوت - تحقق من الميكروفون",
     mic_denied: "لا يوجد إذن للميكروفون", not_available: "غير متاح", added: "أُضيف", windows: "نوافذ ظاهرة",
     no_models: "لم يُعثر على نماذج",
+    s_mode: "الوضع", mode_h: "ما مقدار ما يمكن لـ JARVIS استخدامه من هذا الحاسوب؟",
+    mode_p: "وضع التشغيل يغيّر استهلاك الموارد فقط (وفي الوضع الخاص ما يمكن أن يغادر الحاسوب) - ولا يغيّر الأذونات أبدًا. يمكنك تغييره في أي وقت من الشريط العلوي.",
+    mode_l: "وضع التشغيل", recommended: "موصى به", detected: "المكتشف", mode_saved: "حُفظ الوضع",
   },
 };
 const EN = {
@@ -43,6 +49,7 @@ const EN = {
   ok: "OK", failed: "Failed", saved: "Saved", mic_ok: "Microphone works", mic_quiet: "No sound detected - check the microphone",
   mic_denied: "No access to the microphone", not_available: "Not available", added: "Added", windows: "windows visible",
   no_models: "No models found",
+  s_mode: "Mode", recommended: "recommended", detected: "Detected", mode_saved: "Mode saved",
 };
 let lang = (localStorage.getItem("jarvis.lang") || navigator.language || "en").slice(0, 2);
 if (!["en", "de", "ar"].includes(lang)) lang = "en";
@@ -166,6 +173,39 @@ async function desktopCheck(launch) {
   } catch (e) { say(out, tr("failed") + ": " + (e.code || e.message), false); }
 }
 
+// 0.6: operating mode with the recommendation from the detected hardware
+async function initMode() {
+  const select = $("mode-choice");
+  let state;
+  let rec = null;
+  try {
+    [state, rec] = await Promise.all([api("GET", "/api/modes"), api("GET", "/api/modes/recommendation").catch(() => null)]);
+  } catch (_) { $("step-mode").hidden = true; return; }
+  try {
+    const hw = await api("GET", "/api/system/hardware");
+    const v = (k) => (hw[k] && hw[k].value) || {};
+    const gpus = Array.isArray(v("gpus")) ? v("gpus").map((g) => g.name).join(", ") : "";
+    $("mode-hardware").textContent = `${tr("detected")}: ${v("cpu").model || "CPU"} · ${v("cpu").logical_cores || "?"} cores · `
+      + `${Math.round((v("memory").total_mb || 0) / 1024)} GB RAM${gpus ? ` · ${gpus}` : ""}`
+      + (rec ? ` - ${rec.reasons.join("; ")}` : "");
+  } catch (_) { /* hardware is optional here */ }
+  select.replaceChildren();
+  for (const m of state.modes) {
+    const opt = document.createElement("option");
+    opt.value = m.name;
+    opt.textContent = (m.label || m.name) + (rec && rec.mode === m.name ? ` (${tr("recommended")})` : "");
+    select.append(opt);
+  }
+  select.value = state.current;
+  select.addEventListener("change", async () => {
+    try {
+      await api("PUT", "/api/modes/current", { mode: select.value });
+      say($("mode-result"), tr("mode_saved"), true);
+      refreshSummary();
+    } catch (e) { say($("mode-result"), tr("failed") + ": " + (e.code || e.message), false); }
+  });
+}
+
 async function finish() {
   await api("POST", "/api/setup/finish");
   window.location.href = "/";
@@ -195,6 +235,7 @@ async function init() {
     box.append(b);
   }
   renderSummary(st);
+  initMode();
 }
 
 const PROVIDER_NAMES = { fake: "fake_t", gemini: "gemini_t", ollama: "ollama_t" };
@@ -208,7 +249,7 @@ function renderSummary(st) {
   summary.textContent = "";
   for (const line of [`${tr("s_provider")}: ${providerLabel(st.provider)}`,
                       `${tr("s_folders")}: ${st.folders.map((f) => f.label).join(", ") || "-"}`,
-                      `Profile: ${st.profile}`]) {
+                      `${tr("s_mode")}: ${st.mode || st.profile}`]) {
     const li = document.createElement("li"); li.textContent = line; summary.append(li);
   }
 }

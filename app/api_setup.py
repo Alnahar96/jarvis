@@ -69,6 +69,7 @@ def register_setup_routes(app: FastAPI, services: Any, rid: Any) -> None:
         return {
             "done": setup_done_marker(settings).exists(),
             "profile": settings.profile,
+            "mode": hub.modes.state()["current"] if getattr(hub, "modes", None) is not None else None,
             "provider": s.providers.active_name,
             "gemini_key": bool(settings.api_key("gemini")),
             "folders": [f.public() | {"path": None} for f in hub.folders.list() if not f.managed],

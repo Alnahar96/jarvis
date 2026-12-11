@@ -483,6 +483,15 @@ def main() -> int:
               wiz.locator("#desktop-result").inner_text())
         if shots:
             wiz.screenshot(path=str(shots / "v5_setup.png"), full_page=True)
+        # 0.6: mode step - recommendation from the detected hardware, choice saved at once
+        wiz.locator("#mode-choice option").first.wait_for(state="attached", timeout=10000)
+        options = wiz.locator("#mode-choice option").all_inner_texts()
+        check("wizard: operating modes offered with a recommendation",
+              len(options) >= 6 and any("recommended" in o for o in options), "; ".join(options))
+        wiz.select_option("#mode-choice", "eco")
+        wiz.locator("#mode-result").get_by_text("Mode saved").wait_for(timeout=10000)
+        saved_mode = wiz.request.get(base2 + "/api/modes").json()["current"]
+        check("wizard: mode saved", saved_mode == "eco", saved_mode)
         wiz.select_option("#setup-lang", "ar")
         check("wizard: Arabic is RTL", wiz.evaluate("document.documentElement.dir") == "rtl")
         if shots:

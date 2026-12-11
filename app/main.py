@@ -642,10 +642,17 @@ def create_app(
         language: Annotated[str, Query(pattern="^(auto|ar|de|en)$")] = "auto",
         engine: Annotated[str | None, Query(pattern="^(local_whisper|gemini)$")] = None,
         purpose: Annotated[str, Query(pattern="^(command|wake)$")] = "command",
+        handsfree: bool = False,
     ) -> dict[str, Any]:
         s = _services(request)
         rid = _rid(request)
         _rate_limit(s, rid)
+        if handsfree and engine not in (None, "local_whisper"):
+            # 0.6: hands-free hears whatever is said near the microphone (TV, other people): it never uploads audio
+            # to a cloud service - push-to-talk is the way to use cloud recognition
+            raise AppError(409, "hands_free_needs_local_engine")
+        if handsfree and engine is None:
+            engine = "local_whisper"
         if purpose == "wake":
             # 0.6: activation phrases in any language - only ever with LOCAL recognition (no audio to the cloud
             # while JARVIS is merely listening for its name)

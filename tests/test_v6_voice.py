@@ -150,6 +150,20 @@ def test_activation_phrase_check_uses_local_recognition_only(tmp_path: Path) -> 
     assert cloud.status_code == 409 and cloud.json()["error"]["code"] == "wake_phrase_needs_local_engine"
 
 
+def test_hands_free_never_sends_audio_to_a_cloud_engine(tmp_path: Path) -> None:
+    """Hands-free hears whatever is said near the microphone (TV, other people): spec - no continuous upload of
+    microphone audio to cloud services. Push-to-talk may still use cloud recognition (with consent)."""
+    env = V3(tmp_path)
+    voice = env.app.state.services.voice
+    voice.engines["local_whisper"]._factory = _fake_whisper("wie spät ist es")
+    headers = {**env.b.headers(), "Content-Type": "audio/wav"}
+    cloud = env.b.client.post("/api/voice/transcribe?engine=gemini&handsfree=true", content=_wav(), headers=headers)
+    assert cloud.status_code == 409 and cloud.json()["error"]["code"] == "hands_free_needs_local_engine"
+    local = env.b.client.post("/api/voice/transcribe?handsfree=true", content=_wav(), headers=headers)
+    assert local.status_code == 200 and local.json()["external"] is False
+    assert local.json()["text"] == "wie spät ist es"
+
+
 # ====================================================================== wake-word stream (WebSocket)
 def _ws(env: V3, path: str = "/api/voice/wake", origin: str = ORIGIN, cookie: bool = True):
     """Like a browser: real host, the page's origin and its session cookie (the test client sends neither by

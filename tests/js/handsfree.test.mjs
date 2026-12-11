@@ -142,3 +142,25 @@ test("VAD on real speech levels (eSpeak, long sentences): one utterance each, no
       assert.ok(Math.abs(events[1][1].durationMs - speechMs) < 1200, `${name}: ${events[1][1].durationMs} vs ${speechMs}`);
     }
   });
+
+test("hands-free: 'listen right away' closes the microphone after 30 s without speech; wake modes go back to waiting",
+  (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const errors = [];
+    const states = [];
+    const hf = new HandsFree({ speaker: { speaking: false }, onState: (s) => states.push(s), onError: (c) => errors.push(c) });
+    hf.kind = "conversation"; hf.phase = "listening";
+    hf._followUp(30000);
+    t.mock.timers.tick(29000);
+    assert.equal(hf.phase, "listening");
+    t.mock.timers.tick(1000);
+    assert.equal(hf.phase, "off");
+    assert.deepEqual(errors, ["silence_timeout"]);
+
+    const hw = new HandsFree({ speaker: { speaking: false }, onState: () => {}, onError: (c) => errors.push(c) });
+    hw.kind = "wake"; hw.phase = "listening";
+    hw._followUp(8000);
+    t.mock.timers.tick(8000);
+    assert.equal(hw.phase, "waiting");
+    assert.equal(errors.length, 1, "wake mode keeps listening for the name, it does not stop");
+  });

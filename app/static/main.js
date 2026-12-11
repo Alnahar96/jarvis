@@ -283,10 +283,6 @@ $("stop-speech").addEventListener("click", () => { speaker.stop(); stopSpeaking(
 // ------------------------------------------------------------------ 0.6: hands-free, wake word, mute
 const handsFree = new HandsFree({
   speaker,
-  engine: () => {
-    const e = currentEngine();
-    return e === "browser" ? (state.voiceConfig?.engines || []).find((x) => x.name === "local_whisper" && x.available) ? "local_whisper" : "browser" : e;
-  },
   language: () => state.voicePrefs?.language || "auto",
   deviceId: () => localStorage.getItem("jarvis.microphone") || null,
   prefs: () => state.voicePrefs || {},
@@ -435,9 +431,13 @@ async function toggleMic() {
   if (engine === "browser") $("rec-engine").textContent = onDevice ? t("ondevice_badge") : "browser · cloud";
 }
 $("mic").addEventListener("click", toggleMic);
-$("rec-cancel").addEventListener("click", () => { state.voice.cancel(); $("message").value = ""; });
+$("rec-cancel").addEventListener("click", () => {
+  if (handsFree.active) { handsFree.stop(); return; }
+  state.voice.cancel(); $("message").value = "";
+});
 document.addEventListener("keydown", (event) => {
   if (event.altKey && (event.key === "m" || event.key === "M")) { event.preventDefault(); toggleMic(); }
+  if (event.key === "Escape" && handsFree.active) { event.preventDefault(); handsFree.stop(); return; }
   if (event.key === "Escape" && state.voice.active) { event.preventDefault(); state.voice.cancel(); $("message").value = ""; }
 });
 
@@ -629,6 +629,11 @@ async function renderSettings() {
   const spkSel = select([["", t("default_device")], ...devices.outputs.map((d, i) => [d.deviceId, d.label || `${t("speaker")} ${i + 1}`])], localStorage.getItem("jarvis.speaker") || "");
   const devInfo = el("p", { className: "muted", text: devices.inputs.some((d) => d.label) ? t("speaker_note") : `${t("device_labels_hint")} ${t("speaker_note")}` });
   const vmsg = el("p", { className: "muted", attrs: { role: "status" } });
+  const metricsLine = el("p", { className: "muted small", dir: "ltr" });
+  api("GET", "/api/voice/metrics").then((m) => {
+    const parts = Object.entries(m.metrics).map(([k, v]) => `${k}: ${v.median} ms (n=${v.n})`);
+    metricsLine.textContent = parts.length ? `${t("voice_metrics")}: ${parts.join(" · ")}` : "";
+  }).catch(() => {});
   const vsave = el("button", { className: "btn btn-primary", text: t("save"), attrs: { type: "button" } });
   vsave.addEventListener("click", async () => {
     try {
@@ -652,7 +657,7 @@ async function renderSettings() {
     field(t("tts_engine"), ttsEngineSel), field(t("wake_mode"), wakeSel), wakeInfo, field(t("wake_phrases"), phrases),
     field(t("vad_silence"), silence), field(t("vad_sensitivity"), sensitivity),
     field(t("microphone"), micSel), field(t("speaker"), spkSel), devInfo,
-    el("div", { className: "actions" }, vsave), vmsg);
+    el("div", { className: "actions" }, vsave), vmsg, metricsLine);
   body.appendChild(vsec);
 
   // language

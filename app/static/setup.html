@@ -24,6 +24,7 @@
       <li data-step="mic" data-t="s_mic">Microphone</li>
       <li data-step="folders" data-t="s_folders">Folders</li>
       <li data-step="desktop" data-t="s_desktop">Computer</li>
+      <li data-step="mode" data-t="s_mode">Mode</li>
       <li data-step="finish" data-t="s_finish">Done</li>
     </ol>
 
@@ -82,6 +83,15 @@
       <button class="btn" id="desktop-check" type="button" data-t="check">Check</button>
       <button class="btn" id="desktop-try" type="button" data-t="try">Try it (open Notepad)</button>
       <span id="desktop-result" role="status" aria-live="polite"></span>
+    </section>
+
+    <section class="panel setup-step" id="step-mode" aria-labelledby="h-mode">
+      <h2 id="h-mode" data-t="mode_h">How much of this computer may JARVIS use?</h2>
+      <p class="muted" data-t="mode_p">The operating mode only changes resource use (and, for Private, what may leave the computer) - never permissions. You can change it any time in the top bar.</p>
+      <p id="mode-hardware" class="muted" role="status"></p>
+      <label for="mode-choice" data-t="mode_l">Operating mode</label>
+      <select id="mode-choice"></select>
+      <span id="mode-result" role="status" aria-live="polite"></span>
     </section>
 
     <section class="panel setup-step" id="step-finish" aria-labelledby="h-finish">

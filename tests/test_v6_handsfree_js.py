@@ -57,6 +57,6 @@ def test_browser_voice_logic_under_node(tmp_path: Path) -> None:
     failed = int(re.search(r"# fail (\d+)", proc.stdout).group(1))
     passed = int(re.search(r"# pass (\d+)", proc.stdout).group(1))
     assert proc.returncode == 0 and failed == 0, proc.stdout[-3000:] + proc.stderr[-2000:]
-    assert passed >= 9
+    assert passed >= 11
     if fixture is not None:
         assert "# skipped 0" in proc.stdout, "the real-speech VAD test did not run"

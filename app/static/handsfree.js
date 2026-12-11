@@ -227,7 +227,7 @@ export class Speaker {
 // AR/DE/EN via local speech recognition)
 export class HandsFree {
   constructor(opts) {
-    // opts: speaker, engine(), language(), deviceId(), prefs(), onCommand(text, meta), onState(state, detail), onError(code, detail)
+    // opts: speaker, language(), deviceId(), prefs(), onCommand(text, meta), onState(state, detail), onError(code, detail)
     Object.assign(this, opts);
     this.kind = null; this.phase = "off"; this.ws = null; this.followUpTimer = null;
   }
@@ -241,6 +241,9 @@ export class HandsFree {
     if (!config.policy.hands_free) { this.onError("hands_free_not_allowed"); return false; }
     if (kind === "wake" && !config.policy.wake_word) { this.onError("wake_word_not_allowed"); return false; }
     if (kind === "wake" && !config.wake_word.available) { this.onError("wake_word_unavailable", config.wake_word.reason); return false; }
+    const whisper = (config.engines || []).find((e) => e.name === "local_whisper");
+    this.localEngine = () => Boolean(whisper && whisper.available);
+    if (!this.localEngine()) { this.onError("hands_free_needs_local_engine", whisper && whisper.reason); return false; }
     this.kind = kind;
     const prefs = this.prefs();
     this.vad = new Vad({
@@ -252,6 +255,7 @@ export class HandsFree {
     if (this.capture.fellBack) this.onState("device_fallback", this.capture.label);
     if (kind === "wake") await this._openWake();
     this._setPhase(kind === "conversation" ? "listening" : "waiting");
+    if (kind === "conversation") this._followUp(30000);
     this.muteTimer = setInterval(async () => {
       try { if ((await api("GET", "/api/voice/config")).muted) { this.stop(); this.onError("microphone_muted"); } } catch (_) { /* offline */ }
     }, 5000);
@@ -290,8 +294,14 @@ export class HandsFree {
   _followUp(ms) {
     clearTimeout(this.followUpTimer);
     this.followUpTimer = setTimeout(() => {
-      if (this.phase === "listening") this._setPhase(this.kind === "conversation" ? "listening" : "waiting");
-      if (this.kind === "conversation") this._followUp(30000);
+      if (this.phase !== "listening") return;
+      if (this.kind === "conversation") {
+        // nobody spoke for a while: close the microphone instead of listening forever
+        this.stop();
+        this.onError("silence_timeout");
+      } else {
+        this._setPhase("waiting");   // back to waiting for "Hey JARVIS" / the activation phrase
+      }
     }, ms);
   }
 
@@ -321,13 +331,14 @@ export class HandsFree {
     if (info.durationMs < 300) return; // a click or a cough
     metric("end_of_speech_ms", info.endDetectMs, "vad");
     const purpose = this.phase === "waiting" ? "wake" : "command";
-    const engine = purpose === "wake" ? "local_whisper" : this.engine();
-    if (engine === "browser") { this.onError("hands_free_needs_server_engine"); return; }
+    // hands-free hears everything near the microphone: recognition stays on this computer (never a cloud engine)
+    const engine = "local_whisper";
+    if (!this.localEngine()) { this.onError("hands_free_needs_local_engine"); return; }
     const previous = this.phase;
     this._setPhase("transcribing");
     try {
       const lang = this.language();
-      const res = await api("POST", `/api/voice/transcribe?engine=${engine}&language=${lang}&purpose=${purpose}`,
+      const res = await api("POST", `/api/voice/transcribe?engine=${engine}&language=${lang}&purpose=${purpose}&handsfree=true`,
         undefined, { raw: pcmToWav(pcm), contentType: "audio/wav" });
       if (purpose === "wake") {
         if (!res.wake) { this._setPhase("waiting"); return; }

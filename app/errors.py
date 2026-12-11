@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 ERROR_MESSAGES: dict[str, str] = {
+    "hands_free_needs_local_engine": "Hands-free listening only uses speech recognition on this computer (local "
+                                     "Whisper). Use push-to-talk for cloud recognition.",
     # 0.6 screen
     "protected_window": "This window belongs to an app that is never captured (password manager, sign-in, or on "
                         "your exclusion list).",
