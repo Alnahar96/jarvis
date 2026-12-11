@@ -58,11 +58,15 @@ wakeword = [
 tts = [
     "espeakng-loader>=0.2.4",
 ]
+desktop = [
+    "pystray>=0.19",           # optional tray icon (Windows); global hotkeys need no package
+]
 dev = [
     "pytest>=8.0",
     "onnxruntime>=1.17",       # wake-word tests run the real models
     "numpy>=1.26",
     "websockets>=12",
+    "pystray>=0.19",           # tray menu conversion is tested with pystray's dummy backend
     "espeakng-loader>=0.2.4",  # synthetic speech for wake-word and speech-output tests
     "httpx2>=2.0",  # used by starlette.testclient (httpx is deprecated there)
 ]

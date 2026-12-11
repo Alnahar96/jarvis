@@ -194,6 +194,12 @@ def register_v6_routes(app: FastAPI, services: Any, rid: Any) -> None:
             raise AppError(409, "blocked_by_private_mode") from None
         return await asyncio.to_thread(_tcp_latency, target)
 
+    # ------------------------------------------------------------------ desktop shell (0.6)
+    @app.get("/api/desktop")
+    def desktop_shell(request: Request) -> dict[str, Any]:
+        shell = hub(request).extras.get("shell")
+        return shell.status() if shell is not None else {"tray": {"running": False}, "hotkeys": {"bindings": []}}
+
     # ------------------------------------------------------------------ screen (0.6)
     from .tool_errors import ToolError
 

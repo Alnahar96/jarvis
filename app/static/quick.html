@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{CSRF_TOKEN}}">
+  <meta name="color-scheme" content="dark">
+  <title>JARVIS · Quick</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/style.css">
+  <script type="module" src="/static/quick.js"></script>
+</head>
+<body class="quick">
+  <main class="quick-main">
+    <header class="quick-head">
+      <h1>JARVIS</h1>
+      <label for="mode-select" class="visually-hidden" data-i18n="operating_mode">Operating mode</label>
+      <select id="mode-select" class="select-compact" data-i18n-label="operating_mode"></select>
+      <span id="privacy-badge" class="privacy-badge" role="status" hidden></span>
+    </header>
+    <p><span id="res-meter" class="res-meter" role="status" aria-live="off"></span></p>
+    <p id="res-banner" class="res-banner" role="status" hidden></p>
+
+    <button id="q-stop" class="btn btn-stop q-stop" type="button" data-i18n="stop">STOP</button>
+    <p id="q-stopped" class="q-alert" role="alert" hidden></p>
+    <div id="q-watch" class="q-alert" role="status" hidden>
+      <span id="q-watch-text"></span>
+      <button id="q-watch-stop" class="btn" type="button" data-i18n="watch_stop">Stop watching</button>
+    </div>
+    <button id="q-mute" class="btn q-mute" type="button" aria-pressed="false"></button>
+
+    <form id="q-form" class="q-form" autocomplete="off">
+      <label for="q-text" class="visually-hidden" data-i18n="quick_command">Command</label>
+      <textarea id="q-text" rows="2" dir="auto" maxlength="4000" required data-i18n-placeholder="quick_placeholder"></textarea>
+      <button id="q-send" class="btn btn-primary" type="submit" data-i18n="send">Send</button>
+    </form>
+    <div id="q-reply" class="q-reply" dir="auto" role="status" aria-live="polite"></div>
+    <p class="muted small"><a href="/" target="_blank" rel="noopener" data-i18n="quick_open_full">Open full JARVIS</a>
+      · <span data-i18n="quick_hotkeys">Ctrl+Alt+J opens this window, Ctrl+Alt+End stops everything.</span></p>
+  </main>
+</body>
+</html>

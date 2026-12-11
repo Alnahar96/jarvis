@@ -98,6 +98,34 @@ def _check_run_id(run_id: str) -> None:
         raise AppError(404, "not_found")
 
 
+async def emergency_stop_all(h: Any, source: str, request_id: str | None = None) -> dict[str, Any]:
+    """Emergency STOP (0.5: two-phase), shared by the dashboard, the quick window, the tray and the hotkey (0.6).
+    Requested: every token cancelled, side effects revoked, child processes killed, hooks run, a screen watch
+    ended. Confirmed: every worker thread has really ended (waited up to cancel_grace_s)."""
+    active = h.stop.active_runs()
+    result = h.stop.stop(source)
+    watch = getattr(getattr(h, "vision", None), "watch", None)
+    if watch is not None:
+        watch.stop("emergency_stop")
+    workers = h.workers.request_cancel_run(None, "emergency_stop")
+    runs = {r.split(":")[0] for r in active if r.startswith("run_")}
+    for run_id in runs:
+        h.runs.request_cancel(run_id, "emergency_stop")
+    still = await h.workers.wait_ended_async(workers, h.settings.cancel_grace_s)
+    for _ in range(int(h.settings.cancel_grace_s / 0.05)):  # let the driving request segments finish
+        if all(h.workers.idle(r) for r in runs):
+            break
+        await asyncio.sleep(0.05)
+    for run_id in runs:
+        h.confirm_if_stopping(run_id)
+    h.audit.record(event_type="emergency_stop", status="ok" if not still else "partial", request_id=request_id,
+                   tool=source, item_count=result["cancelled_runs"])
+    return {**result, "status": h.stop.status(), "workers_signalled": len(workers),
+            "confirmed": not still and all(h.workers.idle(r) for r in runs),
+            "still_running": [w.public() for w in still],
+            "runs": {r: h.runs.state(r) for r in runs}}
+
+
 def register_v3_routes(app: FastAPI, services: Callable[[Request], Any], rid: Callable[[Request], str],
                        rate_limit: Callable[[Any, str], None]) -> None:
     def hub(request: Request) -> Any:
@@ -115,28 +143,7 @@ def register_v3_routes(app: FastAPI, services: Callable[[Request], Any], rid: Ca
 
     @app.post("/api/stop")
     async def emergency_stop(request: Request) -> dict[str, Any]:
-        """Emergency STOP (0.5: two-phase). Requested: every token cancelled, side effects revoked, child processes
-        killed, hooks run. Confirmed: every worker thread has really ended (waited up to cancel_grace_s)."""
-        h = hub(request)
-        active = h.stop.active_runs()
-        result = h.stop.stop("ui_stop")
-        workers = h.workers.request_cancel_run(None, "emergency_stop")
-        runs = {r.split(":")[0] for r in active if r.startswith("run_")}
-        for run_id in runs:
-            h.runs.request_cancel(run_id, "emergency_stop")
-        still = await h.workers.wait_ended_async(workers, h.settings.cancel_grace_s)
-        for _ in range(int(h.settings.cancel_grace_s / 0.05)):  # let the driving request segments finish
-            if all(h.workers.idle(r) for r in runs):
-                break
-            await asyncio.sleep(0.05)
-        for run_id in runs:
-            h.confirm_if_stopping(run_id)
-        h.audit.record(event_type="emergency_stop", status="ok" if not still else "partial", request_id=rid(request),
-                       item_count=result["cancelled_runs"])
-        return {**result, "status": h.stop.status(), "workers_signalled": len(workers),
-                "confirmed": not still and all(h.workers.idle(r) for r in runs),
-                "still_running": [w.public() for w in still],
-                "runs": {r: h.runs.state(r) for r in runs}}
+        return await emergency_stop_all(hub(request), "ui_stop", rid(request))
 
     @app.post("/api/stop/rearm")
     def rearm(request: Request) -> dict[str, Any]:

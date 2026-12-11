@@ -391,6 +391,43 @@ def main() -> int:
         check("no horizontal overflow on a phone", not overflow)
         if shots:
             page.screenshot(path=str(shots / "v4_mobile_ar.png"))
+
+        # 6b. (0.6) quick window: mode list, microphone mute, one command, emergency STOP (then re-armed)
+        quick = browser.new_page(viewport={"width": 400, "height": 640})
+        quick.on("pageerror", lambda e: errors.append(str(e)))
+        quick.goto(base + "/quick")
+        for _ in range(100):  # (no wait_for_function: the strict CSP forbids eval)
+            if quick.locator("#mode-select option").count() >= 5:
+                break
+            time.sleep(0.1)
+        check("quick: operating modes listed", quick.locator("#mode-select option").count() >= 5)
+        quick.click("#q-mute")
+        quick.wait_for_selector("#q-mute[aria-pressed=true]", timeout=5000)
+        muted = quick.request.get(base + "/api/voice/config").json()["muted"]
+        quick.click("#q-mute")
+        quick.wait_for_selector("#q-mute[aria-pressed=false]", timeout=5000)
+        check("quick: microphone mute toggles the global mute", muted is True)
+        quick.fill("#q-text", "hello JARVIS")
+        sent_at = time.monotonic()
+        quick.click("#q-send")
+        time.sleep(0.2)
+        for _ in range(400):  # the send button is disabled until the request has finished
+            if not quick.locator("#q-send").is_disabled():
+                break
+            time.sleep(0.05)
+        answered = quick.locator("#q-reply").inner_text()
+        check("quick: command answered (scripted model says OK.)", answered.strip() == "OK.",
+              f"{answered[:80]!r} after {time.monotonic() - sent_at:.1f} s")
+        quick.click("#q-stop")
+        quick.wait_for_selector("#q-stopped:not([hidden])", timeout=10000)
+        check("quick: STOP latches the emergency stop", quick.request.get(base + "/api/stop").json()["latched"])
+        if shots:
+            quick.screenshot(path=str(shots / "v6_quick.png"))
+        overflow_q = quick.evaluate("document.documentElement.scrollWidth > window.innerWidth + 2")
+        check("quick: fits a small window", not overflow_q)
+        quick.evaluate("""async () => fetch('/api/stop/rearm', {method: 'POST', credentials: 'same-origin',
+            headers: {'X-CSRF-Token': document.querySelector('meta[name=csrf-token]').content}})""")
+        quick.close()
         browser.close()
 
         # 7. (0.5) first-run wizard on a second instance without a scripted model: offline choice, microphone

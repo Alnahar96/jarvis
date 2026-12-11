@@ -221,6 +221,17 @@ export async function renderSystem(container) {
   parts.push(el("h3", { text: t("sys_hardware") }),
     table([t("col_item"), t("col_status"), t("col_value"), t("col_source"), t("col_note")], hwRows),
     btn(t("refresh"), async () => { await api("POST", "/api/system/hardware/refresh"); await reportClient(); renderSystem(container); }));
+
+  // 0.6: desktop experience (tray, global hotkeys, quick window)
+  try {
+    const desk = await api("GET", "/api/desktop");
+    const rows = [[t("desk_tray"), desk.tray.running ? t("desk_running") : t("desk_off"), desk.tray.reason || ""]];
+    for (const b of desk.hotkeys.bindings) rows.push([`${b.combo} → ${t(`desk_action_${b.action}`)}`, t(`desk_hk_${b.status}`), b.reason || ""]);
+    if (!desk.hotkeys.bindings.length) rows.push([t("desk_hotkeys"), t("desk_off"), desk.hotkeys.reason || ""]);
+    const quick = el("a", { text: t("desk_open_quick"), attrs: { href: "/quick", target: "_blank", rel: "noopener" } });
+    parts.push(el("h3", { text: t("desk_title") }), table([t("col_item"), t("col_status"), t("col_note")], rows),
+      el("p", { className: "muted" }, quick, document.createTextNode(` · ${t("desk_note")}`)));
+  } catch (_) { /* older server */ }
   container.replaceChildren(...parts);
 }
 

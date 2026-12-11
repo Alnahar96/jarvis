@@ -175,6 +175,8 @@ def create_app(
     clock: Clock | None = None,
     transport: Transport | None = None,
     whisper_factory: Any | None = None,
+    tray_factory: Any | None = None,
+    hotkey_backend: Any | None = None,
     desktop_backend: Any | None = None,
     browser_factory: Any | None = None,
     search_transport: Any | None = None,
@@ -233,6 +235,10 @@ def create_app(
                             clock=_time.time)
     hub.resources.idle_checks["speech recognition"] = services.voice.unload_if_idle
     hub.modes.apply()
+    from .desktop.shell import DesktopShell
+
+    hub.extras["shell"] = DesktopShell(settings, hub, services.voice, store, tray_factory=tray_factory,
+                                       hotkey_backend=hotkey_backend)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):  # type: ignore[no-untyped-def]
@@ -242,9 +248,12 @@ def create_app(
         if watcher is not None:
             watcher.start()
         hub.resources.start()
+        shell = hub.extras["shell"]
+        shell.start(asyncio.get_running_loop())  # 0.6: optional tray + global hotkeys (Windows)
         try:
             yield
         finally:
+            shell.stop()
             hub.resources.stop()
             if watcher is not None:
                 watcher.stop()
@@ -290,6 +299,16 @@ def create_app(
         return response
 
     setup_template = (STATIC_DIR / "setup.html").read_text(encoding="utf-8")
+
+    quick_template = (STATIC_DIR / "quick.html").read_text(encoding="utf-8")
+
+    @app.get("/quick", include_in_schema=False)
+    def quick_page() -> HTMLResponse:
+        """0.6: compact window (tray / Ctrl+Alt+J): mode, microphone mute, one command, STOP."""
+        html = quick_template.replace("{{CSRF_TOKEN}}", auth.csrf_token)
+        response = HTMLResponse(html, headers={"Cache-Control": "no-store"})
+        response.set_cookie(COOKIE_NAME, auth.session_token, httponly=True, samesite="strict", path="/")
+        return response
 
     @app.get("/setup", include_in_schema=False)
     def setup_page() -> HTMLResponse:

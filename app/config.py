@@ -176,6 +176,9 @@ class Settings(BaseSettings):
     desktop_max_actions_per_task: int = Field(default=25, ge=1, le=200)
     desktop_action_timeout_s: float = Field(default=10.0, ge=0.5, le=120.0)
     desktop_overlay: bool = True  # always-on-top "JARVIS is in control" window with a STOP button
+    # --- 0.6: desktop experience (app/desktop/shell.py)
+    tray: Literal["auto", "on", "off"] = "auto"   # auto = on Windows when pystray is installed
+    hotkeys: str = Field(default="ctrl+alt+j=quick, ctrl+alt+m=mute, ctrl+alt+end=stop", max_length=300)
 
     # --- 0.3: screen vision. Screenshots are never captured continuously and expire automatically.
     screenshot_retention_hours: int = Field(default=24, ge=0, le=24 * 30)  # 0 = delete right after analysis
