@@ -1,4 +1,5 @@
-"""Browser check of the 0.4 dashboard and the 0.5 setup wizard (headless Chrome via Playwright) with a scripted model.
+"""Browser check of the 0.4 dashboard, the 0.5 setup wizard and the 0.6 hands-free voice pipeline (headless Chrome
+via Playwright) with a scripted model.
 
     python scripts/ui_check.py [--screenshots docs/screenshots]
 
@@ -25,6 +26,156 @@ sys.path.insert(0, str(ROOT))
 from app.config import Settings  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.providers.base import ProviderRequest, ProviderResponse, ToolCall  # noqa: E402
+
+
+class ScriptedWhisper:
+    """Stands in for faster-whisper in the voice check: the AUDIO path (capture, resampling, VAD, upload) is real,
+    the words are scripted. Real recognition quality is a manual Windows test (MAN-21/22)."""
+
+    def __init__(self, size: str, device: str = "cpu", compute_type: str = "int8", **_: object) -> None:
+        pass
+
+    def transcribe(self, audio, language=None, beam_size=1, vad_filter=False):  # noqa: ANN001
+        from types import SimpleNamespace
+
+        size = len(audio.read())
+        return iter([SimpleNamespace(text="what time is it")]), SimpleNamespace(language="en",
+                                                                                 language_probability=0.9 + size * 0)
+
+
+def speech_wav(path: Path) -> bool:
+    """A looping test signal for Chrome's fake microphone: silence, 'Hey Jarvis', a short pause, a command,
+    silence - spoken by eSpeak NG (synthetic voice, not a human)."""
+    import io
+    import wave
+
+    from app.voice import espeak
+
+    if espeak.available() is not None:  # None = available, otherwise the reason
+        return False
+    eng = espeak.engine()
+
+    def pcm(text: str) -> bytes:
+        with wave.open(io.BytesIO(eng.synth(text, "en", 150))) as w:
+            return w.readframes(w.getnframes())
+
+    rate = eng.sample_rate
+    silence = lambda s: b"\x00\x00" * int(rate * s)  # noqa: E731
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate)  # noqa: E702
+        w.writeframes(silence(1.5) + pcm("Hey Jarvis") + silence(0.5) + pcm("what time is it") + silence(4.0))
+    return True
+
+
+def voice_check(pw, exe, tmp: Path, check, shots) -> None:  # noqa: ANN001
+    """0.6: hands-free voice end to end in Chrome with a fake microphone that plays an eSpeak recording:
+    AudioWorklet capture -> 16 kHz PCM -> WebSocket -> local 'Hey JARVIS' model -> VAD end of speech ->
+    /api/voice/transcribe (scripted words) -> chat -> sentence-wise speech output (eSpeak WAV via <audio>);
+    then the global mute closes the microphone."""
+    import json
+    import urllib.request
+
+    import uvicorn
+
+    cache = Path.home() / ".cache" / "jarvis-test-models" / "wakeword"
+    wav = tmp / "speech.wav"
+    if not speech_wav(wav):
+        check("voice: eSpeak NG available for the test signal", False, "install the 'tts' extra")
+        return
+    port3 = free_port()
+    home3 = tmp / "voice"
+    settings3 = Settings(_env_file=None, db_path=home3 / "data" / "jarvis.db", port=port3, desktop_backend="mock",
+                         desktop_overlay=False, search_provider="none", watch_interval_s=0)
+    have_models = all((cache / f).is_file() for f in ("melspectrogram.onnx", "embedding_model.onnx",
+                                                    "hey_jarvis_v0.1.onnx"))
+    if have_models:
+        target = settings3.data_path("models") / "wakeword"
+        target.mkdir(parents=True, exist_ok=True)
+        for f in cache.iterdir():
+            shutil.copy(f, target / f.name)
+        from app.voice.wakeword import write_manifest
+
+        write_manifest(target)
+    server3 = uvicorn.Server(uvicorn.Config(create_app(settings3, provider=Script(), whisper_factory=ScriptedWhisper),
+                                            host="127.0.0.1", port=port3, log_level="warning"))
+    threading.Thread(target=server3.run, daemon=True).start()
+    for _ in range(100):
+        try:
+            socket.create_connection(("127.0.0.1", port3), 0.2).close()
+            break
+        except OSError:
+            time.sleep(0.05)
+    base3 = f"http://127.0.0.1:{port3}"
+    args3 = ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
+             f"--use-file-for-fake-audio-capture={wav}", "--autoplay-policy=no-user-gesture-required"]
+    browser3 = (pw.chromium.launch(executable_path=exe, headless=True, args=args3) if exe
+                else pw.chromium.launch(headless=True, args=args3))
+    page = browser3.new_page(viewport={"width": 1366, "height": 860})
+    errors: list[str] = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    page.goto(base3 + "/")
+    page.select_option("#ui-lang", "en")
+
+    def call(method: str, path: str, body: dict | None = None):  # noqa: ANN202
+        return page.evaluate("""async ([m, p, b]) => {
+            const r = await fetch(p, {method: m, credentials: "same-origin", headers: {"Content-Type": "application/json",
+              "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]').content}, body: b ? JSON.stringify(b) : undefined});
+            return {status: r.status, body: await r.json().catch(() => null)};
+        }""", [method, path, body])
+
+    call("PUT", "/api/modes/current", {"mode": "hybrid"})
+    res = call("PATCH", "/api/voice/settings", {"stt_engine": "local_whisper", "tts_engine": "espeak", "tts_mode": "always",
+                                                 "wake_mode": "wake" if have_models else "conversation"})
+    check("voice: settings saved (local recognition, eSpeak output)", res["status"] == 200, json.dumps(res)[:200])
+    page.reload()
+    page.select_option("#ui-lang", "en")
+    started = time.monotonic()
+    page.click("#handsfree")
+    try:
+        page.wait_for_selector("#handsfree[aria-pressed=true]", timeout=15000)
+    except Exception:  # noqa: BLE001
+        pass
+    check("voice: microphone indicator visible while hands-free is on",
+          page.locator("#rec-indicator").is_visible() and page.get_attribute("#handsfree", "aria-pressed") == "true",
+          f"{page.locator('#exec-status').inner_text()!r} {'; '.join(errors[:3])}")
+    try:
+        page.locator(".msg-user").first.wait_for(timeout=45000)
+    except Exception:  # noqa: BLE001
+        check("voice: a spoken command reached the chat", False,
+              f"{page.locator('#rec-text').inner_text()!r} {page.locator('#exec-status').inner_text()!r} "
+              f"{'; '.join(errors[:3])}")
+        browser3.close()
+        server3.should_exit = True
+        return
+    heard = page.locator(".msg-user").first.inner_text()
+    check("voice: wake word -> end of speech -> recognised command sent" if have_models else
+          "voice: end of speech -> recognised command sent (wake models not cached: conversation mode)",
+          "what time is it" in heard.lower(), f"{heard!r} after {time.monotonic() - started:.1f} s")
+    page.locator(".msg-assistant").first.wait_for(timeout=30000)
+    deadline = time.monotonic() + 20
+    metrics: dict = {}
+    while time.monotonic() < deadline:
+        metrics = call("GET", "/api/voice/metrics")["body"]["metrics"]
+        if any(k.startswith("first_audio_ms") for k in metrics):
+            break
+        time.sleep(0.5)
+    check("voice: reply spoken (first audio measured)", any(k.startswith("first_audio_ms") for k in metrics),
+          json.dumps(metrics)[:300])
+    check("voice: end of speech measured", any(k.startswith("end_of_speech_ms") for k in metrics))
+    if shots:
+        page.screenshot(path=str(shots / "v6_handsfree.png"))
+    page.click("#mute")
+    time.sleep(0.5)
+    state = call("GET", "/api/voice/config")["body"]
+    check("voice: global mute stops hands-free, hides the indicator and is stored",
+          state["muted"] and page.get_attribute("#handsfree", "aria-pressed") == "false"
+          and page.locator("#handsfree").is_disabled() and not page.locator("#rec-indicator").is_visible())
+    sent = urllib.request.Request(base3 + "/health")
+    check("voice: no page errors", not errors and urllib.request.urlopen(sent, timeout=5).status == 200,
+          "; ".join(errors[:3]))
+    browser3.close()
+    server3.should_exit = True
 
 
 class Script:
@@ -244,6 +395,7 @@ def main() -> int:
         check("wizard: finished, hint gone", not wiz.locator("#setup-hint").is_visible())
         browser2.close()
         server2.should_exit = True
+        voice_check(pw, exe, tmp, check, shots)
     check("no console errors", not errors, "; ".join(errors[:3]))
     server.should_exit = True
     failed = [r for r in results if not r[1]]

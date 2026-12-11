@@ -28,6 +28,7 @@ DEFAULT_VOICE = {
     "browser_on_device": True,
     # 0.6
     "tts_engine": "browser",        # browser | espeak | windows_sapi
+    "wake_mode": "conversation",    # hands-free button: conversation | wake ("Hey JARVIS") | phrase (AR/DE/EN)
     "wake_phrases": [],             # empty = defaults (Hey JARVIS, Hallo JARVIS, يا جارفس, ...)
     "vad_silence_ms": 900,          # end of speech after this much silence (hands-free)
     "vad_sensitivity": 2.5,         # voice = this many times louder than the measured background noise

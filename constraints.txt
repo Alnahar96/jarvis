@@ -40,6 +40,7 @@ typing_extensions==4.16.0
 tzdata==2026.6
 uharfbuzz==0.57.0
 uvicorn==0.56.0
+websockets==17.4
 xlsxwriter==3.3.5
 
 # optional extra: embeddings (fastembed / ONNX Runtime, multilingual retrieval)

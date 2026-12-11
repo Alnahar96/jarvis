@@ -2,7 +2,8 @@
 import { api, newKey, setSessionEndedHandler } from "./api.js";
 import { language, setLanguage, t } from "./i18n.js";
 import { initDashboard, refreshRun, renderFiles, renderControl, renderPermissions, renderPreview, setSessionForRuns, stopWatching, watchActiveRun } from "./dashboard.js";
-import { initModeBar, renderSystem, reportClient } from "./system.js";
+import { initModeBar, renderSystem, reportClient, currentModes } from "./system.js";
+import { HandsFree, Speaker, listDevices } from "./handsfree.js";
 import { VoiceInput, browserRecognitionAvailable, installOnDevice, onDeviceStatus, recordingAvailable, speak, stopSpeaking, voicesFor, listVoices } from "./voice.js";
 
 const $ = (id) => document.getElementById(id);
@@ -245,23 +246,104 @@ function detectLang(text) {
   return "en";
 }
 
-function maybeSpeak(text) {
+// 0.6: speech output sentence by sentence (browser voices or a local server engine), stoppable at once (barge-in)
+const speaker = new Speaker({
+  onStart: () => { setState("speaking"); $("stop-speech").hidden = false; },
+  onEnd: () => { setState(handsFree.active ? "listening" : "idle"); $("stop-speech").hidden = true; },
+});
+
+function privateMode() { const m = currentModes(); return Boolean(m && m.privacy && m.privacy.private); }
+
+function pickVoice(lang, name) {
+  // private mode: only voices that run on this computer (Edge "Online" voices send the text to Microsoft)
+  const candidates = voicesFor(lang).filter((v) => !privateMode() || v.localService);
+  return candidates.find((v) => v.name === name) || candidates[0] || null;
+}
+
+async function maybeSpeak(text) {
   const prefs = state.voicePrefs;
   if (!prefs || !text) return;
   if (prefs.tts_mode === "off" || (prefs.tts_mode === "voice_only" && !state.lastInputVoice)) return;
   const lang = detectLang(text);
-  const result = speak(text, {
-    lang, voiceName: (prefs.voices || {})[lang], rate: prefs.tts_rate || 1,
-    onStart: () => { setState("speaking"); $("stop-speech").hidden = false; },
-    onEnd: () => { setState("idle"); $("stop-speech").hidden = true; },
-  });
+  const engine = prefs.tts_engine || "browser";
+  const sink = localStorage.getItem("jarvis.speaker") || "";
+  if (sink) await speaker.setSink(sink);
+  const result = await speaker.say(text, { lang, engine, voice: engine === "browser" ? pickVoice(lang, (prefs.voices || {})[lang]) : null,
+    rate: prefs.tts_rate || 1 });
   if (!result.ok && result.reason === "no_voice") {
     $("exec-status").textContent = t("no_voice_for_lang", { lang: t(`lang_${lang}`) });
   } else if (result.ok && result.online) {
     $("exec-status").textContent = `🔊 ${result.voice} (${t("online_voice")})`;
   }
 }
-$("stop-speech").addEventListener("click", () => { stopSpeaking(); setState("idle"); $("stop-speech").hidden = true; });
+$("stop-speech").addEventListener("click", () => { speaker.stop(); stopSpeaking(); setState("idle"); $("stop-speech").hidden = true; });
+
+// ------------------------------------------------------------------ 0.6: hands-free, wake word, mute
+const handsFree = new HandsFree({
+  speaker,
+  engine: () => {
+    const e = currentEngine();
+    return e === "browser" ? (state.voiceConfig?.engines || []).find((x) => x.name === "local_whisper" && x.available) ? "local_whisper" : "browser" : e;
+  },
+  language: () => state.voicePrefs?.language || "auto",
+  deviceId: () => localStorage.getItem("jarvis.microphone") || null,
+  prefs: () => state.voicePrefs || {},
+  onCommand: async (text, meta) => { $("message").value = ""; await sendMessage(text, { engine: meta.engine }); },
+  onState: (phase, detail) => renderHandsFree(phase, detail),
+  onError: (code, detail) => {
+    renderHandsFree("off");
+    $("exec-status").textContent = `${t(`hf_${code}`) !== `hf_${code}` ? t(`hf_${code}`) : code}${detail ? ` (${detail})` : ""}`;
+  },
+});
+
+function renderHandsFree(phase, detail) {
+  const on = phase !== "off";
+  $("handsfree").setAttribute("aria-pressed", String(on));
+  $("handsfree").classList.toggle("recording", on);
+  const label = t(on ? "handsfree_stop" : "handsfree_start");
+  $("handsfree").setAttribute("aria-label", label); $("handsfree").title = label;
+  const indicator = $("rec-indicator");
+  if (on) {
+    indicator.hidden = false;
+    $("rec-text").textContent = t(`hf_phase_${phase}`) !== `hf_phase_${phase}` ? t(`hf_phase_${phase}`) : phase;
+    $("rec-engine").textContent = detail ? String(detail) : "";
+    if (phase === "listening" || phase === "waiting") setState("listening");
+  } else if (!state.voice?.active) {
+    indicator.hidden = true;
+  }
+}
+
+$("handsfree").addEventListener("click", async () => {
+  if (handsFree.active) { handsFree.stop(); return; }
+  const kind = state.voicePrefs?.wake_mode || "conversation";
+  await handsFree.start(kind);
+});
+
+async function refreshMute() {
+  try {
+    const cfg = await api("GET", "/api/voice/config");
+    renderMute(cfg.muted);
+  } catch (_) { /* offline */ }
+}
+function renderMute(muted) {
+  $("mute").setAttribute("aria-pressed", String(muted));
+  $("mute").classList.toggle("muted", muted);
+  $("mute").querySelector("span").textContent = muted ? "🔇" : "🔈";
+  const label = t(muted ? "mute_off" : "mute_on");
+  $("mute").setAttribute("aria-label", label); $("mute").title = label;
+  $("mic").disabled = muted; $("handsfree").disabled = muted;
+}
+$("mute").addEventListener("click", async () => {
+  const muted = $("mute").getAttribute("aria-pressed") !== "true";
+  try {
+    await api("PUT", "/api/voice/mute", { muted });
+    if (muted) { handsFree.stop(); if (state.voice?.active) state.voice.cancel(); }
+    renderMute(muted);
+  } catch (err) { $("exec-status").textContent = err.message; }
+});
+refreshMute();
+setInterval(() => { if (!document.hidden) refreshMute(); }, 10000);
+document.addEventListener("jarvis:mode", () => { if (handsFree.active) handsFree.stop(); });
 
 function currentEngine() { return (state.voicePrefs && state.voicePrefs.stt_engine) || "browser"; }
 
@@ -329,6 +411,7 @@ state.voice = new VoiceInput({
 
 async function toggleMic() {
   if (state.voice.active) { state.voice.stop(); return; }
+  if (handsFree.active) handsFree.stop();
   stopSpeaking();
   const engine = currentEngine();
   const problem = engineProblem(engine);
@@ -531,6 +614,18 @@ async function renderSettings() {
     if (!voices.length) wrap.appendChild(el("span", { className: "muted", text: t("no_voice_for_lang", { lang: t(`lang_${lang}`) }) }));
     return wrap;
   });
+  // 0.6: speech output engine, hands-free style, activation phrases, voice detection, devices
+  const ttsEngineSel = select((state.voiceConfig.tts_engines || []).map((e) => [e.name, `${t(`tts_engine_${e.name}`)}${e.available ? "" : ` (${t("not_selectable")})`}`, !e.available]), prefs.tts_engine || "browser");
+  const wakeSel = select([["conversation", t("wake_conversation")], ["wake", t("wake_hey_jarvis")], ["phrase", t("wake_phrase")]], prefs.wake_mode || "conversation");
+  const wakeInfo = el("p", { className: "muted", dir: "auto", text: state.voiceConfig.wake_word && !state.voiceConfig.wake_word.available ? `${t("wake_hey_jarvis")}: ${state.voiceConfig.wake_word.reason}` : "" });
+  const phrases = el("input", { attrs: { type: "text", dir: "auto", placeholder: "Hey JARVIS, Hallo JARVIS, يا جارفس" } });
+  phrases.value = (prefs.wake_phrases || []).join(", ");
+  const silence = el("input", { attrs: { type: "number", min: "300", max: "4000", step: "100", value: String(prefs.vad_silence_ms || 900) } });
+  const sensitivity = el("input", { attrs: { type: "range", min: "1", max: "6", step: "0.5", value: String(prefs.vad_sensitivity || 2.5) } });
+  const devices = await listDevices().catch(() => ({ inputs: [], outputs: [] }));
+  const micSel = select([["", t("default_device")], ...devices.inputs.map((d, i) => [d.deviceId, d.label || `${t("microphone")} ${i + 1}`])], localStorage.getItem("jarvis.microphone") || "");
+  const spkSel = select([["", t("default_device")], ...devices.outputs.map((d, i) => [d.deviceId, d.label || `${t("speaker")} ${i + 1}`])], localStorage.getItem("jarvis.speaker") || "");
+  const devInfo = el("p", { className: "muted", text: devices.inputs.some((d) => d.label) ? t("speaker_note") : `${t("device_labels_hint")} ${t("speaker_note")}` });
   const vmsg = el("p", { className: "muted", attrs: { role: "status" } });
   const vsave = el("button", { className: "btn btn-primary", text: t("save"), attrs: { type: "button" } });
   vsave.addEventListener("click", async () => {
@@ -539,14 +634,23 @@ async function renderSettings() {
         stt_engine: engineSel.value, language: langSel.value, tts_mode: ttsSel.value, tts_rate: Number(rate.value),
         browser_on_device: onDeviceBox.checked,
         voices: { ar: voiceSels.ar.value, de: voiceSels.de.value, en: voiceSels.en.value },
+        tts_engine: ttsEngineSel.value, wake_mode: wakeSel.value,
+        wake_phrases: phrases.value.split(",").map((x) => x.trim()).filter(Boolean).slice(0, 12),
+        vad_silence_ms: Number(silence.value), vad_sensitivity: Number(sensitivity.value),
       });
+      localStorage.setItem("jarvis.microphone", micSel.value);
+      localStorage.setItem("jarvis.speaker", spkSel.value);
       state.voiceConfig = res; state.voicePrefs = res.preferences; vmsg.textContent = t("saved");
     } catch (err) { vmsg.textContent = `${err.message} ${err.detail || ""}`; }
   });
   vsec.append(field(t("stt_engine"), engineSel), engineInfo,
     el("label", { className: "check" }, onDeviceBox, t("ondevice_option")),
     field(t("voice_lang"), langSel), field(t("tts_mode"), ttsSel),
-    field(t("tts_rate"), rate), ...voiceFields, el("div", { className: "actions" }, vsave), vmsg);
+    field(t("tts_rate"), rate), ...voiceFields,
+    field(t("tts_engine"), ttsEngineSel), field(t("wake_mode"), wakeSel), wakeInfo, field(t("wake_phrases"), phrases),
+    field(t("vad_silence"), silence), field(t("vad_sensitivity"), sensitivity),
+    field(t("microphone"), micSel), field(t("speaker"), spkSel), devInfo,
+    el("div", { className: "actions" }, vsave), vmsg);
   body.appendChild(vsec);
 
   // language

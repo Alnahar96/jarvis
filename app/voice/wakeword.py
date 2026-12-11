@@ -129,6 +129,10 @@ class WakeWordService:
             import onnxruntime  # noqa: F401
         except ImportError:
             return 'onnxruntime is not installed (pip install -e ".[wakeword]")'
+        try:
+            import websockets  # noqa: F401  (uvicorn serves the audio stream with it)
+        except ImportError:
+            return 'websockets is not installed (pip install -e ".[wakeword]")'
         if self._verified is False:
             self._verified = verify_models(model_dir(self.settings))
         return self._verified if isinstance(self._verified, str) else None
