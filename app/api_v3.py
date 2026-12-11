@@ -189,6 +189,20 @@ def register_v3_routes(app: FastAPI, services: Callable[[Request], Any], rid: Ca
                 "cancel_requested": True, "cancel_confirmed": state == "cancelled",
                 "still_running": [w.public() for w in still]}
 
+    @app.get("/api/diagnostics")
+    async def diagnostics_export(request: Request) -> Any:
+        """0.5: the sanitized diagnostic report as a zip download (no keys, names, paths or contents)."""
+        from fastapi.responses import Response
+
+        from .diagnose import export
+
+        h = hub(request)
+        path, _ = await asyncio.to_thread(export, h.settings)
+        h.audit.record(event_type="diagnostics_exported", status="ok", request_id=rid(request))
+        return Response(path.read_bytes(), media_type="application/zip",
+                        headers={"Content-Disposition": f'attachment; filename="{path.name}"',
+                                 "X-Content-Type-Options": "nosniff"})
+
     @app.get("/api/workers")
     def workers_list(request: Request) -> dict[str, Any]:
         """Tool executions that are running right now (including ones whose stop is not yet confirmed)."""

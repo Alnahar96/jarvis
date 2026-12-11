@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Writes a diagnostics report (no API keys) to data\diagnostics-<time>.txt for troubleshooting.
+    Writes a sanitized diagnostics report (no keys, names, paths or contents) to data\diagnostics-<time>.zip.
 #>
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location -LiteralPath $Root
