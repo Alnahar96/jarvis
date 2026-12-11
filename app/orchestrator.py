@@ -515,7 +515,8 @@ class Orchestrator:
             elif code != "rejected_by_owner":
                 seen["failed"] += 1
             else:
-                seen["failed"] += 1  # a rejected action must not be proposed again unchanged
+                seen["failed"] += 1
+                seen["rejected"] = 1  # a rejected action must not be proposed again unchanged - ever, in this run
             loop.actions.append({"tool": result.name, "status": status, "error_code": code, "after_approval": True,
                                  "artifacts": artifacts_of(result.name, output) if status == "ok" else []})
             new_results.append(ToolResult(call_id=result.call_id, name=result.name, arguments=result.arguments,
@@ -992,7 +993,7 @@ class Orchestrator:
                     record = self._deny(call, round_no, "cancelled", request_id, config.agent)
                 elif name in hidden:  # not offered (code execution off / feature disabled): never executed
                     record = self._deny(call, round_no, "tool_disabled", request_id, config.agent)
-                elif persistent and seen.get("failed", 0) >= 1:
+                elif persistent and (seen.get("failed", 0) >= 1 or seen.get("rejected", 0) >= 1):
                     record = self._deny(call, round_no, "repeated_failed_call", request_id, config.agent)
                 elif persistent and spec is not None and seen.get("ok", 0) >= repeat_cap:
                     record = self._deny(call, round_no, "repeated_call", request_id, config.agent)

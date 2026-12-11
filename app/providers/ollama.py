@@ -79,30 +79,58 @@ class OllamaProvider:
         return body
 
     def parse(self, data: dict[str, Any], round_no: int = 0) -> ProviderResponse:
+        """Defensive: any shape a (small, local) model or a broken server may produce becomes either a valid
+        response or a ProviderError - never an exception from inside the parser (0.5)."""
         if not isinstance(data, dict) or data.get("error"):
             raise ProviderError("provider_error")
-        message = data.get("message") or {}
+        message = data.get("message")
+        if message is None:
+            message = {}
+        if not isinstance(message, dict):
+            raise ProviderError("provider_malformed_response")
+        raw_calls = message.get("tool_calls") or []
+        if isinstance(raw_calls, dict):
+            raw_calls = [raw_calls]  # a single call object instead of a list
+        if not isinstance(raw_calls, list):
+            raise ProviderError("provider_malformed_response")
         calls = []
-        for index, item in enumerate(message.get("tool_calls") or []):
-            fn = (item or {}).get("function") or {}
+        for index, item in enumerate(raw_calls[:32]):
+            fn = item.get("function") if isinstance(item, dict) else None
+            if not isinstance(fn, dict):
+                fn = {}
+            name = fn.get("name")
             arguments: Any = fn.get("arguments", {})
             if isinstance(arguments, str):
                 try:
-                    arguments = json.loads(arguments)
+                    arguments = json.loads(arguments) if arguments.strip() else {}
                 except json.JSONDecodeError:
                     arguments = {"__unparseable_arguments__": True}
-            calls.append(ToolCall(id=f"ollama_{round_no}_{index}", name=str(fn.get("name", "")), arguments=arguments))
-        text = (message.get("content") or "").strip() or None
+            # a non-string name or non-object arguments are passed on as they are: the policy refuses them
+            calls.append(ToolCall(id=f"ollama_{round_no}_{index}", name=name if isinstance(name, str) else
+                                  ("" if name is None else repr(name)[:60]), arguments=arguments))
+        content = message.get("content")
+        text = (content.strip() if isinstance(content, str) else "") or None
         if not calls and not text:
             raise ProviderError("provider_empty_response")
-        return ProviderResponse(text=text, tool_calls=tuple(calls), input_tokens=int(data.get("prompt_eval_count") or 0),
-                                output_tokens=int(data.get("eval_count") or 0), model=data.get("model") or self.model)
+        try:
+            input_tokens = max(0, int(data.get("prompt_eval_count") or 0))
+            output_tokens = max(0, int(data.get("eval_count") or 0))
+        except (TypeError, ValueError):
+            input_tokens = output_tokens = 0
+        model = data.get("model") if isinstance(data.get("model"), str) else self.model
+        return ProviderResponse(text=text, tool_calls=tuple(calls), input_tokens=input_tokens,
+                                output_tokens=output_tokens, model=model)
 
     async def complete(self, request: ProviderRequest) -> ProviderResponse:
         data = await request_json(self._transport, "POST", f"{self.base}/api/chat",
                                   {"Content-Type": "application/json; charset=utf-8"}, self.build_body(request),
                                   timeout=self.timeout_s, max_retries=self._max_retries)
-        return self.parse(data, request.round)
+        try:
+            return self.parse(data, request.round)
+        except ProviderError:
+            raise
+        except (AttributeError, TypeError, ValueError, KeyError, IndexError):
+            raise ProviderError("provider_malformed_response") from None  # 0.5: never crash on a reply
 
     async def check(self) -> dict[str, Any]:
         """Connection test without generating anything: list the locally installed models."""

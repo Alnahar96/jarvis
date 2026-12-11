@@ -8,6 +8,7 @@ headers are never logged (they can contain API keys and private data).
 from __future__ import annotations
 
 import asyncio
+import http.client
 import json
 import time
 import urllib.error
@@ -29,10 +30,28 @@ class HttpResponse:
 Transport = Callable[[str, str, dict[str, str], bytes | None, float], Awaitable[HttpResponse]]
 
 
+_DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def _is_loopback(url: str) -> bool:
+    import ipaddress
+    import urllib.parse
+
+    host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 def _blocking_request(method: str, url: str, headers: dict[str, str], data: bytes | None, timeout: float) -> HttpResponse:
     request = urllib.request.Request(url, data=data, method=method, headers=headers)
+    # 0.5: a local model server (Ollama on 127.0.0.1) is reached directly, never through a system proxy
+    opener = _DIRECT.open if _is_loopback(url) else urllib.request.urlopen
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as resp:  # noqa: S310 - fixed https URLs
+        with opener(request, timeout=timeout) as resp:  # noqa: S310 - fixed https URLs or loopback
             raw = resp.read()
             status = resp.status
             resp_headers = {k.lower(): v for k, v in resp.headers.items()}
@@ -40,7 +59,8 @@ def _blocking_request(method: str, url: str, headers: dict[str, str], data: byte
         raw = err.read() or b""
         status = err.code
         resp_headers = {k.lower(): v for k, v in (err.headers or {}).items()}
-    except (urllib.error.URLError, TimeoutError, OSError) as err:
+    except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as err:
+        # HTTPException covers cut-off bodies (IncompleteRead) and broken status lines (BadStatusLine)
         raise ProviderError("provider_unreachable", retryable=True) from err
     try:
         body = json.loads(raw.decode("utf-8")) if raw else None

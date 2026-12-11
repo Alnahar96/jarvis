@@ -139,7 +139,12 @@ class GeminiProvider:
         url = f"{API_BASE}/models/{self.model}:generateContent"
         data = await request_json(self._transport, "POST", url, self._headers(), self.build_body(request),
                                   timeout=30.0, max_retries=self._max_retries)
-        return self.parse(data)
+        try:
+            return self.parse(data)
+        except ProviderError:
+            raise
+        except (AttributeError, TypeError, ValueError, KeyError, IndexError):
+            raise ProviderError("provider_malformed_response") from None  # 0.5: never crash on a reply
 
     # ------------------------------------------------------------------ extra capabilities
     async def transcribe(self, audio: bytes, mime_type: str, language: str | None) -> ProviderResponse:
@@ -159,7 +164,12 @@ class GeminiProvider:
         url = f"{API_BASE}/models/{self.model}:generateContent"
         data = await request_json(self._transport, "POST", url, self._headers(), body,
                                   timeout=30.0, max_retries=self._max_retries)
-        return self.parse(data)
+        try:
+            return self.parse(data)
+        except ProviderError:
+            raise
+        except (AttributeError, TypeError, ValueError, KeyError, IndexError):
+            raise ProviderError("provider_malformed_response") from None  # 0.5: never crash on a reply
 
     async def describe_image(self, image_png: bytes, prompt: str, *, max_output_tokens: int = 800) -> ProviderResponse:
         """0.3 screen vision: one inline PNG (already redacted and downscaled) plus a question."""
@@ -177,7 +187,12 @@ class GeminiProvider:
         url = f"{API_BASE}/models/{self.model}:generateContent"
         data = await request_json(self._transport, "POST", url, self._headers(), body,
                                   timeout=45.0, max_retries=self._max_retries)
-        return self.parse(data)
+        try:
+            return self.parse(data)
+        except ProviderError:
+            raise
+        except (AttributeError, TypeError, ValueError, KeyError, IndexError):
+            raise ProviderError("provider_malformed_response") from None  # 0.5: never crash on a reply
 
     async def grounded_search(self, query: str, *, model: str, max_output_tokens: int = 700) -> dict[str, Any]:
         """Grounding with Google Search (generateContent + googleSearch tool). Returns the grounded answer, the

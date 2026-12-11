@@ -106,7 +106,12 @@ class OpenAIProvider:
     async def complete(self, request: ProviderRequest) -> ProviderResponse:
         data = await request_json(self._transport, "POST", f"{API_BASE}/responses", self._headers(),
                                   self.build_body(request), timeout=30.0, max_retries=self._max_retries)
-        return self.parse(data)
+        try:
+            return self.parse(data)
+        except ProviderError:
+            raise
+        except (AttributeError, TypeError, ValueError, KeyError, IndexError):
+            raise ProviderError("provider_malformed_response") from None  # 0.5: never crash on a reply
 
     async def describe_image(self, image_png: bytes, prompt: str, *, max_output_tokens: int = 800) -> ProviderResponse:
         """0.3 screen vision through the Responses API (input_image with a base64 data URL)."""
@@ -125,7 +130,12 @@ class OpenAIProvider:
         }
         data = await request_json(self._transport, "POST", f"{API_BASE}/responses", self._headers(), body,
                                   timeout=45.0, max_retries=self._max_retries)
-        return self.parse(data)
+        try:
+            return self.parse(data)
+        except ProviderError:
+            raise
+        except (AttributeError, TypeError, ValueError, KeyError, IndexError):
+            raise ProviderError("provider_malformed_response") from None  # 0.5: never crash on a reply
 
     async def check(self) -> dict[str, Any]:
         """Connection test that consumes no tokens: retrieve the configured model."""
