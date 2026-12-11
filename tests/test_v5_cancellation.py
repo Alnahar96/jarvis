@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 import threading
 import time
 from dataclasses import replace
@@ -182,7 +183,42 @@ def test_isolated_worker_memory_cap(tmp_path: Path) -> None:
     runner = ProcessRunner(memory_mb=256)
     with pytest.raises(ToolError) as info:
         runner.call("tests.v5_isolated:hog", 2048, timeout_s=60)
-    assert info.value.code in ("worker_memory_limit", "worker_crashed")
+    # unchanged expectation; the message now shows what the worker really reported (0.5.0 discarded it)
+    assert info.value.code in ("worker_memory_limit", "worker_crashed"), (info.value.code, info.value.detail)
+    runner.close()
+
+
+# 0.5.1 finding: an independent Linux run got worker_error here. Reproduced below: under RLIMIT_AS, running out of
+# address space while a C extension is imported raises ImportError("... failed to map segment from shared
+# object") - not MemoryError - and 0.5.0 reported that as a generic worker_error (9 of 9 runs on 0.5.0).
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux RLIMIT_AS + dlopen behaviour")
+@pytest.mark.parametrize("module", ["_sqlite3", "_lzma"])
+def test_memory_exhaustion_while_a_library_loads_is_a_memory_limit(module: str) -> None:
+    runner = ProcessRunner(memory_mb=64)
+    with pytest.raises(ToolError) as info:
+        runner.call("tests.v5_isolated:exhaust_then_import", module, timeout_s=60)
+    assert info.value.code == "worker_memory_limit", (info.value.code, info.value.detail)
+    assert "MemoryError" in info.value.detail["cause"] or "failed to map segment" in info.value.detail["cause"]
+    runner.close()
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux RLIMIT_AS")
+def test_memory_budget_does_not_depend_on_what_the_interpreter_maps_at_startup(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Simulates a machine whose interpreter starts with a large mapping (Fedora/RHEL map a 220+ MB locale archive
+    for LANG=en_US.UTF-8). 0.5.0 capped the TOTAL address space, so such a machine had almost no budget left and
+    failures surfaced at import time; 0.5.1 gives the work the same budget on top of whatever is mapped."""
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "sitecustomize.py").write_text(
+        "import mmap\n_RESERVED = mmap.mmap(-1, 240 * 1024 * 1024)  # untouched, but counted by RLIMIT_AS\n",
+        encoding="utf-8")
+    monkeypatch.setenv("PYTHONPATH", str(site))
+    runner = ProcessRunner(memory_mb=128)
+    assert runner.call("tests.v5_isolated:hog", 64, timeout_s=60) == 64 * 1024 * 1024  # within the budget
+    with pytest.raises(ToolError) as info:
+        runner.call("tests.v5_isolated:hog", 512, timeout_s=60)  # beyond it
+    assert info.value.code == "worker_memory_limit", (info.value.code, info.value.detail)
     runner.close()
 
 

@@ -190,11 +190,78 @@ class OperationJournal:
         self.clock = clock
 
     def start(self, op_id: str, *, run_id: str | None, tool: str, signature: str | None, mutating: bool,
-              approval_id: str | None = None) -> None:
+              approval_id: str | None = None, identity: Any = None) -> None:
+        """identity: opident.CallIdentity - what the call changes, so an uncertain outcome can later be bound to
+        the affected resources rather than to one exact argument spelling (0.5.1)."""
+        ident_key = getattr(identity, "key", None)
+        resources = json.dumps({"writes": list(identity.writes), "targets": list(identity.targets)},
+                               ensure_ascii=False) if identity is not None else None
         with self.db.transaction() as conn:
             conn.execute("INSERT OR IGNORE INTO operations (op_id, run_id, approval_id, tool, signature, mutating,"
-                         " status, started_at) VALUES (?, ?, ?, ?, ?, ?, 'started', ?)",
-                         (op_id, run_id, approval_id, tool, signature, int(mutating), iso(self.clock())))
+                         " status, started_at, identity, resources_json) VALUES (?, ?, ?, ?, ?, ?, 'started', ?, ?, ?)",
+                         (op_id, run_id, approval_id, tool, signature, int(mutating), iso(self.clock()), ident_key,
+                          resources))
+
+    # ------------------------------------------------------------------ uncertain effects (0.5.1)
+    def writes_of(self, row: dict[str, Any], channel: Callable[[str], str | None],
+                  identify_args: Callable[[str, str], Any] | None = None) -> list[str]:
+        """Every resource an operation may have changed: what its arguments named, what the effect log shows it
+        really touched, and its channel (desktop / browser). Rows written by 0.5.0 have no stored resources: an
+        approved one is identified from its approval's arguments; otherwise the effect log is what is known."""
+        from .opident import effect_keys
+
+        out: list[str] = []
+        if row.get("resources_json"):
+            try:
+                out += list(json.loads(row["resources_json"]).get("writes") or [])
+            except (TypeError, ValueError, AttributeError):
+                pass
+        elif row.get("approval_id") and identify_args is not None:
+            with self.db.read() as conn:
+                approval = conn.execute("SELECT args_json FROM pending_actions WHERE id = ?",
+                                        (row["approval_id"],)).fetchone()
+            if approval is not None:
+                out += list(getattr(identify_args(row["tool"], approval["args_json"]), "writes", ()) or ())
+        for e in self.effects(row["op_id"]):
+            try:
+                out += effect_keys(e["kind"], json.loads(e["intent_json"]))
+            except (TypeError, ValueError):
+                continue
+        chan = channel(row["tool"])
+        if chan:
+            out.append(chan)
+        return sorted(set(out))
+
+    def open_uncertain(self) -> list[dict[str, Any]]:
+        """Operations whose effect may or may not have happened and that nothing has settled yet (any run)."""
+        with self.db.read() as conn:
+            rows = conn.execute("SELECT * FROM operations WHERE outcome IN ('partial', 'unknown') AND mutating = 1"
+                                " AND resolved_by IS NULL AND status != 'started' ORDER BY rowid").fetchall()
+        return [dict(r) for r in rows]
+
+    def rereconcile(self, row: dict[str, Any], transactional: bool, running: set[str] | None = None) -> bool:
+        """Explicit reconciliation: look at the real state again. True when it is now known (done / not done);
+        the operation is then settled as 'reconciled'. Desktop and browser effects stay unknown. Never while the
+        operation's worker is still running (an unconfirmed stop): "nothing happened yet" is not "not done"."""
+        if running and row["op_id"] in running:
+            return False
+        outcome, detail = self.reconcile(row, transactional)
+        if outcome not in ("done", "not_done"):
+            return False
+        with self.db.transaction() as conn:
+            conn.execute("UPDATE operations SET outcome = ?, reconciliation_json = ?, resolved_by = 'reconciled'"
+                         " WHERE op_id = ? AND resolved_by IS NULL",
+                         (outcome, json.dumps({**detail, "rereconciled_at": iso(self.clock())}, ensure_ascii=False),
+                          row["op_id"]))
+        return True
+
+    def settle(self, op_ids: list[str], by: str) -> None:
+        """The owner approved and JARVIS completed an operation on the same resources (fresh authorization)."""
+        if not op_ids:
+            return
+        with self.db.transaction() as conn:
+            conn.executemany("UPDATE operations SET resolved_by = ? WHERE op_id = ? AND resolved_by IS NULL",
+                             [(by, op) for op in op_ids])
 
     def finish(self, op_id: str, status: str, *, result: Any = None, error_code: str | None = None,
                conn: Any = None) -> None:
@@ -537,6 +604,10 @@ class WorkerRegistry:
         with self._lock:
             return list(self._workers.values())
 
+    def running_ops(self) -> set[str]:
+        """Operation ids whose worker has not ended yet (an unconfirmed stop keeps its operation here)."""
+        return {w.ctx.op_id for w in self.alive() if not w.done.is_set() and w.ctx.op_id}
+
     def for_run(self, run_id: str) -> list[Worker]:
         return [w for w in self.alive() if w.run_id == run_id]
 
@@ -718,9 +789,9 @@ class ProcessRunner:
                         raise ToolError(text)
                     if kind == "ExtractionError":
                         raise ToolError("extraction_error", reason=text)
-                    if kind == "MemoryError":
+                    if kind == "MemoryError":  # incl. libraries that could not be mapped under the cap (0.5.1)
                         self._reap()
-                        raise ToolError("worker_memory_limit")
+                        raise ToolError("worker_memory_limit", cause=text[:200])
                     raise ToolError("worker_error", detail=f"{kind}: {text}"[:200])
             finally:
                 unregister_process(self)

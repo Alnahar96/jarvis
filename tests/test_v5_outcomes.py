@@ -76,7 +76,9 @@ def test_requested_deliverable_written_and_checked_is_completed(tmp_path: Path) 
     assert verdict == "COMPLETED" and reply["run_state"] == "completed"
     check = next(c for c in detail["checks"] if c.get("source") == "request")
     assert check["met"] is True and check["path"] == "jarvis-output/summary.pdf"
-    assert "pdf file" in check["evidence"] and "written during this task" in check["evidence"]
+    # 0.5.1: the evidence names the parsed structure (was: "pdf file, N bytes"); content is reported separately
+    assert "well-formed PDF" in check["evidence"] and "written during this task" in check["evidence"]
+    assert check["format"]["valid"] is True and check["content"].startswith("not checked")
 
 
 def test_a_file_that_existed_before_the_task_does_not_count_as_the_deliverable(tmp_path: Path) -> None:

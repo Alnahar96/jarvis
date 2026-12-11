@@ -265,6 +265,12 @@ def _database(path: Path) -> dict[str, Any]:
                                      " operations GROUP BY 1",
             "folders_by_access": "SELECT access || CASE WHEN trusted_code = 1 THEN '+trusted_code' ELSE '' END AS k,"
                                  " COUNT(*) AS n FROM authorized_folders GROUP BY 1",
+            # 0.5.1: uncertain effects nothing has settled yet (they make JARVIS ask before touching the same
+            # files/desktop again) and how the others were settled - counts only, no paths
+            "uncertain_open": "SELECT tool AS k, COUNT(*) AS n FROM operations WHERE outcome IN ('partial', 'unknown')"
+                              " AND mutating = 1 AND resolved_by IS NULL GROUP BY tool",
+            "uncertain_settled": "SELECT CASE WHEN resolved_by = 'reconciled' THEN 'reconciled' ELSE 'owner_approved'"
+                                 " END AS k, COUNT(*) AS n FROM operations WHERE resolved_by IS NOT NULL GROUP BY 1",
         }
         for name, sql in queries.items():
             try:
@@ -325,6 +331,9 @@ PROBLEM_HINTS = (
     (lambda r: (r.get("disk") or {}).get("free_gb", 99) < 2, "Less than 2 GB free disk space"),
     (lambda r: ((r.get("database") or {}).get("operations_by_outcome") or {}).get("interrupted:unknown"),
      "Some actions were interrupted with an unknown outcome - check the tasks marked 'uncertain'"),
+    (lambda r: sum(((r.get("database") or {}).get("uncertain_open") or {}).values()),
+     "Some interrupted actions are still unsettled: JARVIS asks before changing the same files or using the "
+     "desktop again - check the result, then approve or reject"),
 )
 
 

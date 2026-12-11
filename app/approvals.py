@@ -92,8 +92,8 @@ class ApprovalService:
                 summary = self._summary(ctx, spec, args, lang, args_json, reason)
             conn.execute(
                 "INSERT INTO pending_actions (id, session_id, request_id, tool, args_json, args_hash,"
-                " summary, lang, status, created_at, expires_at, run_id, preview_json)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)",
+                " summary, lang, status, created_at, expires_at, run_id, preview_json, reason)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)",
                 (
                     approval_id,
                     session_id,
@@ -107,6 +107,7 @@ class ApprovalService:
                     iso(expires),
                     run_id,
                     json.dumps(preview, ensure_ascii=False, default=str) if preview is not None else None,
+                    reason,
                 ),
             )
         public = {"id": approval_id, "summary": summary, "expires_at": iso(expires), "tool": spec.name,
@@ -248,12 +249,13 @@ class ApprovalService:
         op_id = f"op_ap_{row['id']}"
         journal = hub.journal if hub is not None else None
         ctx = OpContext(op_id=op_id, tool=spec.name, run_id=run_id, token=token, journal=journal)
+        ident = self.identity(spec.name, row["args_json"])
         try:
             if spec.automation and hub is not None and hub.stop.latched:
                 raise ToolError("emergency_stop_active")
             if journal is not None:  # 0.5: durable operation record before anything runs
                 journal.start(op_id, run_id=run_id, tool=spec.name, signature=None, mutating=spec.mutating,
-                              approval_id=row["id"])
+                              approval_id=row["id"], identity=ident)
             if hub is not None and hub.workers is not None:
                 with hub.workers.inline(ctx):
                     output = execute_tool(self._db, spec, args, settings=self._settings, clock=self._clock,
@@ -266,15 +268,22 @@ class ApprovalService:
             fault("before_success_record", spec.name)
             if journal is not None:
                 journal.finish(op_id, "succeeded", result=output)
+                if (row.get("reason") or "").startswith("uncertain_"):
+                    self._settle_uncertain(ident, by=op_id, approved_after=row.get("created_at"))
             status, error_code = "ok", None
         except ToolError as exc:
             output, status, error_code = None, "error", exc.code
             if journal is not None:
-                journal.finish(op_id, "cancelled" if exc.code in ("cancelled", "emergency_stop") else "failed",
-                               error_code=exc.code)
                 effects = journal.effects(op_id)
-                if any(e["status"] in ("done", "intent") for e in effects):
-                    error_code = "interrupted_partially_done" if spec.mutating else error_code
+                started = [e for e in effects if e["status"] in ("done", "intent")]
+                # 0.5.1: the uncertainty is recorded on the operation itself (0.5.0 only renamed the error code),
+                # so the resource-bound guard and the outcome see it after a restart too
+                detail = ({"outcome": "unknown" if any(e["status"] == "intent" for e in started) else "partial"}
+                          if (started and spec.mutating) else None)
+                journal.finish(op_id, "cancelled" if exc.code in ("cancelled", "emergency_stop") else "failed",
+                               error_code=exc.code, result=detail)
+                if detail is not None:
+                    error_code = "interrupted_partially_done"
         finally:
             if hub is not None and token is not None:
                 hub.stop.release(token.run_id or "")
@@ -298,6 +307,35 @@ class ApprovalService:
             conn.execute("UPDATE pending_actions SET action_status = ?, result_json = ?, error_code = ? WHERE id = ?",
                          (outcome.action_status, body, outcome.error_code, outcome.approval_id))
 
+    # ------------------------------------------------------------------ operation identity (0.5.1)
+    def identity(self, tool: str, args_json: str | None) -> Any:
+        from .opident import identify
+
+        try:
+            arguments = json.loads(args_json) if args_json else {}
+        except (TypeError, ValueError):
+            arguments = {}
+        guard = getattr(self.hub, "guard", None) if self.hub is not None else None
+        return identify(tool, arguments, spec=self._registry.get(tool), guard=guard)
+
+    def _settle_uncertain(self, ident: Any, *, by: str, approved_after: str | None) -> None:
+        """The owner approved an action shown as "may already have happened" and it completed: the uncertain
+        operations on the same resources that existed when the owner was asked are settled by it."""
+        from .opident import any_overlap, channel_for
+
+        journal = self.hub.journal
+        channel = lambda tool: channel_for(self._registry.get(tool))  # noqa: E731
+        asked = _when(approved_after)
+
+        def known_when_asked(row: dict[str, Any]) -> bool:
+            became = _when(row.get("finished_at"))
+            return asked is None or (became is not None and became <= asked)
+
+        settled = [row["op_id"] for row in journal.open_uncertain()
+                   if known_when_asked(row) and any_overlap(journal.writes_of(row, channel, self.identity),
+                                                            ident.writes)]
+        journal.settle(settled, by)
+
     def run_of(self, approval_id: str) -> str | None:
         with self._db.read() as conn:
             row = conn.execute("SELECT run_id FROM pending_actions WHERE id = ?", (approval_id,)).fetchone()
@@ -316,8 +354,11 @@ class ApprovalService:
                    detail={"approval": outcome.approval_id, "result": outcome.action_status})
         if outcome.status == "approved":
             runs.transition(run_id, "executing", strict=False)
+            ident = self.identity(outcome.tool, row["args_json"]) if row is not None else None
             runs.event(run_id, "tool", tool=outcome.tool, status=outcome.action_status,
-                       detail={"error": outcome.error_code, "verified": verified, "after_approval": True},
+                       detail={"error": outcome.error_code, "verified": verified, "after_approval": True,
+                               "approval": outcome.approval_id, "op": f"op_ap_{outcome.approval_id}",
+                               **(ident.event_detail() if ident is not None else {})},
                        count_action=True)
             if outcome.action_status == "ok":
                 from .engine import artifacts_of
@@ -328,3 +369,15 @@ class ApprovalService:
                     runs.transition(run_id, "verifying", strict=False)
                     runs.event(run_id, "verify", tool=outcome.tool, status="verified" if verified else "not_verified")
                     runs.transition(run_id, "executing", strict=False)
+
+
+def _when(value: str | None) -> float | None:
+    """ISO timestamp -> epoch seconds (formats with Z or +00:00 compare correctly)."""
+    if not value:
+        return None
+    from datetime import datetime
+
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None

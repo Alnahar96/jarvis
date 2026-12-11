@@ -167,6 +167,36 @@ CRITERIA: list[tuple[str, str, str, list[str]]] = [
     ("AC-47", "Core workflow: documents -> search with page citation -> approved summary -> CHECKED deliverable",
      "REAL server process, isolated parser, real PDF (model decisions scripted)",
      ["test_v5_e2e::test_core_workflow"]),
+    # 0.5.1 targeted corrections (independent review)
+    ("AC-48", "Operation-level completion: a failure is settled only by a LATER success of the SAME operation "
+              "(tool + resources / normalized arguments); an earlier success never settles a later uncertain "
+              "operation", "automated (AI mocked)", ["test_v51_operations::test_success_on_file_b",
+                                                     "test_v51_operations::test_a_later_retry",
+                                                     "test_v51_operations::test_chronology",
+                                                     "test_v51_operations::test_settles_compares",
+                                                     "test_v51_operations::test_grammar_command",
+                                                     "test_v51_operations::test_an_earlier_success",
+                                                     "test_v51_operations::test_a_later_success_on_another"]),
+    ("AC-49", "Deliverables parsed and structurally validated (PDF, DOCX/XLSX/PPTX package structure, JSON, ZIP); "
+              "format reported apart from content; unverifiable criteria never counted as met",
+     "real files, real parsers in the isolated worker", ["test_v51_validation::"]),
+    ("AC-50", "Uncertain effects bound to the affected resources: an equivalent change by another tool or argument "
+              "spelling needs reconciliation or a fresh approval; also after a real crash",
+     "automated + REAL server process (os._exit)", ["test_v51_operations::test_an_equivalent",
+                                                    "test_v51_operations::test_the_same_operation",
+                                                    "test_v51_operations::test_a_folder_level",
+                                                    "test_v51_operations::test_uncertainty_from",
+                                                    "test_v51_operations::test_explicit_reconciliation",
+                                                    "test_v51_operations::test_a_fresh_approval",
+                                                    "test_v51_operations::test_an_operation_recorded_by_050",
+                                                    "test_v51_operations::test_an_approved_050",
+                                                    "test_v51_e2e::"]),
+    ("AC-51", "Isolated worker memory limit: budget independent of the interpreter's startup mappings; memory "
+              "exhaustion while a library loads reported as worker_memory_limit (root cause of the review's "
+              "worker_error)", "real child processes (Linux RLIMIT_AS)",
+     ["test_v5_cancellation::test_isolated_worker_memory_cap",
+      "test_v5_cancellation::test_memory_exhaustion_while_a_library_loads",
+      "test_v5_cancellation::test_memory_budget_does_not_depend"]),
 ]
 
 MANUAL = [
@@ -228,7 +258,7 @@ def main() -> int:
                           encoding="utf-8", errors="replace", check=False)
     demo_ok = demo.returncode == 0
 
-    print("\nMilestones 0.2 + 0.3 + 0.4 + 0.5 acceptance checklist")
+    print("\nMilestones 0.2 + 0.3 + 0.4 + 0.5 + 0.5.1 acceptance checklist")
     print("=" * 78)
     failed = 0
     for cid, description, kind, selectors in CRITERIA:

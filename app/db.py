@@ -464,6 +464,15 @@ MIGRATIONS: list[str | Callable[[sqlite3.Connection], None]] = [
     _migration_v5,
     # v6 - 0.5: 'stopping' state, run outcomes, operation identifiers and side-effect write-ahead log
     _migration_v6,
+    # v7 - release 0.5.1: operation identity (affected resources, normalized arguments), how an uncertain
+    # operation was settled, and why an approval was requested (fresh authorization after an interruption)
+    """
+    ALTER TABLE operations ADD COLUMN identity TEXT;
+    ALTER TABLE operations ADD COLUMN resources_json TEXT;
+    ALTER TABLE operations ADD COLUMN resolved_by TEXT;
+    ALTER TABLE pending_actions ADD COLUMN reason TEXT;
+    CREATE INDEX idx_operations_outcome ON operations(outcome)
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

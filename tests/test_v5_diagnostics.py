@@ -42,7 +42,9 @@ def test_export_contains_no_secrets_and_no_private_data(tmp_path: Path) -> None:
         assert value.lower() not in blob.lower(), f"leaked: {value!r}"
     report = json.loads(zipfile.ZipFile(path).read("report.json"))
     assert report["settings"]["gemini_api_key"] == "set" and report["settings"]["openai_api_key"] == "set"
-    assert report["database"]["schema_version"] == 6 and report["database"]["quick_check"] == "ok"
+    from app.db import SCHEMA_VERSION  # 0.5.1: v7 (was the literal 6)
+
+    assert report["database"]["schema_version"] == SCHEMA_VERSION and report["database"]["quick_check"] == "ok"
     assert report["database"]["documents_count"] >= 1  # counts, not names
     assert "<FOLDER-" in blob or "[REDACTED]" in blob  # the log line is kept, sanitized
     assert "Traceback: ok" in blob

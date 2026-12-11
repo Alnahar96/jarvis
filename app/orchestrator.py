@@ -57,7 +57,7 @@ from .providers.base import (
 from .providers.manager import ProviderManager
 from .tools.executor import execute_tool
 from .tools.registry import ToolError, ToolRegistry
-from .util import Clock
+from .util import Clock, iso
 
 log = logging.getLogger("jarvis.orchestrator")
 
@@ -549,6 +549,7 @@ class Orchestrator:
                     ("error", "interrupted_unknown_outcome")  # a 0.4 checkpoint without operation ids
                 if not op_ids:
                     loop.uncertain[sig] = "unknown"
+                    self._record_legacy_uncertain(run_id, loop, i, name, arguments)
             elif op["status"] == "succeeded":
                 status, code = "ok", None
                 output = json.loads(op["result_json"]) if op["result_json"] else None
@@ -583,7 +584,8 @@ class Orchestrator:
                                       output=output, error_code=code))
             op_key = op_ids[i] if i < len(op_ids) else None
             if run_id and self.hub is not None and not self._has_tool_event(run_id, op_key):
-                detail = {"round": loop.round_no, "after_restart": True, "op": op_key}
+                detail = {"round": loop.round_no, "after_restart": True, "op": op_key,
+                          **self._identify(name, arguments, self.registry.get(name)).event_detail()}
                 if code:
                     detail["error"] = code
                 if isinstance(output, dict) and output.get("verified") is not None:
@@ -603,6 +605,62 @@ class Orchestrator:
         else:
             loop.notes.append("The application was restarted. Calls that had finished keep their results; calls "
                               "that never started were not executed.")
+
+    # ------------------------------------------------------------------ operation identity (0.5.1)
+    def _identify(self, name: Any, arguments: Any, spec: Any) -> Any:
+        from .opident import identify
+
+        guard = getattr(self.hub, "guard", None) if self.hub is not None else None
+        return identify(name, arguments, spec=spec, guard=guard)
+
+    def _channel(self, tool: str) -> str | None:
+        from .opident import channel_for
+
+        return channel_for(self.registry.get(tool))
+
+    def _uncertain_guard(self, spec: Any, ident: Any) -> str | None:
+        """Reason to force a fresh approval, or None. An earlier operation whose effect is uncertain (crash,
+        partial batch, unconfirmed stop - in any run) blocks every changing call that touches a resource it may
+        have changed, whatever tool or arguments the model uses now. The real state is checked again first
+        (explicit reconciliation); only what is still unknown needs the owner."""
+        from .opident import CHANNELS, any_overlap
+
+        journal = self.hub.journal if self.hub is not None else None
+        if journal is None or spec is None or not spec.mutating or not ident.writes:
+            return None
+        reason = None
+        running = self.hub.workers.running_ops() if self.hub.workers is not None else set()
+        approvals = self.approvals
+        for row in journal.open_uncertain():
+            if not any_overlap(journal.writes_of(row, self._channel, approvals.identity), ident.writes):
+                continue
+            prior = self.registry.get(row["tool"])
+            if journal.rereconcile(row, bool(prior is not None and prior.transactional), running):
+                continue  # the real state is known now: nothing uncertain is being repeated
+            if row.get("identity") and row["identity"] == ident.key:
+                return "uncertain_repeat"  # the very same operation again
+            if CHANNELS["desktop"] in ident.writes and spec.category == "desktop":
+                reason = reason or "uncertain_desktop"  # the screen may not be in the state the model assumes
+            else:
+                reason = "uncertain_resource"  # an equivalent change by other means (other tool / arguments)
+        return reason
+
+    def _record_legacy_uncertain(self, run_id: str | None, loop: LoopState, index: int, name: str,
+                                 arguments: dict[str, Any]) -> None:
+        """A 0.4 checkpoint had no operation ids: make its uncertain call a journal record, so the same
+        resource-bound protection and outcome rules apply to it."""
+        journal = self.hub.journal if self.hub is not None else None
+        spec = self.registry.get(name)
+        if journal is None or spec is None or not run_id:
+            return
+        op_id = f"op_legacy_{run_id[-12:]}_{loop.round_no}_{index}"
+        journal.start(op_id, run_id=run_id, tool=name, signature=None, mutating=spec.mutating,
+                      identity=self._identify(name, arguments, spec))
+        with self.db.transaction() as conn:
+            conn.execute("UPDATE operations SET status = 'interrupted', outcome = 'unknown', finished_at = ?,"
+                         " reconciliation_json = ? WHERE op_id = ? AND status = 'started'",
+                         (iso(self.clock()), json.dumps({"reason": "0.4 checkpoint without operation records"}),
+                          op_id))
 
     def _has_tool_event(self, run_id: str, op_id: str | None) -> bool:
         if not op_id:
@@ -668,7 +726,7 @@ class Orchestrator:
             except (ValueError, KeyError, TypeError):
                 state = None
         parsed = parse_command(row.get("goal") or "")
-        grammar = [name for name, _ in parsed.calls] if parsed.calls else None
+        grammar = [(name, args) for name, args in parsed.calls] if parsed.calls else None
         def strong(tool: str) -> bool:
             spec = self.registry.get(tool)
             return bool(spec is not None and spec.transactional)
@@ -990,6 +1048,7 @@ class Orchestrator:
                 name = call.name if isinstance(call.name, str) else ""
                 spec = self.registry.get(name) if name else None
                 sig = signature(name, call.arguments)
+                ident = self._identify(name, call.arguments, spec)
                 seen = loop.seen.get(sig, {})
                 repeat_cap = 1 if (spec is not None and spec.mutating) else settings.engine_repeat_limit
                 if index >= settings.max_calls_per_round:
@@ -1010,15 +1069,14 @@ class Orchestrator:
                 elif persistent and name == "update_plan" and loop.replans >= settings.engine_max_replans:
                     record = self._deny(call, round_no, "replan_limit", request_id, config.agent)
                 else:
-                    force = None
-                    if spec is not None and spec.mutating and sig in loop.uncertain:
-                        force = "uncertain_repeat"      # may already have happened: fresh approval required
-                    elif spec is not None and spec.mutating and loop.uncertain_desktop and spec.category == "desktop":
-                        force = "uncertain_desktop"     # the screen may not be in the state the model assumes
+                    # 0.5.1: bound to the affected resources, not to one argument spelling or one tool - a
+                    # changing call that touches anything an uncertain effect may have changed needs explicit
+                    # reconciliation or a fresh approval (journal of every run, persisted across restarts)
+                    force = await asyncio.to_thread(self._uncertain_guard, spec, ident)
                     record = await self._handle_call(call, round_no, index, session_id, request_id,
                                                      idempotency_key, turn, lang, config.agent, run_id=run_id,
                                                      cancel=cancel, op_id=op_ids[index], force_confirm=force,
-                                                     signature=sig)
+                                                     signature=sig, identity=ident)
                     if record.status == "ok" and force is not None:
                         loop.uncertain.pop(sig, None)
                 if record.status == "error" and isinstance(record.result, dict) and \
@@ -1032,7 +1090,7 @@ class Orchestrator:
                     for path in found:
                         if path not in engine.artifacts:
                             engine.artifacts.append(path)
-                self._timeline(run_id, record, found)
+                self._timeline(run_id, record, found, ident)
                 entry = loop.seen.setdefault(sig, {"ok": 0, "failed": 0})
                 if record.status == "ok":
                     entry["ok"] += 1
@@ -1189,11 +1247,14 @@ class Orchestrator:
             row = conn.execute("SELECT action_count FROM runs WHERE id = ?", (run_id,)).fetchone()
         return int(row["action_count"]) if row else 0
 
-    def _timeline(self, run_id: str | None, record: ActionRecord, artifacts: list[str] | None = None) -> None:
+    def _timeline(self, run_id: str | None, record: ActionRecord, artifacts: list[str] | None = None,
+                  ident: Any = None) -> None:
         if not run_id or self.hub is None:
             return
         runs = self.hub.runs
         detail: dict[str, Any] = {"round": record.round}
+        if ident is not None:  # 0.5.1: which operation this was (digests), for operation-level outcome matching
+            detail.update(ident.event_detail())
         if record.op_id:
             detail["op"] = record.op_id
         if record.error_code:
@@ -1230,6 +1291,7 @@ class Orchestrator:
         op_id: str | None = None,
         force_confirm: str | None = None,
         signature: str | None = None,
+        identity: Any = None,
     ) -> ActionRecord:
         verdict = evaluate(call.name, call.arguments, self.registry, turn)
         if verdict.decision is Decision.DENY:
@@ -1260,7 +1322,8 @@ class Orchestrator:
         workers = hub.workers if hub is not None else None
         op_id = op_id or "op_" + uuid.uuid4().hex[:16]
         if journal is not None:
-            journal.start(op_id, run_id=run_id, tool=spec.name, signature=signature, mutating=spec.mutating)
+            journal.start(op_id, run_id=run_id, tool=spec.name, signature=signature, mutating=spec.mutating,
+                          identity=identity)
         key = None
         if spec.mutating and idempotency_key:
             key = f"{idempotency_key}:{agent or 'main'}:{round_no}:{index}"

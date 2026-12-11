@@ -136,6 +136,8 @@ class Settings(BaseSettings):
     max_calls_per_round: int = Field(default=4, ge=1, le=8)
     # 0.5 execution lifecycle: how long a cancel/timeout waits for a worker to really end before reporting
     # "stop requested, still running"; memory cap of the child process used for hard-cancellable work.
+    # 0.5.1: the cap is a budget ON TOP of what the bare interpreter maps at startup (Linux), so it means the same
+    # on every machine; Windows: no cap for this worker (documented limitation).
     cancel_grace_s: float = Field(default=3.0, ge=0.1, le=60.0)
     isolated_memory_mb: int = Field(default=1024, ge=128, le=8192)
     isolated_idle_s: float = Field(default=600.0, ge=5.0, le=86_400.0)  # light profile: 60 s
