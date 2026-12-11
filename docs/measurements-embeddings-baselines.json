@@ -1,0 +1,58 @@
+{
+  "machine": "Linux 6.18.44-fc-v1523 / x86_64",
+  "documents": 24,
+  "queries": 24,
+  "ai_query_translation": "not used (measured separately from the model)",
+  "results": {
+    "keyword": {
+      "any_language": {
+        "recall@1": 0.583,
+        "recall@3": 0.708,
+        "recall@5": 0.708,
+        "mrr": 0.639
+      },
+      "cross_language": {
+        "recall@1": 0.0,
+        "recall@3": 0.083,
+        "recall@5": 0.125,
+        "mrr": 0.043
+      },
+      "latency_ms_median": 1.9,
+      "queries_without_any_hit": 3
+    },
+    "character": {
+      "any_language": {
+        "recall@1": 0.375,
+        "recall@3": 0.458,
+        "recall@5": 0.458,
+        "mrr": 0.417
+      },
+      "cross_language": {
+        "recall@1": 0.0,
+        "recall@3": 0.0,
+        "recall@5": 0.0,
+        "mrr": 0.0
+      },
+      "latency_ms_median": 1.6,
+      "queries_without_any_hit": 7
+    },
+    "hybrid": {
+      "any_language": {
+        "recall@1": 0.542,
+        "recall@3": 0.708,
+        "recall@5": 0.708,
+        "mrr": 0.618
+      },
+      "cross_language": {
+        "recall@1": 0.0,
+        "recall@3": 0.083,
+        "recall@5": 0.125,
+        "mrr": 0.043
+      },
+      "latency_ms_median": 1.7,
+      "queries_without_any_hit": 2
+    }
+  },
+  "semantic_retrieval_verified": false,
+  "note": "semantic_retrieval_verified is true only when the real model ran here and found a relevant document in another language within the top 5 for at least 80% of the queries"
+}

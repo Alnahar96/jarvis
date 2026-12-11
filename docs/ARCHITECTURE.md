@@ -1,8 +1,9 @@
-# Architecture (0.4)
+# Architecture (0.5)
 
 A local modular monolith: one Python process (FastAPI + uvicorn) bound to `127.0.0.1`, SQLite (WAL) for all state,
-a static ES-module UI, optional helper processes (Tesseract, Playwright/Edge, the sandboxed test runner, the STOP
-overlay). No Docker, no vector database, no GPU, no background jobs.
+a static ES-module UI, optional helper processes (the isolated document-parsing worker, Tesseract, Playwright/Edge,
+the test runner when enabled, the STOP overlay). No Docker, no vector database, no GPU. The only background job is
+re-indexing of folders marked "watch".
 
 ## Components
 ```mermaid
@@ -98,15 +99,49 @@ stateDiagram-v2
   executing --> paused: pause / deadline / limit / restart
   awaiting_approval --> paused
   paused --> executing: Continue
-  executing --> completed
-  executing --> failed: repeated failures / run budget / errors
-  pending --> cancelled
-  executing --> cancelled: STOP / cancel
-  paused --> cancelled
+  executing --> completed: outcome COMPLETED (checked)
+  executing --> failed: outcome PARTIALLY_COMPLETED / FAILED / BLOCKED / UNKNOWN_OUTCOME
+  executing --> stopping: STOP / cancel (requested)
+  awaiting_approval --> stopping
+  paused --> stopping
+  stopping --> cancelled: every worker really ended (confirmed)
   completed --> [*]
   failed --> [*]
   cancelled --> [*]
 ```
+
+The lifecycle state says whether a run is still going; the separate **outcome** (0.5, `app/outcome.py`) says
+whether the owner's objective was achieved. It is decided from evidence JARVIS checks itself: deliverables named in
+the request or declared in the plan (authorized folder, exists, format, written by this run according to the effect
+log), structured acceptance criteria, explicit commands, open plan steps and unresolved failures, rejections or
+expiries. Uncertain effects give UNKNOWN_OUTCOME; owner/permission gates give BLOCKED.
+
+## Execution lifecycle (0.5, `app/execution.py`)
+```mermaid
+sequenceDiagram
+  participant E as Engine (run_loop)
+  participant J as OperationJournal (SQLite)
+  participant W as WorkerRegistry (thread)
+  participant G as perform() effect gate
+  participant D as Disk / desktop / browser
+  E->>J: checkpoint round with op_ids (runs.engine_json)
+  E->>J: operations: op started
+  E->>W: run tool (OpContext: op_id, token, revoked)
+  W->>G: perform(kind, intent, fn)
+  G->>G: refuse if cancellation requested (log "blocked")
+  G->>J: effect_log: intent (target, expected SHA-256, previous SHA-256)
+  G->>D: one atomic step (rename / send2trash / input)
+  G->>J: effect_log: done
+  W-->>E: result
+  E->>J: operations: succeeded (DB tools: same transaction as their change)
+  Note over E,J: crash anywhere: at startup every "started" operation is reconciled against the disk (done /<br/>not_done / partial / unknown); interrupted approvals get their real outcome; repeating anything<br/>uncertain needs a fresh approval
+```
+- **Cancel / STOP** - phase 1 (requested): tokens cancelled, OpContexts revoked (the gate refuses new effects),
+  registered child processes killed (tree). Phase 2 (confirmed): the worker thread has ended and its processes are
+  reaped; only then `stopping -> cancelled`. A worker that outlives `JARVIS_CANCEL_GRACE_S` is reported as still
+  running (`/api/workers`).
+- **Hard cancellation** - work that can block in third-party code runs in `python -m app.isolated_worker` (document
+  parsing; JSON-lines protocol, memory cap, idle exit); test runs are separate processes too. Both are killed for real.
 
 ## Knowledge system (0.4)
 ```mermaid
@@ -163,6 +198,19 @@ flowchart TB
   local; the model gets compact results, never whole documents (budget `JARVIS_DOC_CONTEXT_MAX_CHARS`).
 - **Platform split**: `desktop/base.py` defines the interface; `windows.py` (ctypes + pywinauto) is the real backend,
   `mock.py` the simulation used by tests and demos.
+
+## Module map (new in 0.5)
+| Module | Purpose |
+|---|---|
+| `app/execution.py` | operations journal, effect log + reconciliation, effect gate, worker registry, process runner, fault injection (tests) |
+| `app/isolated_worker.py` | child process for hard-cancellable work (JSON lines) |
+| `app/outcome.py` | objective-level outcome assessment |
+| `app/api_setup.py`, `app/static/setup.*` | browser setup page |
+| `app/diagnose.py` | sanitized diagnostics zip |
+| `app/config.py` (`PROFILES`, `feature_*`) | light/standard profiles, optional features |
+| `tests/e2e_harness.py` | real-process test harness and Ollama-API model server |
+| `scripts/db_check.py`, `measure.py`, `verify_embeddings.py`, `embedding_model.py` | database, performance, retrieval benchmark, offline model |
+| `.github/workflows/ci.yml` | Windows/Linux CI, optional embeddings job |
 
 ## Module map (new in 0.4)
 | Module | Purpose |

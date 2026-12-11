@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import os
 import re
-import sys
 import threading
 import time
 from dataclasses import replace
@@ -20,7 +19,6 @@ from pathlib import Path
 import pytest
 
 from app.execution import ProcessRunner
-from app.files.manage import Op
 from app.permissions.cancel import CancelToken
 from app.tool_errors import ToolError
 from tests.v3helpers import V3, Script, call, text

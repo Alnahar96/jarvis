@@ -1,64 +1,66 @@
-# Project status — release 0.4.0 (2026-12-10)
+# Project status - release 0.5.0 (2026-12-11)
 
-**Milestone 0.4 (persistent, context-aware desktop assistant) is implemented.** Everything that could run in the
-Linux build workspace was run; everything else is labelled. Nothing on Windows, no live AI service and no live web
-search has been verified yet.
+**Classification: not production-ready.** 0.5 fixes the five findings of the independent v0.4.0 audit and the twelve
+reliability requirements (details, evidence and remaining limits per item: [AUDIT_RESPONSE.md](AUDIT_RESPONSE.md)).
+Everything that could run in the Linux build workspace was run, much of it against a real `python -m app` process
+that was killed hard and restarted. **Nothing has run on Windows, no live AI model and no real embedding model has
+been called.**
 
-## Verified results (executed 2026-12-10, real output)
+## Verified results (executed 2026-12-11, real output)
 | Check | Command | Result |
 |---|---|---|
-| Automated tests | `python -m pytest -q` | **473 passed, 0 failed, 2 skipped** (opt-in live tests) |
-| Acceptance | `python scripts/acceptance.py` | AC-01 … AC-35 VERIFIED (evidence type per criterion) |
-| Live process demo | `python scripts/demo.py` | 26/26 (start, chat, files, STOP, timeline, restart) |
-| Browser UI | `python scripts/ui_check.py` | 12/12 (approval → continuation, report, pause → Continue, per-tool rules, Arabic RTL, phone) |
-| Static check | `ruff --select F,E9,B006,B008` | clean (incl. the untested Windows modules) |
-| Cold start / memory | `python -m app` | 0.56 s to healthy; RSS 65 MB |
-| Fake-mode latency incl. HTTP | demo | median 59 ms, p95 78 ms (n = 15) |
-| Database upgrade | v4 database with runs/events → v5 | all rows and timeline events kept, foreign keys intact |
+| Automated tests | `python -m pytest -q -p no:cacheprovider` | **535 passed, 0 failed, 2 skipped** (opt-in live tests) |
+| Acceptance | `python scripts/acceptance.py` | AC-01 ... AC-47 VERIFIED |
+| Browser UI incl. setup wizard | `python scripts/ui_check.py` | 19/19 |
+| Database operations | `python scripts/db_check.py` | 4/4 (fresh, 0.3 upgrade with data, concurrency, killed writer) |
+| Live process demo | `python scripts/demo.py` | 26/26; latency median 58 ms, p95 109 ms |
+| Light profile, 300 documents | `python scripts/measure.py --idle-check` | 0.53 s start, 59 MB idle, 91 MB after work, worker freed when idle |
+| Retrieval baselines | `python scripts/verify_embeddings.py --no-dense` | no cross-language retrieval without the model (Recall@5 0.125 / 0.0) |
+| Static checks | `ruff`, `actionlint` | clean (the CI workflow itself has not run) |
 
 ## Capability status
-Labels: **Real** = verified with real execution · **Sim** = verified through automated simulation or mocked AI ·
-**Untested** = implemented, not executed (Windows) · **Blocked** = needs network/credentials/hardware ·
-**Not impl.** = not implemented. Details per capability: [TEST_REPORT.md](TEST_REPORT.md).
+Labels: **Real-P** = verified against a real server process (hard kills, HTTP) · **Real** = verified with real
+execution · **Sim** = automated with mocked AI or simulated parts · **Untested** = implemented, never executed
+(Windows) · **Not verified** = tooling ready, decisive measurement blocked · **Blocked** = needs credentials/hardware.
 
-| Phase | Capability | Label |
+| Area | Capability | Label |
 |---|---|---|
-| 1 Engine | plan, tools, approvals, **automatic continuation**, replanning, loop protection, budgets, reports | Sim (AI mocked; engine, DB, tools real) |
-| 1 Engine | persistent state, pause/resume, timeouts, **restart recovery** | Sim (real DB + process state, AI mocked) |
-| 1 Engine | quality of a real model's plans | Blocked (needs key; MAN-15) |
-| 2 Windows | apps, windows, UI Automation, menus, dialogs, Explorer, input, clipboard, volume, STOP overlay | Untested (logic Sim; W-checks ready) |
-| 2 Windows | screenshot analysis | Real on Linux/X11 + OCR; Windows Untested |
-| 2 Windows | browser navigation/interaction | Real (Playwright + Chrome); Edge channel Untested |
-| 3 Knowledge | recursive indexing, watcher, incremental updates, deletion detection, chunks + metadata | Real |
-| 3 Knowledge | hybrid keyword + semantic search (RRF), citations with pages, duplicates, local summaries, comparison | Real |
-| 3 Knowledge | cross-language retrieval via model translations | Sim |
-| 3 Knowledge | multilingual embeddings (local model) | Implemented; model download Blocked here; Sim |
-| 4 Research | extraction, dates, source checks, PDF discovery/analysis, reports PDF/DOCX with links | Real parsing/generation; web Sim |
-| 4 Research | real internet search | Blocked (network / key) |
-| 5 Workflows | 1-7 (study report, project fix, cited report, reversible organize, app workflow, screenshot error, resume after restart) | Sim end to end (AI mocked, desktop simulated) |
-| 6 Security | least privilege, deny by default, per-folder/per-tool rules, redaction, injection defences, previews, undo, audit, budgets, network lists | Real |
-| 6 Security | isolated code execution | Real on Linux; Windows Untested (Python-level network guard is **not** an OS boundary) |
-| 7 Setup | install.ps1, start.ps1, stop.ps1, configure.ps1, diagnose.ps1 | Untested (not executed) |
-| 7 Setup | setup wizard, API key configuration, diagnostics, dependency checks | Real (Python) |
-| 7 Setup | optional local AI (Ollama) | Sim (HTTP mocked) |
-| – | real speech recognition / voices | Blocked (no microphone; unchanged since 0.2) |
+| Engine | approval continuation from persisted state across a restart | Real-P (AI decisions mocked) |
+| Engine | crash recovery with side effects, no blind repeats | Real-P (files reconciled; desktop/browser = unknown -> fresh approval) |
+| Engine | objective-level outcomes (completed / partial / failed / blocked / cancelled / unknown) | Sim (AI mocked; checks real) |
+| Engine | cancellation requested vs confirmed, no effects after cancel, hard kill of child processes | Real (Linux) |
+| Engine | robustness against malformed, hostile, hanging model output | Real-P + seeded random |
+| Engine | quality of a real model's plans | Blocked (MAN-15) |
+| Security | code execution off by default; trusted-only, labelled not isolated | Real (Linux); Windows Job Object Untested |
+| Security | permissions, approvals, injection defences, redaction, audit, budgets, domain lists | Real |
+| Knowledge | indexing (isolated parser), watcher, hybrid keyword/character search, citations, summaries | Real |
+| Knowledge | multilingual semantic retrieval (real model) | **Not verified** (download blocked; MAN-19) |
+| Research | parsing, dates, source checks, PDF/DOCX with links | Real; live web search Blocked |
+| Windows | desktop automation, overlay, Explorer, Edge channel, screenshots | Untested (W-03 ... W-13) |
+| Setup | browser setup wizard (AI, microphone, folders, desktop check) | Real in headless Chrome (fake mic); Windows/real mic Untested |
+| Setup | install/start/stop/configure/diagnose.ps1 | Untested (first execution = CI or MAN-13) |
+| Setup | Windows GitHub Actions CI | Written + linted, never run (MAN-18) |
+| Setup | sanitized diagnostics zip | Real (planted data); Windows facts Untested |
+| Performance | light profile, lazy loading, feature switches | Real on Linux; laptop numbers via W-16 |
+| Voice | real speech | Blocked (no microphone; unchanged since 0.2) |
 
 ## Blockers (need the owner)
-1. Run on Windows: `install.ps1` (MAN-13) and `scripts\windows_acceptance.py` (MAN-14); send the report file.
-2. A Gemini key for MAN-01/11/12/15 (free tier; never paste it into chat - the setup wizard asks for it hidden).
-3. Optional: Ollama (MAN-16), multilingual model (MAN-17).
-Full list: [LIMITATIONS.md](LIMITATIONS.md).
+1. **Run on Windows**: push to GitHub (CI, MAN-18) and/or on the laptop `install.ps1` -> `start.ps1` -> setup page ->
+   `scripts\windows_acceptance.py` (W-01 ... W-16). Send the reports.
+2. **Real model**: a Gemini key entered in the setup page (never in chat), one multi-step task (MAN-15).
+3. **Real embeddings**: CI job `embeddings`, or allow `huggingface.co` for this workspace, or
+   `embedding_model.py fetch` on any PC with internet + `install` on the laptop (MAN-19).
 
-## Exact commands
+## Exact commands (Windows)
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\install.ps1 -Dev      # -Dev adds pytest for the checks below
-powershell -ExecutionPolicy Bypass -File .\start.ps1
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Dev
+powershell -ExecutionPolicy Bypass -File .\start.ps1          # setup page opens
 .venv\Scripts\python scripts\windows_acceptance.py
 .venv\Scripts\python scripts\acceptance.py
-powershell -ExecutionPolicy Bypass -File .\diagnose.ps1
+powershell -ExecutionPolicy Bypass -File .\diagnose.ps1       # sanitized zip in data\
 ```
 
 ## Next three tasks (after the owner's Windows results)
-1. Fix whatever MAN-13/MAN-14 reveal (scripts, desktop backend, overlay, Edge, OCR on Windows).
-2. Tune the engine with a real model (MAN-15): plan quality, continuation wording, limits for a low-end laptop.
-3. Only with approval: next capabilities (e.g. calendar/e-mail read-only connectors, scheduled tasks).
+1. Fix what the Windows CI run and W-01 ... W-16 reveal.
+2. Measure real multilingual retrieval; keep or drop the dense model based on the numbers.
+3. Tune outcomes and limits with a real model (how often plans/criteria are declared; nudge wording).

@@ -1,31 +1,40 @@
-# Windows setup (0.4)
+# Windows setup (0.5)
 
 Built and tested in a Linux workspace. **Not yet run on Windows**: the PowerShell scripts, the Windows desktop
-backend, the STOP overlay, Windows OCR, the Edge channel and the Windows sandbox limits are implemented but untested
-(PowerShell could not be installed in the build workspace). Please run the checks in section 5 and send the report.
+backend, the STOP overlay, Windows OCR, the Edge channel, Job Object limits and process-tree kills are implemented but
+untested (PowerShell could not be installed in the build workspace). The fastest first real run is the GitHub
+Actions workflow (section 6); on the laptop, run the checks in section 5 and send the report.
 
 ## 1. Install (about 5-10 minutes, no administrator rights)
 1. Install **Python 3.12** for your user if `py -3.12 --version` fails:
    `winget install -e --id Python.Python.3.12 --scope user` (or python.org, tick *Add python.exe to PATH*).
-2. Unzip `jarvis-0.4.0.zip`, e.g. to `C:\Users\<you>\JARVIS` (a folder you own; not `Program Files`).
+2. Unzip `jarvis-0.5.0.zip`, e.g. to `C:\Users\<you>\JARVIS` (a folder you own; not `Program Files`).
 3. Open **PowerShell** in that folder (File Explorer → address bar → `powershell` → Enter) and run:
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\install.ps1
    ```
    `-ExecutionPolicy Bypass` applies to this one command only; nothing on the system is changed.
    Options: `-Embeddings` (multilingual search model support), `-Shortcut` (Start-menu entry), `-Dev` (tests),
-   `-Voice` (local Whisper).
+   `-Voice` (local Whisper), `-NonInteractive` (asks nothing - for scripted installs/CI), `-ConsoleWizard` (the old
+   setup questions in the console instead of the browser page).
 
 What `install.ps1` does: checks Windows, Python 3.12, free disk space and Edge; creates `.venv` in the folder;
 installs the pinned dependencies (`constraints.txt`); offers Tesseract via winget (optional, the installer may ask
 Windows for permission - tick **German** and **Arabic** under *Additional language data*); creates your private
-`.env`; runs the **setup wizard**; runs `scripts\check_env.py`.
+`.env` (light profile, code execution off); runs `scripts\check_env.py`.
 
-### The setup wizard (`configure.ps1` re-runs it)
-Asks in English, German or Arabic for: AI provider (offline / Gemini free tier / Ollama local / OpenAI paid with a
-daily limit), the API key (hidden input, stored only in `.env`, never shown again), an optional contact for the
-Wikipedia User-Agent, multilingual search (if installed), a first folder (read-only; optional "watch for changes"),
-and an optional connection test. Never paste keys into the chat.
+### The setup page (0.5)
+`start.ps1` opens **http://127.0.0.1:8000/setup** until setup is finished (later: the banner in the main page, or
+open `/setup` yourself). In English, German or Arabic:
+1. **AI** - Google Gemini free tier (paste the key into the page - never into a chat; it is saved only in `.env` and
+   tested right away), Ollama on this computer (shows the installed models and suggests small ones for a laptop), or
+   no AI for now.
+2. **Microphone** - a 4-second level test in the browser; nothing is recorded or sent.
+3. **Folders** - add the folders JARVIS may use (read-only is safest); Documents/Desktop/Downloads are suggested.
+4. **Computer** - checks that Windows UI Automation sees your windows; "Try it" opens Notepad once.
+5. **Finish** - also offers the diagnostic report.
+
+`configure.ps1` still runs the console questions if you prefer them.
 
 ## 2. Start, stop, diagnose
 | Action | Command | Notes |
@@ -34,10 +43,11 @@ and an optional connection test. Never paste keys into the chat.
 | Start with visible log | `.\start.ps1 -Foreground` | Ctrl+C stops |
 | Stop | `powershell -ExecutionPolicy Bypass -File .\stop.ps1` | stops only this installation's process tree |
 | Settings | `.\configure.ps1` | AI provider, key, folder |
-| Problems | `.\diagnose.ps1` | writes `data\diagnostics-*.txt` (no keys) |
+| Problems | `.\diagnose.ps1` | writes `data\diagnostics-*.zip`: report, summary with problems and fixes, log tail - no keys, user/computer names, paths, document names or contents |
 
-Running tasks survive a stop: after the next start they show **Paused (interrupted by a restart)** in the timeline
-with a **Continue** button.
+Running tasks survive a stop or crash: after the next start they show **Paused (interrupted by a restart)** with a
+**Continue** button. JARVIS first checks what really happened to the interrupted actions (files are checked on disk)
+and never repeats a finished change; anything it cannot check needs your approval again.
 
 ## 3. Optional components
 | Component | Install | Check |
@@ -46,16 +56,19 @@ with a **Continue** button.
 | Windows OCR (alternative) | `JARVIS_OCR_ENGINE=windows` + `pip install winrt-runtime winrt-Windows.Media.Ocr winrt-Windows.Globalization winrt-Windows.Graphics.Imaging winrt-Windows.Storage.Streams` and Windows language packs | untested - prefer Tesseract |
 | Browser | nothing: JARVIS uses Microsoft Edge with its own profile (`data\browser-profile`) | `check_env.py` browser line |
 | Desktop control | included (`windows` extra). DESKTOP_CONTROL is **off** until you set it to *ask* in Permissions | Computer dialog: backend `windows` |
-| Multilingual search | `install.ps1 -Embeddings`, then `JARVIS_EMBEDDINGS=local` (wizard asks). The model (a few hundred MB) downloads once on first use | Files → search an Arabic word, find a German document |
-| Local AI (Ollama) | install Ollama from ollama.com, `ollama pull <model>` (a 3-4B model for a low-end laptop), wizard → 3 | Settings → AI provider → ollama → Test |
+| Multilingual search | `install.ps1 -Embeddings`, then `JARVIS_EMBEDDINGS=local`. The model (about 220 MB) downloads once; offline install: [EMBEDDINGS.md](EMBEDDINGS.md). **Not yet verified** | `scripts\verify_embeddings.py` |
+| Local AI (Ollama) | install Ollama from ollama.com, `ollama pull qwen2.5:3b` (or another 3-4B model), then choose it on the setup page | the page tests it |
+| Running project tests | off by default; `JARVIS_CODE_EXECUTION=trusted_only` and mark the folder "trusted code" in Files. NOT isolated | approval card says so |
 
 Folder access: nothing is readable until you add a folder (**Files → Add folder**). JARVIS refuses drive roots,
 `C:\Windows`, `Program Files`, your whole profile and AppData (except `AppData\Local\Temp`).
 
-## 4. Upgrading from 0.1 / 0.2 / 0.3
-Stop JARVIS, back up `data\`, unzip 0.4 over a copy of the old folder (keep `.env` and `data\`), run `install.ps1`
-again. Database migrations v2-v5 run automatically and keep all tasks, notes, memories, folders and runs
-(v5 adds resumable runs, per-tool rules, watched folders, document vectors and source dates).
+## 4. Upgrading from 0.1 ... 0.4
+Stop JARVIS, back up `data\`, unzip 0.5 over a copy of the old folder (keep `.env` and `data\`), run `install.ps1`
+again. Database migrations v2-v6 run automatically and keep all tasks, notes, memories, folders and runs (v6 adds the
+"stopping" state, outcomes, operation records and the effect log). Your old `.env` keeps working; lines such as
+`JARVIS_WATCH_INTERVAL_S=300` override the light profile - delete them to use it. `JARVIS_CODE_EXECUTION=approval`
+now means off.
 
 ## 5. Verify on Windows
 ```powershell
@@ -63,10 +76,21 @@ again. Database migrations v2-v5 run automatically and keep all tasks, notes, me
 .venv\Scripts\python scripts\windows_acceptance.py --readonly # observes only
 .venv\Scripts\python scripts\acceptance.py                    # automated suite + live demo (needs -Dev install)
 ```
-`windows_acceptance.py` checks W-01 … W-15: packages, OCR languages, window list, UI Automation, dialogs, launching
+`windows_acceptance.py` checks W-01 ... W-16: packages, OCR languages, window list, UI Automation, dialogs, launching
 Notepad, menus, typing Arabic/German text, minimize/restore, clipboard (restored afterwards), volume, screenshot +
-OCR, the STOP overlay, the sandbox and the Edge browser. It writes `data\windows-acceptance-*.md`. The manual checks
-MAN-01 … MAN-17 are listed in [ACCEPTANCE.md](ACCEPTANCE.md).
+OCR, the STOP overlay, code execution (off by default; trusted-only with a Job Object), the Edge browser and the
+light-mode performance on this computer. It writes `data\windows-acceptance-*.md`. The manual checks MAN-01 ...
+MAN-20 are listed in [ACCEPTANCE.md](ACCEPTANCE.md).
+
+## 6. Continuous integration on GitHub (first real Windows run)
+Push the repository to a GitHub repository (private is fine). `.github/workflows/ci.yml` then runs on
+`windows-latest`: all PowerShell scripts parse under Windows PowerShell 5.1, PSScriptAnalyzer, `install.ps1
+-NonInteractive -Dev`, `scripts\db_check.py`, the full test suite (including the real-process tests), the acceptance
+checklist, `start.ps1` -> `/health` + `/setup` -> `stop.ps1`, the read-only Windows checks, the light-mode measurement
+and the diagnostics export; results are uploaded as the artifact `windows-evidence`. A Linux job runs the tests and the
+browser UI check. Start the workflow manually with **embeddings = true** to download the multilingual model and
+measure real retrieval (artifact `embeddings-evidence`). A CI runner is not your desktop: UI Automation on your own
+apps stays a manual check.
 
 ## Troubleshooting
 | Symptom | Fix |

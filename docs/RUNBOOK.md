@@ -81,3 +81,15 @@ After a restart, reload the browser tab: each launch creates new session/CSRF to
 
 ## Data export, retention
 Settings → Memory & privacy → Export my data (JSON) / Apply retention now. Retention also runs at startup.
+
+## 0.5: interrupted actions, stopping tasks, diagnostics
+- **After a crash**: nothing to do. At startup JARVIS reconciles every interrupted action against the disk
+  (`operations` / `effect_log` tables) and the affected tasks wait as *paused (interrupted)*. The timeline shows
+  `operation_recovered` events with done / not done / partial / unknown. Press **Continue** when ready.
+- **Uncertain actions** (desktop input, browser clicks, partial batches) are never repeated without a new approval
+  labelled "May already have happened before an interruption" - check the real state before approving.
+- **A task stays "stopping"**: an action that cannot be interrupted is finishing (it can no longer change anything).
+  `GET /api/workers` lists it. Restarting JARVIS also ends it; the task then becomes *cancelled*.
+- **Diagnostics**: `diagnose.ps1` or `/api/diagnostics` -> `data\diagnostics-*.zip` (sanitized; safe to send).
+- **Data**: `data\.setup-done` marks a finished setup page (delete it to see the setup page again);
+  `data\models` holds the offline-installed embedding model.

@@ -114,3 +114,14 @@ provider budgets/money.
 - Same-user malware could drive the desktop or read authorized folders itself; out of scope.
 - OCR-based screenshot redaction only removes text OCR recognized.
 - With a system HTTPS proxy, DNS pinning is done by the proxy, not by JARVIS (rebinding protection weaker).
+
+## 0.5 additions
+| Threat | Mitigation | Evidence |
+|---|---|---|
+| A crash repeats a payment-like or destructive action | durable operation records, write-ahead effect log, reconciliation; uncertain actions need a fresh approval | `test_v5_e2e` crash tests (real SIGKILL / os._exit) |
+| A cancelled operation keeps changing files | effect gate refuses effects after cancellation; source scan; child processes killed | `test_v5_cancellation` |
+| Untrusted project code runs with the owner's rights | code execution off by default; trusted-only for folders the owner marks, labelled not isolated | `test_v3_web_dev` AUDIT-003 tests |
+| A hostile document compromises the parser and then JARVIS | parsing in a separate killable process with a memory cap; JSON replies (no pickle), re-validated | `test_v5_cancellation::test_document_parsing_runs_in_the_isolated_process` |
+| A hostile/broken model reply crashes JARVIS or triggers actions | defensive parsers, policy for every call, seeded random tests | `test_v5_model_failures` |
+| A diagnostic report leaks private data | sanitizer for keys, names, paths, e-mail, IP, document names; counts only | `test_v5_diagnostics` |
+| The model claims success it did not achieve | checked outcome from evidence; footer in the reply | `test_v5_outcomes` |

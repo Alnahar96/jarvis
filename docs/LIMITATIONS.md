@@ -1,21 +1,42 @@
-# Known limitations and outstanding blockers (0.4.0)
+# Known limitations and outstanding blockers (0.5.0)
 
 ## Outstanding blockers (need the owner)
-1. **Not run on Windows.** Built and tested on Linux (Python 3.12.3). The PowerShell scripts (`install.ps1`,
-   `start.ps1`, `stop.ps1`, `configure.ps1`, `diagnose.ps1`) were **not executed** (no PowerShell in the build
-   workspace; installing it was not permitted). The Windows desktop backend incl. the new menu/dialog functions,
-   the STOP overlay, Windows OCR, Job Object limits and the Edge channel are implemented but **untested**; their
-   logic is covered by simulated tests only. Run MAN-05 … MAN-10, MAN-13 and `scripts\windows_acceptance.py`.
-2. **No live provider verification.** No API keys were available and the workspace cannot reach Google/OpenAI.
-   Gemini/OpenAI chat, vision, Gemini grounding and Ollama are verified against the documented request formats with
-   mocked HTTP only. How well a real model plans, uses `update_plan` and continues after approvals is untested
-   (MAN-01, MAN-11, MAN-12, MAN-15, MAN-16).
-3. **No live web search.** The workspace proxy blocks most sites (pypi.org returned a "Client Challenge" page,
-   github.com 403). Fetcher, research and the browser were verified with local test servers and real DNS/socket
-   checks, not against the public internet.
+1. **Not run on Windows.** Built and tested on Linux (Python 3.12.3). The PowerShell scripts were **not executed**
+   (no PowerShell in the build workspace; installing it was not permitted). The Windows desktop backend, STOP
+   overlay, Windows OCR, Job Object limits, process-tree kills by `taskkill`, the Edge channel and the Windows CI
+   workflow are implemented but **untested**. First real run: push to GitHub (CI) and MAN-13/MAN-14.
+2. **No live provider verification.** No API keys; Gemini/OpenAI/Ollama were verified against documented request
+   formats with mocked HTTP and a local server that implements the Ollama API. Real planning quality, how often a
+   real model declares deliverables/criteria, and how it reacts to the plan nudge are untested (MAN-15, MAN-16).
+3. **No live web search** (workspace proxy).
 4. **No real speech evaluation** (unchanged from 0.2).
-5. **Multilingual embedding model not downloaded** (Hugging Face blocked in the workspace): the dense retrieval
-   path is tested with a simulated embedder only (MAN-17).
+5. **Multilingual embedding model not verified.** Hugging Face is blocked here (HTTP 403). Measured baselines show
+   that without the model JARVIS has no cross-language retrieval except AI-written query translations
+   (docs/EMBEDDINGS.md, MAN-19).
+
+## 0.5: outcomes, crash recovery, cancellation
+- An outcome is COMPLETED only from checkable evidence. A request without named files, without a plan and with one
+  strongly verified change is COMPLETED on the basis "verified actions" (the report says so). Content quality of a
+  deliverable is not judged (existence, format, freshness, optional expected text only).
+- Requested file names are recognised from phrases ("save it as", "speichere als", "احفظه باسم", ...); other
+  phrasing is not detected - a plan with deliverables covers it.
+- Desktop input, browser actions and external requests cannot be verified after a crash: they are reported as
+  "unknown" and repeating them needs a fresh approval.
+- A Python thread cannot be killed. A tool thread stuck in a blocking call keeps running until the call returns; it
+  can no longer change anything through JARVIS code, and its task shows "stopping" until it ends. Work that can hang
+  in third-party code (document parsing, test runs) runs in separate processes that are killed.
+- The effect gate covers JARVIS's own code paths. A third-party library that writes files on its own inside a tool
+  thread would not be gated (none is known; parsing runs in the isolated process).
+- A crash in the instant between creating an approval and the end of that round can leave a pending approval that a
+  later resume does not link to its call (it can still be decided in the UI).
+
+## Code execution
+- Off by default. `trusted_only` runs fixed templates (`pytest`, `unittest`, `compileall`, `npm test`) for folders
+  marked "trusted code" only, after approval - **not isolated**: the code runs with your user rights, can read your
+  files and, on Windows, use the network.
+- Windows: the Job Object is assigned right after the process starts; a child started in that instant is outside the
+  job (the tree is also killed by PID).
+- Proposed code changes are kept in memory until applied; they are lost when JARVIS restarts.
 
 ## Files
 - "Search by meaning" uses the local hashing embeddings (morphological, character n-grams): it finds related
@@ -25,7 +46,7 @@
   need a real model and a folder marked "cloud AI may read".
 - Table detection in PDFs is heuristic (aligned text); complex tables may come out as plain text.
 - OCR quality depends on scan quality; Arabic OCR with Tesseract is usable for clean print, poor for handwriting.
-- Background watching is polling-based (default every 300 s, time-budgeted passes) and only for folders marked
+- Background watching is polling-based (light profile every 900 s, standard 300 s; time-budgeted passes) and only for folders marked
   "watch"; very large folders may need several passes after big changes.
 - Without a real model or the optional multilingual model, an Arabic query does not find a German-only document.
 - Deleting uses the OS recycle bin; restoring from it is manual (JARVIS shows what to restore).
@@ -50,19 +71,10 @@
 - Sites with CAPTCHAs or bot challenges are reported, never solved.
 - With a system HTTPS proxy, DNS-rebinding protection relies on the proxy.
 
-## Developer / code execution
-- Only four fixed command templates run: `pytest`, `unittest`, `compileall`, `npm test` (with validated
-  arguments). No arbitrary commands; Java/Maven/Gradle builds are not supported yet; dependency installation
-  needs a separate approval.
-- On Windows the sandbox blocks network for Python processes only and uses a Job Object for memory/process
-  limits; it is **not** a security boundary against deliberately malicious code.
-- Proposed code changes are kept in memory until applied; they are lost when JARVIS restarts.
-
 ## Orchestration / execution engine
 - Runs never resume automatically after a restart: they wait as "paused (interrupted)" until you press Continue.
 - A run continues with the provider family that started it; switching provider mid-task is unsupported.
 - With the offline grammar there is no continuation after approvals (nothing to plan with); decisions settle the run.
-- Calls that were executing during a crash have an unknown outcome; the model is told so but cannot always verify it.
 - Loop protection is heuristic: a legitimately repeated identical action (e.g. pressing the same button twice) is
   refused - the model must vary arguments or you run the second step yourself.
 - Default routing is keyword-based (`rules`); ambiguous requests go to the Personal Assistant.

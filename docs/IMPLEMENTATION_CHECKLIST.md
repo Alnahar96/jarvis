@@ -118,3 +118,15 @@ Legend: [x] done and verified by executed tests/demo · [~] done, needs owner ve
 - [x] Phase 6 per-tool rules, domain lists, deny-by-default summary, documented limits (SECURITY.md)
 - [~] Phase 7 install/start/stop/configure/diagnose PowerShell scripts (not executed) · [x] wizard, diagnostics, Ollama (mocked)
 - [x] Phase 8 tests (473 passed), Windows acceptance script, manual instructions, labels
+
+## Milestone 0.5 - checklist ([x] done and tested here · [~] implemented, untested/unverified)
+- [x] AUDIT-001 objective-level outcomes, deliverable/criteria checks, regression test - `test_v5_outcomes.py`
+- [x] AUDIT-002 two-phase cancellation, effect gate, isolated killable worker - `test_v5_cancellation.py`
+- [x] AUDIT-003 code execution off by default, trusted-only, honest labels - `test_v3_web_dev.py`
+- [x] AUDIT-004 operation journal, effect log, reconciliation, fresh approval for uncertain repeats - `test_v5_e2e.py`
+- [~] AUDIT-005 retrieval benchmark + offline model install (real model not run: download blocked)
+- [x] Req 1 approval continuation across a real restart · [x] Req 6 malformed/hostile model output
+- [~] Req 7 Windows CI workflow (written, linted, not executed) · [x] db_check
+- [x] Req 8 sanitized diagnostics · [x] Req 9 setup page · [x] Req 10/11 light profile, lazy loading, switches
+- [x] Req 12 real-process E2E workflows (10)
+- [x] Tests: 535 passed, 2 skipped; acceptance AC-01 ... AC-47; UI 19/19; db 4/4; demo 26/26

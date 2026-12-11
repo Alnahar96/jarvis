@@ -1,4 +1,4 @@
-# Acceptance checklist — milestones 0.2 + 0.3 + 0.4
+# Acceptance checklist — milestones 0.2 + 0.3 + 0.4 + 0.5
 
 Automated part: `.venv\Scripts\python scripts\acceptance.py` (runs the full offline suite + live process demo
 and prints this checklist with real results). Evidence types: **automated** = real code paths, no network;
@@ -7,7 +7,7 @@ and prints this checklist with real results). Evidence types: **automated** = re
 Playwright, Linux namespaces); **manual** = needs the owner's machine. A simulated or mocked result is not a
 real-world verification on Windows.
 
-| ID | Criterion | Evidence | Result (2026-12-10, build workspace) |
+| ID | Criterion | Evidence | Result (2026-12-11, build workspace) |
 |---|---|---|---|
 | AC-01 | 0.1 behaviour preserved | 112 regression tests | VERIFIED |
 | AC-02 | Gemini structured tool calling, thought signatures, Arabic | mocked HTTP | VERIFIED |
@@ -40,13 +40,26 @@ real-world verification on Windows.
 | UI-02 | 0.3 dashboard: STOP, timeline, approval previews, files, control, permissions, EN/DE/AR, mobile | headless Chrome 158 (18 checks) | VERIFIED |
 | AC-28 | Execution engine: approvals stop and resume the run with real results, plans/replans, loop protection, pause/resume, budgets, report | automated, AI responses mocked | VERIFIED (mocked AI) |
 | AC-29 | Restart recovery: interrupted runs paused and resumed without repeating completed steps; approvals decided after a restart continue the task | real process state + DB, AI mocked | VERIFIED (mocked AI) |
-| AC-30 | Knowledge: watched folders, hybrid RRF search, cross-language retrieval, persistent vectors | real files + SQLite; multilingual model **simulated** | VERIFIED (model simulated) |
+| AC-30 | Knowledge: watched folders, hybrid RRF search, persistent vectors; cross-language only via AI query translations | real files + SQLite; multilingual model **simulated** | VERIFIED (model simulated; see AC-46) |
 | AC-31 | Research: publication dates, source checks, PDF discovery/reading, PDF/DOCX reports with clickable links | real document generation; web **simulated** | VERIFIED (web simulated) |
 | AC-32 | Desktop menus/dialogs/Explorer; per-tool rules; domain lists | desktop **simulated**; policy automated | VERIFIED (simulation) |
 | AC-33 | Setup wizard (hidden keys, .env only), diagnostics without secrets, Windows acceptance script dry run | automated; **PowerShell scripts not executed** | VERIFIED (Python parts only) |
 | AC-34 | Optional Ollama provider: documented request shape, free, local | Ollama HTTP **mocked** | VERIFIED (mocked) |
 | AC-35 | Personal-assistant workflows 1-7 end to end | AI mocked, desktop simulated, OCR/files/sandbox real | VERIFIED (mocked/simulated) |
-| UI-03 | 0.4 UI: approval → continuation, report + download, pause → Continue, per-tool rules, Arabic RTL, mobile | headless Chrome 158 (`scripts/ui_check.py`, 12 checks) | VERIFIED |
+| AC-36 | Approval continuation from persisted state across a hard restart (SIGKILL) | real server process, real Ollama adapter over HTTP, AI decisions scripted | VERIFIED |
+| AC-37 | Crash recovery with side effects; no blind repeats (AUDIT-004) | real process deaths (SIGKILL, os._exit at named points) | VERIFIED |
+| AC-38 | Cancellation requested vs confirmed; non-cooperative tools; effects refused after cancel; child processes killed (AUDIT-002) | real threads/processes (Linux) | VERIFIED |
+| AC-39 | Untrusted code execution off by default; trusted-only labelled not isolated; test processes die with JARVIS (AUDIT-003) | real subprocesses (Linux) | VERIFIED |
+| AC-40 | Objective-level outcomes from checked evidence (AUDIT-001) | automated (AI mocked) | VERIFIED |
+| AC-41 | Malformed / hostile / hanging model output, wrong tools, failing plans, seeded random invariants | real server process + random tests | VERIFIED |
+| AC-42 | Light profile, feature switches, lazy loading | fresh interpreter | VERIFIED |
+| AC-43 | Sanitized diagnostics (planted secrets and private names) | automated | VERIFIED |
+| AC-44 | First-run setup page | API automated; page in headless Chrome (fake microphone) | VERIFIED |
+| AC-45 | Database: fresh, 0.3 upgrade with data, concurrent writers, killed writer | real SQLite | VERIFIED |
+| AC-46 | Retrieval benchmark tooling + offline model install; baselines measured | baselines real; **real model NOT verified** | VERIFIED (tooling only) |
+| AC-47 | Core workflow: documents -> cited search -> approved summary -> checked deliverable | real server process, isolated parser | VERIFIED |
+| UI-03 | 0.4 UI: approval → continuation, report + download, pause → Continue, per-tool rules, Arabic RTL, mobile | headless Chrome (`scripts/ui_check.py`) | VERIFIED |
+| UI-04 | 0.5 setup page: hint in main UI, offline choice saved, microphone (fake device), folder, desktop check, Arabic RTL, finish | headless Chrome (`scripts/ui_check.py`, 19 checks in total) | VERIFIED |
 | MAN-01 | Live Gemini call with the owner's key | `pytest -m live` | **PENDING (owner)** |
 | MAN-02 | Real Arabic/German speech recognition quality | microphone + Chrome/Edge | **PENDING (owner)** |
 | MAN-03 | TTS voices on Windows | Settings → Voice → Test | **PENDING (owner)** |
@@ -64,6 +77,9 @@ real-world verification on Windows.
 | MAN-15 | A real multi-step task with Gemini (plan → approvals → continuation → report) | see below | **PENDING (owner)** |
 | MAN-16 | Optional: Ollama with a local model | see below | **PENDING (owner)** |
 | MAN-17 | Optional: multilingual search model (AR ↔ DE) | see below | **PENDING (owner)** |
+| MAN-18 | GitHub Actions `ci` workflow on windows-latest (first real Windows run) | push the repository | **PENDING (owner)** |
+| MAN-19 | Real multilingual retrieval measured (`verify_embeddings.py` with the model) | CI job `embeddings` or offline install | **PENDING (owner)** |
+| MAN-20 | Setup page on the laptop: real microphone, Gemini key test, desktop check | `start.ps1` | **PENDING (owner)** |
 
 ## Final acceptance scenario — manual run (after MAN-01)
 1. `.env`: Gemini key, `JARVIS_PROVIDER=gemini`. Start JARVIS, open Chrome/Edge.
@@ -102,3 +118,10 @@ Report results (and anything odd) back; failures become the first tasks of the n
 | MAN-15b | During a long task press **Pause**, then **Continue**; during another, run `stop.ps1`, `start.ps1`, then **Continue** | paused / interrupted runs continue; completed steps are not repeated |
 | MAN-16 | Install Ollama, `ollama pull qwen3:4b` (or another tool-capable model), wizard → 3, ask "Erstelle eine Aufgabe: Statistik lernen" | task created; provider badge `ollama`, external false; slow but working (small models may pick tools less reliably) |
 | MAN-17 | `install.ps1 -Embeddings`, `JARVIS_EMBEDDINGS=local`, restart, re-index a folder with a German PDF, search in Arabic (Files → search) | first use downloads the model once; the German PDF is found; `http://127.0.0.1:8000/api/capabilities` shows `knowledge.embeddings.active: true` |
+
+## 0.5 manual verification (MAN-18 ... MAN-20)
+| ID | Steps | Expected |
+|---|---|---|
+| MAN-18 | Create a (private) GitHub repository, push the JARVIS folder (the repository has no `.env`, no `data\`), open *Actions* | job `windows` green; artifact `windows-evidence` contains test-results.xml, windows-acceptance.md, measurements-windows.json and a diagnostics zip |
+| MAN-19 | *Actions* -> `ci` -> *Run workflow* with `embeddings = true` (or EMBEDDINGS.md, offline route) | `embeddings-report.json`: `semantic_retrieval_verified` and the cross-language Recall@5 of the dense model |
+| MAN-20 | `start.ps1` -> setup page: Gemini key -> "Saved - OK"; microphone -> "Microphone works"; add a folder; "Try it" -> Notepad opens | each step green; `.env` contains the key; the key is never shown again |

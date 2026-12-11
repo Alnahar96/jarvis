@@ -1,5 +1,57 @@
 # Changelog
 
+## 0.5.0 - 2026-12-11 (Reliability and safety: honest outcomes, crash safety, real stops, safe defaults)
+Response to the independent v0.4.0 audit (AUDIT-001 ... AUDIT-005) and the twelve v0.5 requirements - details,
+evidence and remaining limits: docs/AUDIT_RESPONSE.md. Database schema v6 (migration keeps all data).
+
+### Added
+- **Objective-level outcomes** (`app/outcome.py`): COMPLETED, PARTIALLY_COMPLETED, FAILED, BLOCKED, CANCELLED,
+  UNKNOWN_OUTCOME, decided from evidence JARVIS checks itself (requested and planned deliverables on disk, structured
+  acceptance criteria, explicit commands, open plan steps, unresolved failures/rejections). `update_plan` accepts
+  `deliverables` and `acceptance`; one reminder when the model finishes with open plan steps; the checked outcome is
+  appended to the reply and shown in the timeline.
+- **Execution lifecycle** (`app/execution.py`): durable operation ids, `operations` table, write-ahead `effect_log`
+  with expected hashes, startup reconciliation (done / not_done / partial / unknown), fresh approval required to
+  repeat anything uncertain; tracked workers with two-phase cancellation (`stopping` -> `cancelled` only when
+  confirmed); effect gate that refuses side effects after cancellation; `/api/workers`.
+- **Isolated worker** (`python -m app.isolated_worker`): document parsing in a killable child process with a memory
+  cap and idle exit; JSON-lines protocol (no pickle).
+- **Browser setup page** `/setup`: AI provider (Gemini key / Ollama model / offline) with a test, microphone test in
+  the browser, folders, desktop check; start.ps1 opens it until setup is finished.
+- **Light profile** (`JARVIS_PROFILE=light`, default) and **feature switches** (`JARVIS_FEATURE_DESKTOP/BROWSER/
+  WEB/SCREEN/VOICE`); Ollama `num_ctx` / `keep_alive` / `num_thread`.
+- **Sanitized diagnostics zip** (`python -m app.diagnose`, `diagnose.ps1`, `/api/diagnostics`).
+- **Windows CI** `.github/workflows/ci.yml` (Windows, Linux, optional real-model embeddings job);
+  `install.ps1 -NonInteractive`, `-ConsoleWizard`.
+- Scripts: `db_check.py`, `measure.py`, `verify_embeddings.py`, `embedding_model.py` (offline model with SHA-256
+  manifest); Windows acceptance W-16 (performance).
+- Tests: 62 new, incl. a real-process E2E harness (`tests/e2e_harness.py`: JARVIS as `python -m app`, killed with
+  SIGKILL / `os._exit` at named points, a local server speaking the Ollama API that can misbehave) and seeded random
+  model output with safety invariants.
+
+### Changed
+- **Code execution is off by default.** `trusted_only` runs tests only for folders marked "trusted code" and says
+  "NOT isolated"; the 0.4 value `approval` now means `off`. Test processes die with the operation and with JARVIS.
+- A run is `completed` only with outcome COMPLETED; partial, blocked and unverifiable runs end `failed` with the
+  outcome as error code (7 test expectations changed accordingly - listed in docs/AUDIT_RESPONSE.md).
+- File copies are atomic (temp + rename); uploads, downloads, generated documents and archives commit through the
+  effect gate.
+- After a restart, calls that never started are reported as not executed, finished ones keep their results, and only
+  genuinely uncertain ones are "unknown" (0.4 called all of them unknown).
+- Pillow and the Windows UI Automation stack load on first use; the browser status no longer imports Playwright.
+
+### Fixed
+- File tasks naming a path such as `work/notes.txt` were routed to the memory agent.
+- A cut-off provider response raised an unexpected error; malformed Ollama tool calls crashed the parser.
+- A call the owner rejected could be proposed again after the run resumed.
+- Windows: killing a venv `python.exe` left the real interpreter running (process trees are killed now).
+- Local model servers are reached without any system proxy.
+
+### Upgrade notes
+- Existing `.env` files keep working. A copied 0.4 `.env` may still set `JARVIS_WATCH_INTERVAL_S=300` or
+  `JARVIS_WEB_MAX_SOURCES=5` - explicit values win over the light profile; delete those lines to use it.
+- `JARVIS_CODE_EXECUTION=approval` is read as `off`. Set `trusted_only` and mark folders "trusted code" to run tests.
+
 ## 0.4.0 — 2026-12-10 (Persistent, context-aware desktop assistant)
 ### Added
 - **Execution engine**: runs are checkpointed after every round (`runs.engine_json`, migration v5). A pending

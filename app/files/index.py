@@ -32,7 +32,7 @@ from ..untrusted import injection_signals
 from ..util import Clock, iso
 
 log = logging.getLogger("jarvis.index")
-from .extract import Extracted, ExtractionError, extract, extract_guarded, kind_for
+from .extract import Extracted, ExtractionError, extract_guarded, kind_for
 
 SKIP_DIRS = {".git", ".hg", ".svn", "node_modules", ".venv", "venv", "env", "__pycache__", ".mypy_cache",
              ".pytest_cache", ".ruff_cache", ".idea", ".vs", ".vscode", "dist", "build", ".tox", ".next",

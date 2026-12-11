@@ -1,7 +1,8 @@
-# JARVIS user guide (0.4)
+# JARVIS user guide (0.5)
 
 JARVIS runs on your computer at `http://127.0.0.1:8000` (start it with `start.ps1`). You talk to it in English,
-German or Arabic; the interface language is switched top right (EN / DE / ع).
+German or Arabic; the interface language is switched top right (EN / DE / ع). The first start opens the **setup
+page** (`/setup`): choose the AI, test the microphone, add folders, check computer control.
 
 ## 1. How a task works
 1. You write (or say) what you want: *"Find my statistics lecture PDFs, compare them and write a study report in
@@ -12,12 +13,28 @@ German or Arabic; the interface language is switched top right (EN / DE / ع).
    changes something, controls the computer, runs code or sends your data to a cloud service **asks you first**.
 4. An approval card shows exactly what will happen (file list, diff, command, text). **Confirm** or **Cancel**. The
    task then **continues by itself** with the real result - you do not have to ask again.
-5. At the end you get an answer and a **report** (Timeline tab): actions done/verified/failed, approvals, and the
-   files created, with download links. JARVIS only reports something as done when a tool result confirms it.
+5. At the end you get an answer, a **report** (Timeline tab) and a **checked outcome**. JARVIS checks the result
+   itself - the files you asked for exist, have the right format and were written by this task; the plan's criteria
+   hold - and writes one of:
+   | Outcome | Meaning |
+   |---|---|
+   | completed (checked) | everything that could be checked was checked and holds |
+   | partially completed | something worked, but a requested file, plan step or action is missing (listed under "Open") |
+   | not achieved | nothing towards the goal succeeded |
+   | blocked | it needs you: an approval was refused or expired, a permission is off, a folder is not authorized |
+   | not verifiable | something happened whose effect JARVIS cannot check (e.g. typed text) - look yourself |
+   | cancelled | you stopped it |
+   The AI's own words never decide this. Tip: name the file you want ("... save it as summary.pdf") - then JARVIS
+   can check it.
 
 **Pause / Continue / Cancel** are in the Timeline tab. A task also pauses by itself when a request takes too long or
 reaches its step limit, when the AI service does not answer, or when JARVIS was restarted - press **Continue**.
-The red **STOP** button (or `Ctrl+Alt+S`) stops all automation immediately; re-arm it from the banner.
+The red **STOP** button (or `Ctrl+Alt+S`) stops all automation; re-arm it from the banner. Cancel and STOP first block
+every further change at once, then wait until running work has really ended - meanwhile the task shows **stopping**.
+
+**After a crash or power cut** JARVIS checks what really happened to the interrupted actions: finished file changes
+are not repeated, unfinished ones are reported, and anything it cannot check (typed text, browser clicks) is never
+repeated without a new approval card that says *"May already have happened before an interruption"*.
 
 Offline (no AI service) only fixed commands work - type `help`, `hilfe` or `مساعدة` (e.g. `find files: Klausur`,
 `organize: inbox`, `research: Augsburg`).
@@ -25,10 +42,11 @@ Offline (no AI service) only fixed commands work - type `help`, `hilfe` or `مس
 ## 2. Files and your knowledge
 - **Files → Add folder**: nothing is readable until you add a folder. Choose *read-only* or *read-write*, and
   whether a cloud AI may read its contents (off by default: then only file names and local summaries are used).
-- **Watch for changes**: JARVIS re-indexes new, changed and deleted files in that folder every 5 minutes, locally.
-- Search finds files by name, extension, words and meaning, and cites **file + page/slide/sheet**. With a real model
-  it also searches across languages (an Arabic question finds a German script). With the optional multilingual
-  model (`install.ps1 -Embeddings`) this works without any AI service.
+- **Watch for changes**: JARVIS re-indexes new, changed and deleted files in that folder in the background
+  (light profile: every 15 minutes), locally.
+- Search finds files by name, extension, words and similar word forms, and cites **file + page/slide/sheet**. Across
+  languages (an Arabic question, a German script) it works only when the AI adds translated search words; the
+  optional multilingual model would do it locally but is **not verified yet** ([EMBEDDINGS.md](EMBEDDINGS.md)).
 - Ask about documents: *"Was sind die Abgabefristen in meinen Uni-Unterlagen?"*, *"Compare Skript.pdf and
   Folien.pptx"*, *"لخّص Datenbanken.pdf بالعربية"*.
 - Organize: *"Find duplicates in Downloads and propose a folder structure"* → you see the full plan → Confirm.
@@ -53,8 +71,11 @@ screenshot goes to a cloud AI only after a separate approval.
 
 ## 5. Developer help
 *"Inspect my project code/demo, find problems and fix them."* → analysis, issue list, a proposed change as a diff →
-Confirm → the change is applied with a backup → *run the tests* → Confirm → tests run in a disposable copy with
-limits. JARVIS never pushes or publishes code.
+Confirm → the change is applied with a backup. JARVIS never pushes or publishes code.
+
+Running a project's tests is **off by default**, because there is no safe sandbox for code you did not write. If you
+want it for your own code: set `JARVIS_CODE_EXECUTION=trusted_only` in `.env` and tick **Trusted code** for that folder
+in Files. Every run asks first and the card says plainly: *not isolated - runs with your user rights*.
 
 ## 6. Permissions in one screen
 **Permissions**: 11 capabilities (*off / ask / allow*), **per-tool rules** (make a single tool *always ask* or
@@ -71,7 +92,14 @@ limits. JARVIS never pushes or publishes code.
 JARVIS never switches to a paid provider by itself; daily request/token/cost limits stop cloud calls. An AI
 subscription (Gemini app, ChatGPT Plus) does **not** include API access.
 
-## 8. Privacy at a glance
+## 8. Light mode, optional features, diagnostics
+JARVIS starts in the **light** profile (for a 16 GB laptop without a graphics card). Features you do not use can be
+switched off in `.env` (`JARVIS_FEATURE_DESKTOP=false`, `..._BROWSER`, `..._WEB`, `..._SCREEN`, `..._VOICE`) - their
+tools disappear and their libraries are never loaded. See [PERFORMANCE.md](PERFORMANCE.md).
+If something goes wrong: **diagnose.ps1** (or the setup page) creates `data\diagnostics-*.zip` - no keys, names,
+paths or document contents - that you can send for help.
+
+## 9. Privacy at a glance
 Your files, index, screenshots, task checkpoints and reports stay in the JARVIS folder (`data\`). Cloud models see
 only what you allowed (folder flag, approved screenshots, shared memories); credentials in tool results are removed
 before anything leaves. See [SECURITY.md](SECURITY.md) for details and the remaining limits.

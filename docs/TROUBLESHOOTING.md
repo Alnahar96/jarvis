@@ -50,7 +50,12 @@ pywinauto and sandbox isolation.
 | `tool_off` / approval "You asked to confirm this tool every time" | your per-tool rule | Permissions → Per-tool rules |
 | `domain_blocked_by_owner` / `domain_not_in_allowlist` | your `JARVIS_WEB_BLOCKED_DOMAINS` / `JARVIS_WEB_ALLOWED_DOMAINS` | adjust `.env`, restart |
 | `no_menu_bar` / `menu_item_not_found` | the app has no UI Automation menu bar (e.g. ribbon apps) / the name differs | read the menu first (`read_menu`), use the exact item names |
-| Cross-language search finds nothing offline | no model to translate and no multilingual model | use Gemini/Ollama, or `install.ps1 -Embeddings` + `JARVIS_EMBEDDINGS=local` |
+| Cross-language search finds nothing offline | no model to translate and no multilingual model | use Gemini/Ollama, or install the multilingual model and verify it (EMBEDDINGS.md) |
+| A task stays "stopping" | an action that cannot be interrupted is still finishing; it can no longer change anything | wait; `/api/workers` lists it; restarting JARVIS also ends it |
+| Outcome "not verifiable" | the task changed something JARVIS cannot check (e.g. typed text) or had no checkable goal | look at the result yourself; next time name the file you want |
+| An approval says "May already have happened before an interruption" | JARVIS crashed during that action and cannot check it | look first (e.g. the clipboard, the app); approve only if it did not happen |
+| "code_execution_unavailable" / tests are not offered | code execution is off by default | only for your own code: `JARVIS_CODE_EXECUTION=trusted_only` + mark the folder "trusted code" |
+| The setup page does not open | setup already finished | open http://127.0.0.1:8000/setup yourself |
 | Ollama: `provider_unreachable` | Ollama not running / wrong URL | start Ollama; `JARVIS_OLLAMA_URL`; `ollama list` for the model name |
 | `plan_changed_since_approval` / `file_changed_since_proposal` | files changed after the proposal | create a new proposal |
 

@@ -30,7 +30,7 @@ actions **of one task** at once (each still bound to its own arguments).
 | SCREEN_CAPTURE | ask | off/ask/allow | screenshots (never continuous) |
 | BROWSER_READ | allow | off/ask/allow | open/read pages in JARVIS's own browser profile |
 | BROWSER_WRITE | ask | off/ask | type/click in pages; submit always asks |
-| CODE_EXECUTION | ask | off/ask | sandboxed test commands |
+| CODE_EXECUTION | ask | off/ask | test commands - 0.5: additionally **off globally by default** (`JARVIS_CODE_EXECUTION=off`); with `trusted_only` only for folders marked *trusted code*; not isolated |
 | NETWORK_ACCESS | allow | off/ask/allow | search service, public pages, downloads |
 | EXTERNAL_DATA_TRANSFER | ask | off/ask | screenshots/clipboard/screen text to a cloud model |
 
@@ -54,7 +54,7 @@ Policy order: deny-list → argument validation → agent allow-list → DENY le
 | memory | memories and notes (consent rules) | 30 s | no |
 | research | web search, reading pages, cited reports | 240 s | yes |
 | study | university material: find, summarize with pages, quizzes, plans | 180 s | yes |
-| developer | repositories, git (read-only), issues, diffs, sandboxed tests | 300 s | yes |
+| developer | repositories, git (read-only), issues, diffs, tests (only when code execution is enabled) | 300 s | yes |
 | file_intelligence | index, search, read, compare, organize, archives, generation | 300 s | yes |
 | computer_control | apps, windows, UI Automation, volume, clipboard | 180 s | yes |
 | vision | screenshots, OCR, UI elements, error explanation, cloud vision on approval | 120 s | yes |
@@ -163,3 +163,12 @@ Brw = browser, Sys = system.
 | `window_elements` | ALLOW | SCREEN_CAPTURE (+EXTERNAL_DATA_TRANSFER with a cloud model) | – |  |  |  |  |  |  | ✓ | ✓ |  |  |
 | `window_state` | CONFIRM · STOP-gated | DESKTOP_CONTROL | yes |  |  |  |  |  |  | ✓ |  |  |  |
 | `write_text_file` | INTENT | FILE_WRITE | yes |  |  |  |  |  | ✓ |  |  |  |  |
+## 0.5 additions
+- `run_tests` and `install_dependencies` are not offered to the model and are refused (`tool_disabled`) while
+  `JARVIS_CODE_EXECUTION=off` (default). With `trusted_only` they additionally require the project folder's
+  **trusted code** flag (Files dialog) and still ask every time.
+- Tools of a switched-off feature (`JARVIS_FEATURE_*=false`) are hidden and refused the same way.
+- Forced approvals: repeating a call whose outcome is uncertain after an interruption (and any desktop action after an
+  uncertain desktop action) always asks, even if the tool normally runs directly; the card says "May already have
+  happened before an interruption".
+- A call the owner rejected is never proposed into execution again in the same run, also after a resume.

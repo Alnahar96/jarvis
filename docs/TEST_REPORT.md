@@ -1,79 +1,100 @@
-# Test report — release 0.4.0 (2026-12-10)
+# Test report - release 0.5.0 (2026-12-11)
 
 ## Environment
 | Item | Value |
 |---|---|
-| Machine | Linux build workspace (container), Python 3.12.3, no GPU |
-| Real programs used | SQLite (FTS5), Tesseract 5.3.4 (eng/deu/ara), Xvfb, Chrome 158 + Playwright 1.65, git, Linux user/network namespaces |
-| Not available | Windows, PowerShell (installing it was not permitted), a display/microphone, Gemini/OpenAI keys, Ollama, Hugging Face downloads, general internet (proxy allows package registries only) |
+| Machine | Linux build workspace (container, 2 logical CPUs, no GPU), Python 3.12.3 |
+| Real programs used | SQLite (FTS5, WAL), Tesseract 5.3.4 (eng/deu/ara), Chrome + Playwright (headless, fake audio device), Xvfb, git, Linux namespaces, real `python -m app` server processes killed with SIGKILL |
+| Not available | Windows and PowerShell (installing PowerShell was not permitted), a GitHub runner, a real microphone/desktop, Gemini/OpenAI keys, Ollama, Hugging Face (blocked: HTTP 403), general internet |
 
-## Evidence types used below
-- **Real execution** - the real component ran (files, OCR, SQLite, sandbox processes, git, Chrome, document generation).
-- **Mocked AI responses** - the model's replies are scripted; JARVIS's provider adapters, policy, engine and tools run for real.
-- **Simulated execution** - the Windows desktop (`MockDesktop`), screen pixels (rendered image), web pages (local
-  transport), the multilingual embedding model (concept embedder) are stand-ins.
-- **Untested Windows functionality / manual verification / API credentials needed** - listed at the end.
+## Evidence types
+- **Real process** - JARVIS started exactly like a user starts it (`python -m app`), driven over HTTP, killed hard
+  (SIGKILL / `os._exit` at a named point = crash without cleanup) and restarted on the same data.
+- **Real execution** - the real component ran (files, SQLite, parsers, OCR, child processes, git, Chrome).
+- **Mocked AI decisions** - what the model *decides* is scripted. In the real-process tests it arrives through the
+  real Ollama adapter over HTTP from a local server that implements the documented Ollama API (and can misbehave);
+  elsewhere a scripted provider object is used. Model *quality* is never claimed.
+- **Simulated** - the Windows desktop (`MockDesktop`), web pages (local transport), the embedding model in older tests.
+- **Untested Windows functionality / manual / credentials needed** - listed at the end.
 
 ## Commands and results
 | Command | Result |
 |---|---|
-| `python -m pytest -q` | **473 passed, 0 failed, 2 skipped** (the 2 skipped are opt-in live provider tests) |
-| `python scripts/acceptance.py` | **AUTOMATED CRITERIA MET** - AC-01 … AC-35 VERIFIED (each with its evidence type); MAN-01 … MAN-17 pending |
-| `python scripts/demo.py` | **26/26** checks (live server process, restart, files, STOP, timeline) |
-| `python scripts/ui_check.py` | **12/12** browser checks (approval → automatic continuation, report + download, pause → Continue, per-tool rules, Arabic RTL, phone width, no console errors) |
-| `python scripts/windows_acceptance.py --simulate` | dry run of the Windows checks with the simulated backend (tested in `test_v4_windows_script.py`; **not** a Windows result) |
-| `ruff check --select F,E9,B006,B008 app tests scripts` | clean (includes the untested Windows modules) |
-| Cold start / memory | 0.56 s to `/health`, RSS 65 MB |
-| Fake-mode latency incl. HTTP (demo, n=15) | median 59 ms, p95 78 ms (more database writes per round for checkpoints) |
-| Clean install from `jarvis-0.4.0.zip` (fresh venv, `pip install -e ".[dev,browser]" -c constraints.txt`) | acceptance: AUTOMATED CRITERIA MET, 473 passed / 0 failed / 2 skipped; UI check 12/12 |
-| Upgrade with real data | database created by the **0.3.0 release code** (schema 4: task, note, 3 runs with 25 timeline events, one run waiting for approval) opened by 0.4.0 → schema 5, all rows and events kept; the old waiting run is not resumable (no checkpoint) but its approval can still be decided |
+| `python -m pytest -q -p no:cacheprovider` | **535 passed, 0 failed, 2 skipped** (opt-in live provider tests) |
+| `python scripts/acceptance.py` | **AUTOMATED CRITERIA MET** - AC-01 ... AC-47 VERIFIED; MAN-01 ... MAN-20 pending |
+| `python scripts/ui_check.py` | **19/19** headless-Chrome checks (0.4 dashboard + 0.5 setup wizard incl. microphone via Chrome's fake audio device, Arabic RTL, no console errors); run 3 times in a row after fixing a timing race in the check itself |
+| `python scripts/db_check.py` | **4/4** (fresh schema v6 in WAL; 0.3 database with data upgraded, every row kept; 4 concurrent writers, 800/800 rows; database intact after a hard-killed writer) |
+| `python scripts/demo.py` | **26/26** (server process, restart, files, STOP, timeline); latency median 57.7 ms, p95 108.7 ms (n=15) |
+| `python scripts/windows_acceptance.py --simulate --readonly` | dry run passes, incl. new W-16 (**not** a Windows result) |
+| `python scripts/verify_embeddings.py --no-dense` | baselines measured (below); the real-model run failed: `huggingface.co` blocked |
+| `python scripts/measure.py --idle-check` | light profile measured (below) |
+| `ruff check --select F,E9,B006,B008 app tests scripts` | clean |
+| `actionlint .github/workflows/ci.yml` | no problems - **the workflow has not run** |
+| Extra robustness sweep (15 seeds x 40 random model sessions) | 600 sessions, 0 invariant violations, 0 unexpected tool errors |
 
-## New tests in 0.4 (50)
-| File | Tests | What | Evidence |
+## New tests in 0.5 (62)
+| File | Tests | What |
+|---|---|---|
+| `test_v5_e2e.py` | 10 | real process: approval continuation and rejection across SIGKILL; crash after effect / after intent / during approval / mid-batch / external SIGKILL; uncertain desktop effect; test processes die with JARVIS; core documents workflow |
+| `test_v5_cancellation.py` | 9 | non-cooperative tools, delayed write after timeout refused, requested vs confirmed, cancel endpoint, STOP, child-process hard kill (timeout, cancel, memory cap), isolated parsing, source scan |
+| `test_v5_outcomes.py` | 12 | objective-level outcomes incl. the audit's regression (first tool OK, required second tool fails) |
+| `test_v5_model_failures.py` | 8 | transport garbage, wrong structures, hanging model, wrong tool + failing plan, prompt injection, 3 seeded random runs |
+| `test_v5_setup_wizard.py` | 6 | setup page, provider choice, key never returned, Ollama absent, desktop check, folders |
+| `test_v5_light.py` | 4 | profiles, no heavy library at startup (fresh interpreter), Ollama options, feature switches |
+| `test_v5_diagnostics.py` | 3 | planted keys/names/paths/e-mail/IP/document names never leave; UI download |
+| `test_v5_embeddings.py` | 3 | baselines cannot cross languages; pinned fastembed knows the model; tampered offline model refused |
+| `test_v5_db.py` | 1 | database operations check |
+| `test_v5_env_example.py` | 1 | the shipped `.env.example` keeps the light profile and code execution off |
+| `test_v3_web_dev.py` (added) | 5 | code execution off by default, legacy value, trusted-only folder flag, "NOT isolated" approval, processes die with the operation |
+
+Changed test expectations (semantic changes required by the audit) are listed in docs/AUDIT_RESPONSE.md.
+
+## Measurements (Linux container, 2 vCPU - the laptop's numbers come from W-16 / the CI job)
+| Light profile, 300 generated documents (txt/md/pdf/docx) | Value |
+|---|---|
+| Start to `/health` | 0.53 s |
+| Memory idle / after indexing / after searches | 59 MB / 62 MB / 91 MB |
+| Indexing 300 documents (isolated parser) | 3.9 s, 0 errors |
+| Parsing worker while busy / 60 s after the last document | 98 MB / 0 MB (exited) |
+| Search, median / max (10 queries, AR/DE/EN) | 102 ms / 153 ms |
+| Chat round trip (offline provider) | 63 ms |
+
+Multilingual retrieval baselines (`docs/measurements-embeddings-baselines.json`, 24 docs, 24 paraphrased queries):
+
+| Method | Recall@5 any language | Recall@5 other language | MRR other language |
 |---|---|---|---|
-| test_v4_engine.py | 15 | approval stop + automatic continuation, rejection/expiry reported, plan + replan, repeated failed call refused, duplicate mutating call refused, owner pause/resume, decide-all, run budget, **restart recovery**, legacy runs, resume authorization, fake-provider settlement, checkpoint round trip incl. Gemini signatures, artifact download security | mocked AI; real DB, tools, files |
-| test_v4_knowledge.py | 7 | query variants across languages, dense embeddings (simulated), fallback when the model is missing, RRF fusion, **folder watcher** (new/changed/deleted), watcher lifecycle, tool wiring | real files + SQLite; model simulated |
-| test_v4_research.py | 3 | dates from meta/JSON-LD/PDF, source checks, PDF discovery and reading, **PDF and DOCX reports with clickable links** | real generation (PDF annotations and DOCX hyperlinks checked); web simulated |
-| test_v4_control_security.py | 6 | read menu (no clicks), open menu (approval), dialogs untrusted + protected flag, reveal in Explorer, **per-tool rules**, **domain lists incl. redirects** | desktop simulated; policy real |
-| test_v4_setup.py | 6 | setup wizard (keys hidden, .env only, backup, folder authorization, OpenAI consent + cap), unsafe folder refused, .env injection refused, diagnostics without keys | real file writes |
-| test_v4_ollama.py | 5 | documented request/response shape, free + selectable, remote URL = external, model check, malformed arguments refused | Ollama HTTP mocked |
-| test_v4_windows_script.py | 2 | Windows acceptance script dry run and read-only mode | simulated backend; real sandbox step |
-| test_v4_workflows.py | 6 | workflows 1, 2, 4, 5, 6, 7 end to end (workflow 3 in test_v4_research) | mocked AI (real Gemini adapter), simulated desktop, real OCR/files/sandbox |
-
-Regression: the 422 tests of 0.1-0.3 still pass; 10 of them were updated deliberately for the new semantics (round limit per
-request, pause instead of partial failure, loop protection, approval stops the model) - see CHANGELOG "Changed".
+| keyword (FTS5/BM25) | 0.708 | 0.125 | 0.043 |
+| character (hashing) | 0.458 | 0.000 | 0.000 |
+| hybrid without the model | 0.708 | 0.125 | 0.043 |
+| dense model | **not run** (download blocked) | | |
 
 ## Capability labels
 | Capability | Label |
 |---|---|
-| Execution engine: continuation after approvals, pause/resume, restart recovery, loop protection, budgets, reports | Verified through automated simulation (AI responses mocked; engine, DB and tools real) |
-| Real model planning quality (Gemini/OpenAI/Ollama following `update_plan` and continuing sensibly) | Requires API credentials / manual verification (MAN-15, MAN-16) |
-| File understanding, OCR, index, hybrid search, watcher, duplicates, summaries, comparison, citations | Verified with real execution (Linux) |
-| Cross-language retrieval via model translations | Verified through automated simulation (translations scripted) |
-| Multilingual embedding model | Implemented; model download blocked here - simulated embedder only (MAN-17) |
-| Research dates, source checks, PDF reading, PDF/DOCX reports with links | Verified with real execution for parsing/generation; web simulated |
-| Live internet search | Blocked by environment limitations; needs network (Wikipedia) or a key (Gemini grounding) |
-| Windows desktop: windows, UI Automation, menus, dialogs, Explorer, input, clipboard, volume, overlay | Untested Windows functionality (simulated logic verified; `windows_acceptance.py` W-03 … W-13) |
-| Screenshot + OCR | Verified with real execution on Linux/X11; Windows capture untested |
-| Controlled browser | Verified with real execution (Chrome 158, local pages); Edge channel untested |
-| Sandbox | Verified with real execution on Linux (namespaces, rlimits); Windows Job Object/socket guard untested (W-14) |
-| Per-tool rules, domain lists, permissions, approvals | Verified with real execution (policy and API) |
-| install.ps1 / start.ps1 / stop.ps1 / configure.ps1 / diagnose.ps1 | Untested Windows functionality (not executed; reviewed only) - MAN-13 |
-| Setup wizard, diagnostics | Verified with real execution (Python) |
-| Ollama provider | Verified through mocked HTTP; real local model needs manual verification (MAN-16) |
-| Voice | Unchanged from 0.2: mocked; real speech needs manual verification (MAN-02 … MAN-04) |
+| Approval continuation from persisted state across a hard restart | Verified with a real process (AI decisions mocked over HTTP) |
+| Crash recovery with side effects (files: reconciled; desktop/browser: unknown -> fresh approval) | Verified with real process deaths |
+| Cancellation requested vs confirmed; effect gate; hard kill of child processes | Verified with real threads/processes (Linux) |
+| Objective-level outcomes | Verified (automated; AI mocked) |
+| Robustness against malformed/hostile model output | Verified with a real process + seeded random tests |
+| Code execution off by default; trusted-only mode | Verified on Linux; Windows Job Object untested |
+| Light profile, lazy loading, feature switches | Verified/measured on Linux; laptop numbers pending (W-16) |
+| Sanitized diagnostics | Verified (planted data); Windows-specific facts untested |
+| Browser setup wizard | Verified in headless Chrome (fake microphone); real microphone/Windows: manual (MAN-20) |
+| Windows CI workflow | **Written and linted, never executed** (MAN-18) |
+| Multilingual semantic retrieval | **Not verified** - model download blocked; baselines show no cross-language capability without it (MAN-19) |
+| Real model planning quality (Gemini/Ollama) | Requires credentials / manual verification (MAN-15, MAN-16) |
+| Windows desktop automation, overlay, Explorer, Edge channel | Untested Windows functionality (MAN-06 ... MAN-09, W-03 ... W-13) |
+| install/start/stop/configure/diagnose.ps1 | Untested Windows functionality (not executed here; first run = CI or MAN-13) |
+| Voice | Mocked; real speech needs manual verification (MAN-02 ... MAN-04) |
 
-## Defects found and fixed during 0.4 testing
-1. The research source check used the key-term helper with the wrong return type (crashed research) → fixed.
-2. Arabic "ابحث عن ملفات …" routed to the personal assistant (date words outweighed "files") → explicit file-search rule.
-3. Tests from 0.3 asserted that the model is told "pending approval" - by design no longer true; updated.
-4. The X11 test's Chrome made background connections to www.google.com through the workspace proxy → the test browser
-   now has no network at all.
-5. Continuation replies showed the wrong provider badge in the UI → provider info added to continuation responses.
-6. The report counted `update_plan` bookkeeping as actions → excluded.
-7. UI check: waiting via `wait_for_function` violated JARVIS's own CSP (no eval) → the check uses locators instead
-   (the CSP stays strict).
+## Defects found and fixed during 0.5 testing
+See "Defects found by the new tests" in docs/AUDIT_RESPONSE.md (9 items: misrouted file tasks, cut-off provider
+responses, Ollama parser crash, re-proposable rejected actions, non-atomic copies and late file journal, pickle from
+the parsing process, Windows launcher process kills, Windows-unsafe test code, rejected approvals invisible to the
+outcome).
 
 ## What still needs a real run (owner)
-MAN-01 … MAN-17 in [ACCEPTANCE.md](ACCEPTANCE.md); start with MAN-13 (installation) and MAN-14
-(`scripts\windows_acceptance.py`), then MAN-15 (a real multi-step task with Gemini).
+1. Push the repository to GitHub - the `ci` workflow is the first real Windows execution (MAN-18).
+2. On the laptop: `install.ps1`, `start.ps1` (setup page opens), `scripts\windows_acceptance.py` (W-01 ... W-16).
+3. Real model: Gemini key in the setup page, one multi-step task (MAN-15); optionally Ollama (MAN-16).
+4. Real multilingual retrieval: CI job `embeddings`, or `embedding_model.py install` + `verify_embeddings.py` (MAN-19).

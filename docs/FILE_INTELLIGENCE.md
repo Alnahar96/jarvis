@@ -39,7 +39,8 @@ flowchart LR
 - Limits: 1000 PDF pages, 30 OCR pages, 5000 rows × 60 columns per sheet, 2 M characters, 60 MP images.
 - Change detection: size + mtime first, SHA-256 second (touch-only changes are cheap); deleted files leave the index
   after a complete walk; skipped tool folders: `.git`, `node_modules`, virtualenvs, `__pycache__`, `dist`, `build`, …
-- Search: name/extension (SQL), content (FTS5 bm25), meaning (cosine over local embeddings), combined in `auto`.
+- Search: name/extension (SQL), content (FTS5 bm25), character similarity (cosine over local hashing vectors: word
+  forms, not meaning), optional dense multilingual vectors (not verified - EMBEDDINGS.md), fused in `auto`.
 - Answers: `ask_documents` returns only the top passages within `JARVIS_DOC_CONTEXT_MAX_CHARS` (default 6000) with
   references `file (page N)`; `summarize_document` is a local extractive summary with page numbers, key terms,
   deadlines and definitions; `study_material` adds exercises and learning objectives; `compare_documents` reports

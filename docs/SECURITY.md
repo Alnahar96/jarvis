@@ -1,4 +1,4 @@
-# Security and privacy (0.4)
+# Security and privacy (0.5)
 
 ## Principles
 1. **The server decides.** Models propose tool calls; `policy.evaluate` and the tools enforce scopes, approvals,
@@ -21,7 +21,7 @@
 | Deny by default | unknown tools, unauthorized folders, protected files, DESKTOP_CONTROL, non-allowlisted apps and (optionally) non-allowlisted domains are refused; nothing is readable before a folder is added |
 | Per-folder and per-tool permissions (0.4) | folder access level + cloud flag + watch flag; per-tool rules *always ask* / *off* (tighten only) |
 | Reversible operations | file journal + undo, backups before overwrites/code changes, recycle bin; approvals show previews |
-| Network restrictions (0.4) | SSRF-safe fetcher (public IPs only), owner domain block/allow lists for fetcher and browser, consumer-AI sites blocked, sandbox without network |
+| Network restrictions (0.4) | SSRF-safe fetcher (public IPs only), owner domain block/allow lists for fetcher and browser, consumer-AI sites blocked; local model servers reached without system proxies (0.5) |
 | Resource and token budgets (0.4) | per request: rounds, model calls, deadline; per run: rounds, model calls, tokens, active time; daily cloud budgets |
 | Confirmation expiration | `JARVIS_APPROVAL_TTL_S` (300 s), one-time, session-bound, argument hash, plan hash |
 | Task-specific authorization | approvals belong to a run; "approve all for this task" decides only that run's actions |
@@ -29,7 +29,7 @@
 | Prompt-injection defences | data wrapping + neutralized delimiters, injection signals, untrusted-content escalation, URL provenance guard, protected files, path guard, consumer-AI sites blocked |
 | Rate limits | API rate limiter, daily request/token/cost budgets, per-turn model-call budget, per-run action budget, desktop action budget |
 | Audit trails | `audit_events` (tool calls, approvals, captures, transfers, stops), `run_events`, `file_operations`, `web_sources` |
-| Emergency cancellation | STOP button/hotkey/overlay/fail-safe corner → cancel tokens, release input, close browser, kill sandbox, latch |
+| Emergency cancellation | STOP button/hotkey/overlay/fail-safe corner → cancel tokens, side effects revoked (effect gate), child processes killed (tree), release input, close browser, latch; 0.5: STOP/cancel report *confirmed* only when every worker has really ended |
 | Secret redaction | logs (`audit.install_log_redaction`), outbound tool results (`untrusted.redact_secrets`), screenshots (OCR redaction), code issue reports (values hidden) |
 | No public exposure | host fixed to 127.0.0.1; Host/Origin/Sec-Fetch checks; no CORS; CSRF; HttpOnly SameSite=Strict cookie |
 
@@ -58,11 +58,24 @@
   `JARVIS_WEB_CONTACT`. Public PDFs are read in memory with size limits.
 - **Ollama**: local by default; a non-local `JARVIS_OLLAMA_URL` is treated as an external provider.
 
+## 0.5 additions
+| Topic | Implementation |
+|---|---|
+| Untrusted code execution | **Off by default** (`JARVIS_CODE_EXECUTION=off`): no OS sandbox is available, so JARVIS does not run untrusted code at all. `trusted_only` runs fixed test templates only for folders the owner marked "trusted code"; the approval says "NOT isolated"; the status reports `security_boundary: false`. Damage control only: temporary copy, no API keys/tokens in the environment, CPU/memory/file-size limits, process tree killed on timeout/cancel/STOP and when JARVIS dies. |
+| Side effects after cancellation | every change of the owner's files, desktop input and browser interaction passes `execution.perform()`: refused once cancellation was requested, logged before and after. A test scans the source for file changes outside the gate. |
+| Crash safety | durable operation records and a write-ahead effect log; reconciliation against the disk at startup; uncertain actions are never repeated without a fresh approval |
+| Hostile documents | parsed in a separate killable process with a memory cap; replies are JSON (a compromised parser cannot execute code in JARVIS via pickle); extraction results are re-validated |
+| Hostile model output | every provider reply passes a defensive parser; malformed shapes become `provider_malformed_response`; tested with seeded random replies (no unhandled error, no unapproved irreversible action, nothing outside authorized folders) |
+| Diagnostics | the export contains no keys, user/computer names, home or folder paths, document names/contents, e-mail or IP addresses (sanitizer + planted-data test) |
+| Setup page | the API key travels from the setup page to 127.0.0.1 only (session cookie + CSRF + Origin), is written to `.env` (backup kept), registered for log redaction and never returned |
+
 ## Residual risks (accepted, documented)
-- **Python-level restrictions are not an operating-system security boundary.** On Windows the sandbox blocks
-  network only through a Python socket guard (code can bypass it, e.g. via subprocesses or native libraries) and
-  limits memory/process count with a Job Object; it is meant for your own projects' tests, not for untrusted code.
-  On Linux the network namespace is OS-level, but the process still runs as your user on a copy of the project.
+- **Python-level restrictions are not an operating-system security boundary.** The Python socket hook used for test
+  runs where no Linux network namespace is available is bypassable and is not described as a network block. Test
+  runs (only in `trusted_only` mode, only for folders marked as trusted code) run as your user with access to your
+  files and, on Windows, the network. Untrusted code is not run at all.
+- **Threads cannot be killed.** A cancelled tool thread stuck in a blocking call keeps running until the call
+  returns; it can no longer change anything through JARVIS code (effect gate). The task shows "stopping" until then.
 - Path checks, allowlists and policies run inside the JARVIS process. Malware running as your Windows user could
   read the same files and drive the desktop itself; JARVIS does not protect against a compromised account.
 - The database (including run checkpoints, document text chunks and memories) is not encrypted at rest; use
@@ -70,7 +83,8 @@
 - Model-proposed plans are only as good as the model; approvals show exactly what will happen, but approving
   without reading is still possible.
 - Domain lists match host names; a site can redirect, but every hop is re-checked.
-- The sandbox is not a security boundary against malicious code; on Windows network blocking covers Python only.
+- Desktop, browser and external-request effects cannot be verified after a crash; they are marked unknown and need a
+  fresh approval before they are repeated.
 - A model with an authorized, cloud-shared folder can read and summarize anything in that folder for the cloud.
 - OCR-based redaction misses text OCR cannot read (tiny fonts, images of text in odd fonts).
 - DNS rebinding is prevented by connection pinning only without a system proxy.
