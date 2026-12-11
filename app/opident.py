@@ -35,7 +35,7 @@ CORRECTABLE = frozenset({
 # Lookups: what they are about is the query, not a resource. Identity = normalized arguments.
 QUERY_TOOLS = frozenset({
     "search_files", "ask_documents", "web_search", "research_topic", "search_memory", "list_memories",
-    "analyze_screenshot", "locate_on_screen", "analyze_errors", "get_time", "list_tasks", "list_notes",
+    "analyze_screenshot", "locate_on_screen", "list_monitors", "compare_screenshots", "analyze_errors", "get_time", "list_tasks", "list_notes",
     "list_authorized_folders", "list_windows", "list_apps", "list_dialogs", "running_apps", "system_status",
     "capture_screen", "read_clipboard", "browser_read", "git_diff", "git_log",
 })

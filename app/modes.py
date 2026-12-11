@@ -369,6 +369,11 @@ class ModeManager:
         if self._voice is not None and hasattr(self._voice, "configure"):
             self._voice.configure(model_idle_unload_s=res.model_idle_unload_s, private=mode.privacy.private,
                                   hands_free=res.hands_free_voice, wake_word=res.wake_word)
+        watch = getattr(getattr(self.hub, "vision", None), "watch", None)
+        if watch is not None:
+            watch.allowed = lambda: self.effective().resources.screen_monitoring != "off"
+            if res.screen_monitoring == "off" and watch.state.get("watching"):
+                watch.stop("mode_disallows")
         return self.state()
 
     # ------------------------------------------------------------------ reporting

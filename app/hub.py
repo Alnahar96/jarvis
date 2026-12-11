@@ -162,6 +162,9 @@ def build_hub(settings: Settings, db: Database, clock: Clock, *, providers: Any 
     from .vision.screen import ScreenVision
 
     hub.vision = ScreenVision(settings, hub, capture_backend=capture_backend)
+    from .vision.watch import ScreenWatch
+
+    hub.vision.watch = ScreenWatch(hub.vision, hub)
     from .web.research import WebResearch
 
     hub.web = WebResearch(settings, hub, transport=search_transport)
@@ -197,7 +200,8 @@ FEATURE_TOOLS: dict[str, frozenset[str]] = {
     "feature_browser": frozenset({"browser_click", "browser_fill", "browser_open", "browser_read", "browser_submit"}),
     "feature_web": frozenset({"create_research_report", "download_file", "fetch_page", "research_topic",
                               "web_search"}),
-    "feature_screen": frozenset({"analyze_screenshot", "capture_screen", "locate_on_screen"}),
+    "feature_screen": frozenset({"analyze_screenshot", "capture_screen", "compare_screenshots", "list_monitors",
+                                 "locate_on_screen"}),
 }
 
 

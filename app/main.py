@@ -228,6 +228,7 @@ def create_app(
     from .modes import ModeManager
 
     services.voice.privacy = hub.privacy
+    hub.vision.store = store
     hub.modes = ModeManager(settings, store, hub, audit=audit, providers=providers, voice=services.voice,
                             clock=_time.time)
     hub.resources.idle_checks["speech recognition"] = services.voice.unload_if_idle
@@ -691,12 +692,13 @@ def create_app(
         s = _services(request)
         return {"events": s.audit.recent(limit), "summary": s.audit.summary(), "usage_today": s.budget.usage_today()}
 
+    from .api_v6 import register_v6_routes
+
+    # 0.6 first: its fixed paths (e.g. DELETE /api/screen/watch) must win over 0.3 patterns (/api/screen/{shot_id})
+    register_v6_routes(app, _services, _rid)
     from .api_v3 import register_v3_routes
 
     register_v3_routes(app, _services, _rid, _rate_limit)
-    from .api_v6 import register_v6_routes
-
-    register_v6_routes(app, _services, _rid)
     from .api_setup import register_setup_routes
 
     register_setup_routes(app, _services, _rid)

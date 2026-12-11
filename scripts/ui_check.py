@@ -178,6 +178,33 @@ def voice_check(pw, exe, tmp: Path, check, shots) -> None:  # noqa: ANN001
     server3.should_exit = True
 
 
+class FakeCapture:
+    """0.6 screen check: two monitors and a screen image with a visible error line (no real desktop here)."""
+
+    def __init__(self) -> None:
+        self.changed = False
+
+    def monitors(self):  # noqa: ANN201
+        return [{"name": "DISPLAY1", "primary": True, "left": 0, "top": 0, "width": 1600, "height": 900},
+                {"name": "DISPLAY2", "primary": False, "left": 1600, "top": 0, "width": 1280, "height": 1024}]
+
+    def __call__(self, bbox):  # noqa: ANN001, ANN204
+        from PIL import Image, ImageDraw, ImageFont
+
+        x0, y0, w, h = bbox if bbox else (0, 0, 2880, 1024)
+        img = Image.new("RGB", (w, h), "white")
+        draw = ImageDraw.Draw(img)
+        candidates = ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "C:/Windows/Fonts/arial.ttf",
+                      "/System/Library/Fonts/Supplemental/Arial.ttf"]
+        path = next((c for c in candidates if Path(c).is_file()), None)
+        font = ImageFont.truetype(path, 30) if path else ImageFont.load_default()
+        # at x=1700 (second monitor): outside the simulated VS Code window, which is excluded in this check
+        draw.text((1700 - x0, 300 - y0), "Export failed: could not save report.xlsx", fill="black", font=font)
+        if self.changed:
+            draw.rectangle([400 - x0, 400 - y0, 900 - x0, 700 - y0], fill=(20, 90, 200))
+        return img
+
+
 class Script:
     """A scripted model: answers by keyword of the user's message (stateless, like a real provider)."""
 
@@ -222,7 +249,8 @@ def main() -> int:
     port = free_port()
     settings = Settings(_env_file=None, db_path=tmp / "data" / "jarvis.db", port=port, desktop_backend="mock",
                         desktop_overlay=False, max_tool_rounds=2, search_provider="none", watch_interval_s=0)
-    app = create_app(settings, provider=Script())
+    fake_capture = FakeCapture()
+    app = create_app(settings, provider=Script(), capture_backend=fake_capture)
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     threading.Thread(target=server.run, daemon=True).start()
     for _ in range(100):
@@ -313,6 +341,39 @@ def main() -> int:
         check("per-tool rule saved", saved)
         if shots:
             page.screenshot(path=str(shots / "v4_tool_rules.png"))
+        page.keyboard.press("Escape")
+
+        # 4b. (0.6) screen panel: monitor choice, local summary with the visible error, excluded app blacked out,
+        # owner-started watch with the visible banner, stop from the banner
+        saved = page.evaluate("""async () => (await fetch('/api/screen/privacy', {method: 'PUT', credentials: 'same-origin',
+            headers: {'Content-Type': 'application/json', 'X-CSRF-Token': document.querySelector('meta[name=csrf-token]').content},
+            body: JSON.stringify({excluded_apps: ['code.exe']})})).status""")
+        check("screen: exclusion list saved", saved == 200, str(saved))
+        page.click("#open-control")
+        page.wait_for_selector("#control-body select[aria-label='What to capture']", timeout=10000)
+        options = page.locator("#control-body select[aria-label='What to capture'] option").all_inner_texts()
+        check("screen: both monitors offered", sum("Monitor" in o for o in options) == 2, "; ".join(options))
+        page.select_option("#control-body select[aria-label='What to capture']", "screen")
+        page.click("#control-body button:has-text('Take screenshot now')")
+        page.wait_for_selector("#control-body .screen-preview img", timeout=20000)
+        preview = page.locator("#control-body .screen-preview").inner_text()
+        check("screen: local summary shows the error, excluded app blacked out",
+              "Export failed" in preview and "blacked out" in preview, preview[:300] + " " + "; ".join(errors[-3:]))
+        page.select_option("#control-body select[aria-label='Notify when']", "change")
+        page.click("#control-body button:has-text('Start watching')")
+        page.wait_for_selector("#watch-stop:not([hidden])", timeout=10000)
+        banner = page.locator("#control-banner").inner_text()
+        check("screen: watch banner visible", "watching the screen" in banner, banner[:200])
+        if shots:
+            page.screenshot(path=str(shots / "v6_screen.png"))
+        # the page behind the modal dialog is inert: the dialog's own STOP strip must work
+        strip = page.locator("#dlg-control .dialog-stop")
+        check("screen: dialog shows STOP and stop-watching while the page is inert",
+              strip.locator(".btn-stop").is_visible() and strip.locator(".dialog-watch-stop").is_visible())
+        strip.locator(".dialog-watch-stop").click()
+        page.wait_for_selector("#control-banner", state="hidden", timeout=10000)
+        check("screen: watch stopped from inside the dialog",
+              page.request.get(base + "/api/screen/watch").json()["watching"] is False)
         page.keyboard.press("Escape")
 
         # 5. Arabic RTL timeline

@@ -1,7 +1,7 @@
 // JARVIS UI. All user/model content is inserted with textContent (never innerHTML).
 import { api, newKey, setSessionEndedHandler } from "./api.js";
 import { language, setLanguage, t } from "./i18n.js";
-import { initDashboard, refreshRun, renderFiles, renderControl, renderPermissions, renderPreview, setSessionForRuns, stopWatching, watchActiveRun } from "./dashboard.js";
+import { ensureDialogStop, initDashboard, pollControl, refreshRun, renderFiles, renderControl, renderPermissions, renderPreview, setSessionForRuns, stopWatching, watchActiveRun } from "./dashboard.js";
 import { initModeBar, renderSystem, reportClient, currentModes } from "./system.js";
 import { HandsFree, Speaker, listDevices } from "./handsfree.js";
 import { VoiceInput, browserRecognitionAvailable, installOnDevice, onDeviceStatus, recordingAvailable, speak, stopSpeaking, voicesFor, listVoices } from "./voice.js";
@@ -63,8 +63,10 @@ function confirmDialog({ title, text, yes, no }) {
 
 function openDialog(id, render) {
   const dlg = $(id);
+  ensureDialogStop(dlg);
   if (render) render();
   dlg.showModal();
+  pollControl();
 }
 for (const btn of document.querySelectorAll("[data-close]")) btn.addEventListener("click", () => btn.closest("dialog").close());
 

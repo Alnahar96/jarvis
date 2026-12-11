@@ -1176,11 +1176,16 @@ class Orchestrator:
 
     def _private_blocked_tools(self) -> frozenset[str]:
         guard = getattr(self.hub, "privacy", None) if self.hub is not None else None
-        if guard is None or guard.allows("web"):
+        if guard is None:
             return frozenset()
-        specs = (self.registry.get(name) for name in self.registry.names())
-        return frozenset(spec.name for spec in specs
-                         if spec is not None and (spec.category in ("web", "browser") or spec.name == "download_file"))
+        blocked: set[str] = set()
+        if not guard.allows("web"):
+            specs = (self.registry.get(name) for name in self.registry.names())
+            blocked |= {spec.name for spec in specs
+                        if spec is not None and (spec.category in ("web", "browser") or spec.name == "download_file")}
+        if not guard.allows("cloud_vision") and self.registry.get("analyze_screenshot") is not None:
+            blocked.add("analyze_screenshot")
+        return frozenset(blocked)
 
     def _run_limit(self, engine: EngineState | None) -> str | None:
         """Whole-run budgets (across approvals, pauses and restarts)."""

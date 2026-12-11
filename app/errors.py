@@ -5,6 +5,20 @@ from __future__ import annotations
 from typing import Any
 
 ERROR_MESSAGES: dict[str, str] = {
+    # 0.6 screen
+    "protected_window": "This window belongs to an app that is never captured (password manager, sign-in, or on "
+                        "your exclusion list).",
+    "monitor_not_found": "There is no monitor with that number.",
+    "window_required": "Name the window to capture.",
+    "window_minimized": "That window is minimized; restore it first.",
+    "invalid_target": "Unknown capture target.",
+    "invalid_app_name": "That app name is not valid (use the program file name, e.g. notepad.exe).",
+    "invalid_region": "That screen region is not valid.",
+    "screen_monitoring_off": "Watching the screen is switched off in the current operating mode.",
+    "watch_already_running": "A screen watch is already running. Stop it first.",
+    "text_required": "Enter the text to wait for.",
+    "ocr_unavailable": "Text recognition (OCR) is not installed, so the screen text cannot be read.",
+    "no_display": "No screen is reachable from the JARVIS server process.",
     "invalid_input": "The request is invalid.",
     "message_too_long": "The message is too long.",
     "payload_too_large": "The request body is too large.",

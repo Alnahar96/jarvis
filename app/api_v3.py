@@ -74,7 +74,9 @@ class AppPatch(_Model):
 
 
 class CaptureRequest(_Model):
-    target: Literal["active_window", "screen"] = "screen"
+    target: Literal["active_window", "screen", "monitor", "window"] = "screen"
+    monitor: int | None = Field(default=None, ge=0, le=15)
+    window: str | None = Field(default=None, min_length=1, max_length=120)
 
 
 class UndoRequest(_Model):
@@ -82,8 +84,8 @@ class UndoRequest(_Model):
 
 
 def _tool_error(exc: ToolError) -> AppError:
-    status = 404 if exc.code in ("not_found", "screenshot_not_found", "window_not_found") else 409 \
-        if exc.code in ("target_exists", "emergency_stop_active") else 422
+    status = 404 if exc.code in ("not_found", "screenshot_not_found", "window_not_found", "monitor_not_found") \
+        else 409 if exc.code in ("target_exists", "emergency_stop_active", "protected_window") else 422
     return AppError(status, exc.code)
 
 
@@ -544,7 +546,8 @@ def register_v3_routes(app: FastAPI, services: Callable[[Request], Any], rid: Ca
             cancel = None
 
         try:
-            shot = await asyncio.to_thread(h.vision.capture, _Ctx(), payload.target, None)
+            shot = await asyncio.to_thread(lambda: h.vision.capture(_Ctx(), payload.target, None,
+                                                                    monitor=payload.monitor, window_ref=payload.window))
         except ToolError as exc:
             raise _tool_error(exc) from None
         return shot

@@ -1,4 +1,5 @@
-"""0.6.0 API: operating modes, hardware profile, resources, privacy status, voice mute and metrics.
+"""0.6.0 API: operating modes, hardware profile, resources, privacy status, voice mute and metrics, screen
+monitors, screen privacy (excluded apps, sensitive regions), screenshot comparison and the owner-started watch.
 
 All mutations go through the app's CSRF middleware like every other endpoint. Nothing here changes permissions,
 scopes, approvals or autonomy.
@@ -7,7 +8,7 @@ scopes, approvals or autonomy.
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
@@ -48,6 +49,43 @@ class ClientReport(BaseModel):
 
 class MuteBody(BaseModel):
     muted: bool
+
+
+class Region(BaseModel):
+    x: int = Field(ge=-20000, le=20000)
+    y: int = Field(ge=-20000, le=20000)
+    w: int = Field(gt=0, le=20000)
+    h: int = Field(gt=0, le=20000)
+    label: str = Field(default="", max_length=60)
+
+
+class ScreenPrivacy(BaseModel):
+    excluded_apps: list[str] | None = Field(default=None, max_length=50)
+    sensitive_regions: list[Region] | None = Field(default=None, max_length=20)
+
+
+class CompareBody(BaseModel):
+    before: str = Field(pattern=r"^shot_[0-9a-f]{12}$")
+    after: str = Field(pattern=r"^shot_[0-9a-f]{12}$")
+
+
+class WatchBody(BaseModel):
+    target: Literal["screen", "monitor", "window", "active_window"] = "screen"
+    monitor: int | None = Field(default=None, ge=0, le=15)
+    window: str | None = Field(default=None, min_length=1, max_length=120)
+    until: Literal["change", "error", "text"] = "change"
+    text: str | None = Field(default=None, max_length=200)
+    interval_s: float = Field(default=3.0, ge=1, le=60)
+    duration_s: float = Field(default=300.0, ge=5, le=1800)
+    min_change_percent: float = Field(default=1.0, ge=0.1, le=100)
+
+
+def _screen_error(exc: Exception) -> AppError:
+    code = str(exc)
+    status = 404 if code in ("screenshot_not_found", "window_not_found", "monitor_not_found") else 409 if code in (
+        "emergency_stop_active", "watch_already_running", "screen_monitoring_off", "ocr_unavailable",
+        "protected_window", "no_display") else 422
+    return AppError(status, code)
 
 
 class SpeakBody(BaseModel):
@@ -155,6 +193,49 @@ def register_v6_routes(app: FastAPI, services: Any, rid: Any) -> None:
         except EgressBlocked:
             raise AppError(409, "blocked_by_private_mode") from None
         return await asyncio.to_thread(_tcp_latency, target)
+
+    # ------------------------------------------------------------------ screen (0.6)
+    from .tool_errors import ToolError
+
+    @app.get("/api/screen/monitors")
+    async def screen_monitors(request: Request) -> dict[str, Any]:
+        mons = await asyncio.to_thread(hub(request).vision.monitors)
+        return {"monitors": mons}
+
+    @app.get("/api/screen/privacy")
+    def screen_privacy(request: Request) -> dict[str, Any]:
+        return hub(request).vision.privacy_config()
+
+    @app.put("/api/screen/privacy")
+    def screen_privacy_set(payload: ScreenPrivacy, request: Request) -> dict[str, Any]:
+        regions = None if payload.sensitive_regions is None else [r.model_dump() for r in payload.sensitive_regions]
+        try:
+            return hub(request).vision.set_privacy(excluded_apps=payload.excluded_apps, sensitive_regions=regions)
+        except ToolError as exc:
+            raise _screen_error(exc) from None
+
+    @app.post("/api/screen/compare")
+    def screen_compare(payload: CompareBody, request: Request) -> dict[str, Any]:
+        try:
+            return hub(request).vision.compare(payload.before, payload.after)
+        except ToolError as exc:
+            raise _screen_error(exc) from None
+
+    @app.get("/api/screen/watch")
+    def screen_watch(request: Request) -> dict[str, Any]:
+        return hub(request).vision.watch.status()
+
+    @app.post("/api/screen/watch")
+    async def screen_watch_start(payload: WatchBody, request: Request) -> dict[str, Any]:
+        h = hub(request)
+        try:
+            return await asyncio.to_thread(lambda: h.vision.watch.start(**payload.model_dump()))
+        except ToolError as exc:
+            raise _screen_error(exc) from None
+
+    @app.delete("/api/screen/watch")
+    def screen_watch_stop(request: Request) -> dict[str, Any]:
+        return hub(request).vision.watch.stop()
 
     # ------------------------------------------------------------------ voice: mute and measurements
     @app.put("/api/voice/mute")

@@ -44,7 +44,31 @@ export async function emergencyStop() {
   } catch (err) { alert(`${t("stop_failed")}: ${err.message}`); }
 }
 
+// 0.6: a modal dialog makes the rest of the page inert, including the STOP buttons. Every dialog therefore gets
+// its own STOP strip that mirrors the banner (emergency stop always reachable, stop a running screen watch).
+let lastControl = {};
+export function ensureDialogStop(dlg) {
+  if (dlg.querySelector(".dialog-stop")) return;
+  const strip = el("div", { className: "dialog-stop", attrs: { role: "status" } },
+    el("span", { className: "dialog-stop-text" }),
+    button(t("watch_stop"), "btn dialog-watch-stop", async () => { await api("DELETE", "/api/screen/watch"); pollControl(); }),
+    button(t("stop"), "btn btn-stop", emergencyStop));
+  const head = dlg.querySelector(".dialog-head");
+  if (head) head.after(strip); else dlg.prepend(strip);
+  mirrorControl();
+}
+
+function mirrorControl() {
+  for (const strip of document.querySelectorAll(".dialog-stop")) {
+    const banner = $("control-banner");
+    strip.querySelector(".dialog-stop-text").textContent = banner.hidden ? "" : $("control-text").textContent;
+    strip.classList.toggle("active", !banner.hidden);
+    strip.querySelector(".dialog-watch-stop").hidden = !(lastControl.watching && !lastControl.stopped);
+  }
+}
+
 function showControl(info) {
+  lastControl = info;
   const banner = $("control-banner");
   const text = $("control-text");
   const rearm = $("control-rearm");
@@ -53,11 +77,18 @@ function showControl(info) {
     banner.dataset.kind = "stopped"; banner.hidden = false; rearm.hidden = false;
   } else if (info.capturing) {
     text.textContent = t("capturing_banner"); banner.dataset.kind = "capture"; banner.hidden = false; rearm.hidden = true;
+  } else if (info.watching) {
+    const w = info.watch || {};
+    const mins = w.ends_at ? Math.max(0, Math.round((w.ends_at * 1000 - Date.now()) / 60000)) : 0;
+    text.textContent = t("watching_banner", { until: t(`watch_until_${w.until}`), min: mins });
+    banner.dataset.kind = "capture"; banner.hidden = false; rearm.hidden = true;
   } else if (info.controlling) {
     text.textContent = t("controlling_banner"); banner.dataset.kind = "control"; banner.hidden = false; rearm.hidden = true;
   } else {
     banner.hidden = true;
   }
+  $("watch-stop").hidden = !(info.watching && !info.stopped);
+  mirrorControl();
 }
 
 let controlTimer = null;
@@ -65,7 +96,8 @@ export async function pollControl() {
   try {
     const caps = await api("GET", "/api/capabilities");
     state.caps = caps;
-    showControl({ stopped: caps.stop.latched, capturing: caps.vision.capturing, controlling: caps.desktop.active });
+    showControl({ stopped: caps.stop.latched, capturing: caps.vision.capturing, controlling: caps.desktop.active,
+      watching: caps.vision.watching, watch: caps.vision.watch });
   } catch (_) { /* server down: the main banner handles it */ }
 }
 
@@ -520,27 +552,112 @@ export async function renderControl(container) {
   const vs = screen.status;
   scBox.append(el("p", { className: "muted small", text: `${t("ocr")}: ${vs.ocr ? "✓" : "–"} · ${t("kept_for")}: ${vs.retention_hours} h · ${t("no_continuous")}` }));
   const preview = el("div", { className: "screen-preview" });
+  const monitors = await api("GET", "/api/screen/monitors").then((r) => r.monitors).catch(() => []);
+  const targetSel = el("select", { attrs: { "aria-label": t("capture_target") } });
+  targetSel.append(el("option", { text: t("whole_screen"), attrs: { value: "screen" } }));
+  for (const m of monitors) {
+    targetSel.append(el("option", { text: `${t("monitor")} ${m.index + 1}${m.primary ? ` (${t("primary")})` : ""} · ${m.width}×${m.height}`, attrs: { value: `monitor:${m.index}` } }));
+  }
+  targetSel.append(el("option", { text: t("active_window"), attrs: { value: "active_window" } }));
+  const targetBody = () => {
+    const [target, index] = targetSel.value.split(":");
+    return target === "monitor" ? { target, monitor: Number(index) } : { target };
+  };
   const capture = button(t("capture_now"), "btn", async () => {
     capture.disabled = true;
     try {
-      const shot = await api("POST", "/api/screen/capture", { target: "screen" });
+      const shot = await api("POST", "/api/screen/capture", targetBody());
       showShot(preview, shot.shot_id, shot);
     } catch (err) { preview.replaceChildren(errorLine(err)); }
     capture.disabled = false;
   });
   capture.disabled = !vs.available;
-  scBox.append(capture, el("p", { className: "muted small", text: t("capture_note") }), preview);
+  scBox.append(el("div", { className: "actions" }, targetSel, capture), el("p", { className: "muted small", text: t("capture_note") }), preview);
   const shots = el("ul", { className: "item-list compact" });
-  for (const s of screen.shots.slice(0, 8)) {
+  const list = screen.shots.slice(0, 8);
+  list.forEach((s, i) => {
     const li = el("li", { dir: "auto" });
     li.append(button(`${time(s.created_at)} · ${s.window_title || s.target}`, "linklike", () => showShot(preview, s.id, null)),
-      el("span", { className: "muted small", text: ` · ${t("redactions")}: ${s.redactions}${s.sent_external ? ` · ${t("sent_cloud")}` : ""}` }),
-      button(t("delete"), "btn btn-quiet", async () => { await api("DELETE", `/api/screen/${s.id}`); renderControl(container); }));
+      el("span", { className: "muted small", text: ` · ${t("redactions")}: ${s.redactions}${s.sent_external ? ` · ${t("sent_cloud")}` : ""}` }));
+    if (list[i + 1]) {
+      li.append(button(t("compare_previous"), "btn btn-quiet", async () => {
+        try { showDiff(preview, await api("POST", "/api/screen/compare", { before: list[i + 1].id, after: s.id })); } catch (err) { preview.replaceChildren(errorLine(err)); }
+      }));
+    }
+    li.append(button(t("delete"), "btn btn-quiet", async () => { await api("DELETE", `/api/screen/${s.id}`); renderControl(container); }));
     shots.append(li);
-  }
-  scBox.append(shots);
+  });
+  scBox.append(shots, renderWatch(targetBody), await renderScreenPrivacy());
   grid.append(sysBox, ccBox, scBox);
   container.append(grid);
+}
+
+function showDiff(target, diff) {
+  const lines = [diff.changed ? t("diff_changed", { p: diff.changed_percent }) : t("diff_same")];
+  if (diff.regions.length) lines.push(`${t("diff_regions")}: ${diff.regions.slice(0, 3).map((r) => `${r[2]}×${r[3]} @ ${r[0]},${r[1]}`).join(" · ")}`);
+  for (const line of diff.text_added.slice(0, 6)) lines.push(`+ ${line}`);
+  for (const line of diff.text_removed.slice(0, 6)) lines.push(`− ${line}`);
+  for (const e of diff.new_errors) lines.push(`⚠ ${e.type}: ${e.text}`);
+  target.replaceChildren(el("pre", { className: "ocr", dir: "auto", text: lines.join("\n") }));
+}
+
+function renderWatch(targetBody) {
+  const box = el("div", { className: "watch-box" }, el("h4", { text: t("watch_title") }));
+  const until = el("select", { attrs: { "aria-label": t("watch_until") } });
+  for (const u of ["change", "error", "text"]) until.append(el("option", { text: t(`watch_until_${u}`), attrs: { value: u } }));
+  const textIn = el("input", { attrs: { type: "text", dir: "auto", placeholder: t("watch_text_ph"), maxlength: "200" } });
+  const minutes = el("input", { attrs: { type: "number", min: "1", max: "30", value: "5", "aria-label": t("watch_minutes") } });
+  const out = el("p", { className: "muted small", attrs: { role: "status" } });
+  const start = button(t("watch_start"), "btn", async () => {
+    try {
+      await api("POST", "/api/screen/watch", { ...targetBody(), until: until.value, text: textIn.value || null,
+        duration_s: Number(minutes.value) * 60 });
+      out.textContent = t("watch_running"); pollControl();
+    } catch (err) { out.textContent = `${err.message}`; }
+  });
+  api("GET", "/api/screen/watch").then((w) => {
+    if (w.watching) out.textContent = t("watch_running");
+    else if (w.result) out.textContent = `${t("watch_last")}: ${t(`watch_result_${w.result.reason}`) !== `watch_result_${w.result.reason}` ? t(`watch_result_${w.result.reason}`) : w.result.reason}`;
+  }).catch(() => {});
+  box.append(el("div", { className: "actions" }, until, textIn, el("label", { className: "muted small" }, minutes, ` ${t("minutes")}`), start), out,
+    el("p", { className: "muted small", text: t("watch_note") }));
+  return box;
+}
+
+async function renderScreenPrivacy() {
+  const box = el("div", { className: "watch-box" }, el("h4", { text: t("screen_privacy") }));
+  let cfg;
+  try { cfg = await api("GET", "/api/screen/privacy"); } catch (err) { box.append(errorLine(err)); return box; }
+  box.append(el("p", { className: "muted small", dir: "ltr", text: `${t("always_excluded")}: ${cfg.protected_apps.join(", ")}` }));
+  const apps = el("input", { attrs: { type: "text", dir: "ltr", placeholder: "olk.exe, teams.exe", "aria-label": t("excluded_apps") } });
+  apps.value = cfg.excluded_apps.join(", ");
+  const regions = el("ul", { className: "item-list compact" });
+  const current = cfg.sensitive_regions.slice();
+  const draw = () => {
+    regions.replaceChildren();
+    current.forEach((r, i) => regions.append(el("li", { dir: "auto" }, el("span", { text: `${r.label || t("region")} · ${r.w}×${r.h} @ ${r.x},${r.y} ` }),
+      button(t("delete"), "btn btn-quiet", () => { current.splice(i, 1); draw(); }))));
+  };
+  draw();
+  const nums = ["x", "y", "w", "h"].map((k) => el("input", { attrs: { type: "number", placeholder: k, "aria-label": k, step: "1", class: "num" } }));
+  const label = el("input", { attrs: { type: "text", placeholder: t("region_label"), maxlength: "60" } });
+  const add = button(t("add_region"), "btn btn-quiet", () => {
+    const [x, y, w, h] = nums.map((n) => Number(n.value));
+    if (!(w > 0 && h > 0)) return;
+    current.push({ x, y, w, h, label: label.value }); nums.forEach((n) => { n.value = ""; }); label.value = ""; draw();
+  });
+  const out = el("p", { className: "muted small", attrs: { role: "status" } });
+  const save = button(t("save"), "btn btn-primary", async () => {
+    try {
+      await api("PUT", "/api/screen/privacy", { excluded_apps: apps.value.split(",").map((a) => a.trim()).filter(Boolean), sensitive_regions: current });
+      out.textContent = t("saved");
+    } catch (err) { out.textContent = err.message; }
+  });
+  box.append(el("label", { className: "muted small", text: t("excluded_apps") }), apps,
+    el("p", { className: "muted small", text: t("sensitive_regions_note") }), regions,
+    el("div", { className: "actions" }, ...nums, label, add), el("div", { className: "actions" }, save), out,
+    el("p", { className: "muted small", text: t("retention_note", { h: cfg.retention_hours }) }));
+  return box;
 }
 
 function meter(label, percent, extra = "") {
@@ -556,7 +673,12 @@ function meter(label, percent, extra = "") {
 function showShot(target, id, shot) {
   target.replaceChildren(el("img", { className: "shot", attrs: { src: `/api/screen/${id}.png`, alt: t("screenshot_alt") } }));
   if (shot) {
-    target.append(el("p", { className: "muted small", text: `${shot.width}×${shot.height} · ${t("redactions")}: ${shot.redactions}` }));
+    target.append(el("p", { className: "muted small", text: `${shot.width}×${shot.height} · ${t("redactions")}: ${shot.redactions}${shot.excluded_apps_hidden ? ` · ${t("apps_hidden", { n: shot.excluded_apps_hidden })}` : ""}${shot.exclusion_check === "unavailable" ? ` · ${t("exclusion_unchecked")}` : ""}` }));
+    const sum = shot.summary;
+    if (sum && sum.attention) {
+      const items = [...sum.errors.map((e) => `⚠ ${e.text || e.type}`), ...sum.dialogs.map((d) => `🗔 ${d.title}${d.text ? `: ${d.text}` : ""}`)];
+      target.append(el("ul", { className: "item-list compact attention" }, ...items.slice(0, 6).map((x) => el("li", { dir: "auto", text: x }))));
+    }
     if (shot.text) target.append(el("pre", { className: "ocr", dir: "auto", text: shot.text.slice(0, 1500) }));
   }
 }
@@ -628,6 +750,7 @@ export function initDashboard() {
   $("stop-all").addEventListener("click", emergencyStop);
   $("control-stop").addEventListener("click", emergencyStop);
   $("control-rearm").addEventListener("click", rearm);
+  $("watch-stop").addEventListener("click", async () => { await api("DELETE", "/api/screen/watch"); pollControl(); });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Pause" || (e.ctrlKey && e.altKey && e.key.toLowerCase() === "s")) { e.preventDefault(); emergencyStop(); }
   });
