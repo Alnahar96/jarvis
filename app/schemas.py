@@ -53,3 +53,8 @@ class VoiceSettingsPatch(BaseModel):
     voices: VoiceVoices | None = None
     auto_send: bool | None = None
     browser_on_device: bool | None = None
+    # 0.6
+    tts_engine: Literal["browser", "espeak", "windows_sapi"] | None = None
+    wake_phrases: list[str] | None = Field(default=None, max_length=12)
+    vad_silence_ms: int | None = Field(default=None, ge=300, le=4000)
+    vad_sensitivity: float | None = Field(default=None, ge=0.5, le=8.0)

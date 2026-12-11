@@ -9,7 +9,8 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from .errors import AppError
@@ -47,6 +48,12 @@ class ClientReport(BaseModel):
 
 class MuteBody(BaseModel):
     muted: bool
+
+
+class SpeakBody(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+    lang: str = Field(default="en", pattern="^(ar|de|en)$")
+    engine: str | None = Field(default=None, pattern="^(espeak|windows_sapi)$")
 
 
 class MetricBody(BaseModel):
@@ -163,6 +170,20 @@ def register_v6_routes(app: FastAPI, services: Any, rid: Any) -> None:
     def voice_metrics(request: Request) -> dict[str, Any]:
         return services(request).voice.metrics()
 
+    @app.post("/api/voice/speak")
+    async def voice_speak(payload: SpeakBody, request: Request) -> Response:
+        """Server text-to-speech (local engines only) -> WAV for the dashboard's audio element."""
+        voice = services(request).voice
+        wav = await asyncio.to_thread(voice.speak, payload.text, payload.lang, payload.engine)
+        return Response(wav, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+
+    @app.websocket("/api/voice/wake")
+    async def voice_wake(ws: WebSocket) -> None:
+        """Local wake-word stream: the dashboard sends 16 kHz PCM16 frames, the server answers {"wake": ...}.
+        Same protection as the HTTP API (loopback, host, origin, session cookie) plus the CSRF token as the first
+        message. Audio is processed in memory and dropped; nothing is stored or forwarded."""
+        await _wake_stream(ws)
+
 
 def _tcp_latency(url: str) -> dict[str, Any]:
     import socket
@@ -181,3 +202,79 @@ def _tcp_latency(url: str) -> dict[str, Any]:
             return {"host": host, "reachable": False, "error": type(exc).__name__}
     return {"host": host, "reachable": True, "connect_ms": results, "median_ms": sorted(results)[1],
             "note": "TCP connect time only (a proxy in between changes what this measures)"}
+
+
+async def _wake_stream(ws: WebSocket) -> None:
+    import json
+    import time
+
+    from .security import COOKIE_NAME, is_loopback
+
+    s = ws.app.state.services
+    auth = s.auth
+    client = ws.client.host if ws.client else None
+    if (not is_loopback(client) or ws.headers.get("host", "") not in auth.allowed_hosts
+            or ws.headers.get("origin") not in auth.allowed_origins
+            or not auth.check_session(ws.cookies.get(COOKIE_NAME))):
+        await ws.close(code=1008)
+        return
+    await ws.accept()
+    try:
+        first = await asyncio.wait_for(ws.receive_text(), timeout=5)
+        token = json.loads(first).get("csrf")
+    except (asyncio.TimeoutError, ValueError, AttributeError, WebSocketDisconnect):
+        await ws.close(code=1008)
+        return
+    if not auth.check_csrf(token):
+        await ws.close(code=1008)
+        return
+    voice = s.voice
+
+    def refusal() -> str | None:
+        if not s.settings.feature_voice:
+            return "feature_disabled"
+        if voice.muted:
+            return "microphone_muted"
+        if not voice.policy.get("wake_word"):
+            return "wake_word_not_allowed"
+        return voice.wake.availability() and "voice_engine_unavailable"
+
+    reason = refusal()
+    if reason:
+        await ws.send_json({"error": reason, "detail": voice.wake.availability()})
+        await ws.close(code=1000)
+        return
+    detector = await asyncio.to_thread(voice.wake.detector)
+    s.audit.record(event_type="wake_stream", status="started", tool="hey_jarvis")
+    threshold, cooldown_until, started, frames = voice.wake.threshold, 0.0, time.monotonic(), 0
+    await ws.send_json({"ready": True, "threshold": threshold})
+    try:
+        while time.monotonic() - started < 3600:  # the dashboard reconnects after an hour
+            message = await ws.receive()
+            if message.get("type") == "websocket.disconnect":
+                break
+            data = message.get("bytes")
+            if not data:
+                continue
+            if len(data) > 64_000 or len(data) % 2:
+                await ws.send_json({"error": "invalid_audio"})
+                break
+            reason = refusal()
+            if reason:  # e.g. muted from the tray while listening
+                await ws.send_json({"error": reason})
+                break
+            scores = await asyncio.to_thread(detector.process, data)
+            frames += len(scores)
+            best = max(scores) if scores else 0.0
+            now = time.monotonic()
+            if best >= threshold and now >= cooldown_until:
+                cooldown_until = now + 2.0
+                await ws.send_json({"wake": True, "score": round(best, 3)})
+    except WebSocketDisconnect:
+        pass
+    finally:
+        s.audit.record(event_type="wake_stream", status="stopped", tool="hey_jarvis", item_count=frames)
+        try:
+            await ws.close()
+        except RuntimeError:
+            pass

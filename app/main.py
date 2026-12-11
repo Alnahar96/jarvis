@@ -621,10 +621,17 @@ def create_app(
         request: Request,
         language: Annotated[str, Query(pattern="^(auto|ar|de|en)$")] = "auto",
         engine: Annotated[str | None, Query(pattern="^(local_whisper|gemini)$")] = None,
+        purpose: Annotated[str, Query(pattern="^(command|wake)$")] = "command",
     ) -> dict[str, Any]:
         s = _services(request)
         rid = _rid(request)
         _rate_limit(s, rid)
+        if purpose == "wake":
+            # 0.6: activation phrases in any language - only ever with LOCAL recognition (no audio to the cloud
+            # while JARVIS is merely listening for its name)
+            if engine not in (None, "local_whisper"):
+                raise AppError(409, "wake_phrase_needs_local_engine")
+            engine = "local_whisper"
         content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
         if content_type not in ("audio/wav", "audio/x-wav", "audio/wave"):
             raise AppError(415, "unsupported_audio_format")
@@ -633,7 +640,7 @@ def create_app(
             audio, language=None if language == "auto" else language, engine_name=engine, request_id=rid,
         )
         del audio  # raw audio is never stored
-        return {
+        body = {
             "request_id": rid,
             "text": transcript.text,
             "language": transcript.language,
@@ -642,6 +649,12 @@ def create_app(
             "external": transcript.external,
             "duration_s": duration,
         }
+        if purpose == "wake":
+            from .voice.wakeword import match_phrase
+
+            matched, command = match_phrase(transcript.text, s.voice.wake_phrases())
+            body.update(wake=matched, command=command)
+        return body
 
     # ---------------------------------------------------------------- data
     @app.get("/api/tasks")

@@ -48,8 +48,20 @@ windows = [
 embeddings = [
     "fastembed>=0.9,<1",
 ]
+# 0.6: local "Hey JARVIS" wake word (openWakeWord ONNX models, ~4 MB, fetched by scripts/wakeword_model.py).
+wakeword = [
+    "onnxruntime>=1.17",
+    "numpy>=1.26",
+]
+# 0.6: offline text-to-speech in Arabic, German and English (eSpeak NG, ~10 MB wheel, GPL-3.0).
+tts = [
+    "espeakng-loader>=0.2.4",
+]
 dev = [
     "pytest>=8.0",
+    "onnxruntime>=1.17",       # wake-word tests run the real models
+    "numpy>=1.26",
+    "espeakng-loader>=0.2.4",  # synthetic speech for wake-word and speech-output tests
     "httpx2>=2.0",  # used by starlette.testclient (httpx is deprecated there)
 ]
 

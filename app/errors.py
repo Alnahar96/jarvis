@@ -31,6 +31,8 @@ ERROR_MESSAGES: dict[str, str] = {
                                "or switch the mode.",
     "microphone_muted": "The microphone is muted. Unmute it to use voice.",
     "unknown_mode": "This operating mode does not exist.",
+    "wake_phrase_needs_local_engine": "Listening for an activation phrase only works with local speech recognition.",
+    "wake_word_not_allowed": "The current operating mode does not allow wake-word listening.",
     "invalid_profile": "This mode profile is not valid.",
     "invalid_profile_name": "Profile names use lowercase letters, digits, - and _.",
     "privacy_cannot_be_relaxed": "A profile based on Private mode cannot let data leave this computer.",

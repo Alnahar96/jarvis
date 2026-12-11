@@ -26,6 +26,11 @@ DEFAULT_VOICE = {
     "auto_send": True,
     # Browser engine: prefer on-device recognition (Web Speech API processLocally) when the browser supports it.
     "browser_on_device": True,
+    # 0.6
+    "tts_engine": "browser",        # browser | espeak | windows_sapi
+    "wake_phrases": [],             # empty = defaults (Hey JARVIS, Hallo JARVIS, يا جارفس, ...)
+    "vad_silence_ms": 900,          # end of speech after this much silence (hands-free)
+    "vad_sensitivity": 2.5,         # voice = this many times louder than the measured background noise
 }
 
 BROWSER_DISCLOSURE = (
@@ -46,6 +51,11 @@ class VoiceService:
         self._audit = audit
         self.policy: dict[str, Any] = {"hands_free": True, "wake_word": False, "private": False,
                                        "model_idle_unload_s": 120.0}
+        from .tts import ENGINES as TTS_ENGINES
+        from .wakeword import WakeWordService
+
+        self.tts = {name: cls() for name, cls in TTS_ENGINES.items()}
+        self.wake = WakeWordService(settings)
         self._metrics: dict[str, list[float]] = {}
         self._privacy: Any = None
         self.engines: dict[str, SpeechToText] = {
@@ -144,7 +154,39 @@ class VoiceService:
             "enabled": self.settings.feature_voice,  # 0.5: JARVIS_FEATURE_VOICE=false switches voice off
             "muted": self.muted,
             "policy": self.policy,   # 0.6: from the operating mode (hands-free / wake word allowed, private)
+            "tts_engines": [{"name": "browser", "available": True, "runs": "browser",
+                             "note": "voices marked 'online' send text to the browser vendor (hidden in private mode)"}]
+            + [{"name": n, "available": e.availability() is None, "reason": e.availability(), "runs": "this computer"}
+               for n, e in self.tts.items()],
+            "wake_word": self.wake.status(),
         }
+
+    # ------------------------------------------------------------------ 0.6: server speech output
+    def speak(self, text: str, lang: str, engine_name: str | None = None) -> bytes:
+        if not self.settings.feature_voice:
+            raise AppError(409, "feature_disabled", detail="voice is switched off (JARVIS_FEATURE_VOICE=false)")
+        from .tts import TTSUnavailable, clean_for_speech
+
+        name = engine_name or self.preferences()["tts_engine"]
+        engine = self.tts.get(name)
+        if engine is None:
+            raise AppError(422, "voice_engine_not_server_side", detail="'browser' speaks in the browser")
+        reason = engine.availability()
+        if reason is not None:
+            raise AppError(503, "voice_engine_unavailable", detail=reason)
+        text = clean_for_speech(text)
+        if not text:
+            raise AppError(422, "invalid_input", detail="nothing to say")
+        try:
+            return engine.synth(text, lang if lang in ("ar", "de", "en") else "en",
+                                float(self.preferences().get("tts_rate") or 1.0))
+        except TTSUnavailable as exc:
+            raise AppError(503, "voice_engine_unavailable", detail=exc.reason) from None
+
+    def wake_phrases(self) -> list[str]:
+        from .wakeword import DEFAULT_PHRASES
+
+        return [p for p in (self.preferences().get("wake_phrases") or []) if p.strip()] or DEFAULT_PHRASES
 
     def update(self, patch: dict[str, Any]) -> dict[str, Any]:
         prefs = self.preferences()
