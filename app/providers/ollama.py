@@ -41,7 +41,8 @@ class OllamaProvider:
     kind = "real"
 
     def __init__(self, base_url: str, model: str, *, transport: Transport | None = None, max_retries: int = 1,
-                 timeout_s: float = 120.0, temperature: float | None = None) -> None:
+                 timeout_s: float = 120.0, temperature: float | None = None, num_ctx: int | None = None,
+                 keep_alive: str | None = None, num_thread: int | None = None) -> None:
         if not model:
             raise ProviderError("provider_not_configured")
         self.base = base_url.rstrip("/")
@@ -51,6 +52,10 @@ class OllamaProvider:
         self._transport = transport or urllib_transport
         self._max_retries = max_retries
         self._temperature = temperature
+        # 0.5 light mode: a short context window and early unloading keep RAM free on a 16 GB laptop without GPU
+        self._num_ctx = num_ctx
+        self._keep_alive = keep_alive
+        self._num_thread = num_thread
 
     def build_body(self, request: ProviderRequest) -> dict[str, Any]:
         messages: list[dict[str, Any]] = []
@@ -68,7 +73,13 @@ class OllamaProvider:
         temperature = request.temperature if request.temperature is not None else self._temperature
         if temperature is not None:
             options["temperature"] = temperature
+        if self._num_ctx:
+            options["num_ctx"] = self._num_ctx
+        if self._num_thread:
+            options["num_thread"] = self._num_thread
         body: dict[str, Any] = {"model": self.model, "messages": messages, "stream": False, "options": options}
+        if self._keep_alive:
+            body["keep_alive"] = self._keep_alive
         if request.tools and request.tool_choice != "none":
             tools = request.tools
             if request.tool_choice not in ("auto", "required"):  # no forced tool choice in Ollama: offer only it

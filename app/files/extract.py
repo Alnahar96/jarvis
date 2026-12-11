@@ -19,14 +19,13 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
-from PIL import Image
 
 MAX_CHARS = 2_000_000
 MAX_PDF_PAGES = 1000
 MAX_OCR_PAGES = 30
 MAX_ROWS = 5000
 MAX_COLS = 60
-Image.MAX_IMAGE_PIXELS = 60_000_000  # larger images raise DecompressionBombError
+MAX_IMAGE_PIXELS = 60_000_000  # larger images raise DecompressionBombError (set when Pillow is loaded)
 
 CODE_LANGS = {
     ".py": "python", ".java": "java", ".js": "javascript", ".mjs": "javascript", ".cjs": "javascript",
@@ -124,17 +123,21 @@ def extract(path: Path, *, ocr: Any = None, ocr_languages: str = "eng+deu+ara") 
     }[kind]
     try:
         with warnings.catch_warnings():
-            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            if kind in ("image", "pdf"):  # Pillow is loaded only for images and scanned PDFs (0.5: lazy)
+                from PIL import Image
+
+                Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
+                warnings.simplefilter("error", Image.DecompressionBombWarning)
             result = handler(path, ocr=ocr, langs=ocr_languages)
     except ExtractionError:
         raise
-    except (Image.DecompressionBombError, Image.DecompressionBombWarning):
-        raise ExtractionError("image_too_large") from None
-    except (zipfile.BadZipFile, KeyError):
-        raise ExtractionError("corrupt_file") from None
-    except MemoryError:
-        raise ExtractionError("file_too_complex") from None
-    except Exception as exc:  # noqa: BLE001 - third-party parsers raise many types for broken files
+    except Exception as exc:  # noqa: BLE001 - classify without importing Pillow for every document type
+        if type(exc).__name__ in ("DecompressionBombError", "DecompressionBombWarning"):
+            raise ExtractionError("image_too_large") from None
+        if isinstance(exc, (zipfile.BadZipFile, KeyError)):
+            raise ExtractionError("corrupt_file") from None
+        if isinstance(exc, MemoryError):
+            raise ExtractionError("file_too_complex") from None
         raise ExtractionError(f"parse_failed:{type(exc).__name__}") from None
     total = 0
     for page in result.pages:
@@ -146,11 +149,32 @@ def extract(path: Path, *, ocr: Any = None, ocr_languages: str = "eng+deu+ara") 
     return result
 
 
-def extract_in_child(path: str, ocr_cmd: str | None, langs: str) -> Extracted:
-    """Entry point inside the isolated worker process (no other JARVIS state there)."""
+def extract_in_child(path: str, ocr_cmd: str | None, langs: str) -> dict[str, Any]:
+    """Entry point inside the isolated worker process (no other JARVIS state there). Returns plain JSON data."""
+    from dataclasses import asdict
+
     from .ocr import TesseractOcr
 
-    return extract(Path(path), ocr=TesseractOcr(ocr_cmd) if ocr_cmd else None, ocr_languages=langs)
+    return asdict(extract(Path(path), ocr=TesseractOcr(ocr_cmd) if ocr_cmd else None, ocr_languages=langs))
+
+
+def _from_json(data: dict[str, Any]) -> Extracted:
+    """Rebuild an Extracted from the child's JSON reply, validating the shape (the child is not trusted)."""
+    if not isinstance(data, dict) or not isinstance(data.get("pages"), list):
+        raise ExtractionError("parse_failed:invalid_worker_reply")
+    pages = [Page(number=p.get("number") if isinstance(p.get("number"), int) else None, text=str(p.get("text") or ""),
+                  section=p.get("section") if isinstance(p.get("section"), str) else None)
+             for p in data["pages"] if isinstance(p, dict)]
+    tables = [Table(page=t.get("page") if isinstance(t.get("page"), int) else None,
+                    rows=[[str(c) for c in row] for row in t.get("rows") or [] if isinstance(row, list)],
+                    title=t.get("title") if isinstance(t.get("title"), str) else None,
+                    heuristic=bool(t.get("heuristic"))) for t in data.get("tables") or [] if isinstance(t, dict)]
+    return Extracted(kind=str(data.get("kind") or "text"), pages=pages, tables=tables,
+                     metadata=data.get("metadata") if isinstance(data.get("metadata"), dict) else {},
+                     title=data.get("title") if isinstance(data.get("title"), str) else None,
+                     outline=[o for o in data.get("outline") or [] if isinstance(o, dict)],
+                     ocr_used=bool(data.get("ocr_used")),
+                     warnings=[str(w) for w in data.get("warnings") or []])
 
 
 def extract_guarded(path: Path, *, settings: Any, ocr: Any, token: Any = None) -> Extracted:
@@ -164,10 +188,10 @@ def extract_guarded(path: Path, *, settings: Any, ocr: Any, token: Any = None) -
         return extract(path, ocr=ocr, ocr_languages=settings.ocr_languages)
     from ..execution import shared_runner
 
-    runner = shared_runner(settings.isolated_memory_mb)
+    runner = shared_runner(settings.isolated_memory_mb, settings.isolated_idle_s)
     try:
-        return runner.call("app.files.extract:extract_in_child", str(path), getattr(ocr, "cmd", None),
-                           settings.ocr_languages, timeout_s=float(settings.parse_timeout_s), token=token)
+        return _from_json(runner.call("app.files.extract:extract_in_child", str(path), getattr(ocr, "cmd", None),
+                                      settings.ocr_languages, timeout_s=float(settings.parse_timeout_s), token=token))
     except ToolError as exc:
         if exc.code == "extraction_error":
             raise ExtractionError(str(exc.detail.get("reason") or "parse_failed")) from None
@@ -683,6 +707,9 @@ def _has_doc_comment(lines: list[str], number: int) -> bool:
 
 
 def _image(path: Path, *, ocr: Any, langs: str) -> Extracted:
+    from PIL import Image
+
+    Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
     with Image.open(path) as img:
         img.load()
         exif = img.getexif() if hasattr(img, "getexif") else {}

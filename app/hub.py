@@ -61,7 +61,7 @@ class ServiceHub:
         if self._isolated is None:
             from .execution import shared_runner
 
-            self._isolated = shared_runner(self.settings.isolated_memory_mb)
+            self._isolated = shared_runner(self.settings.isolated_memory_mb, self.settings.isolated_idle_s)
         return self._isolated
 
     def recover_operations(self, transactional: Any) -> list[dict[str, Any]]:
@@ -149,7 +149,8 @@ def build_hub(settings: Settings, db: Database, clock: Clock, *, providers: Any 
     from .desktop.engine import ComputerControl
     from .desktop.system import SystemMonitor
 
-    hub.desktop = ComputerControl(settings, hub, backend=desktop_backend)
+    hub.desktop = ComputerControl(settings if settings.feature_desktop else settings.model_copy(
+        update={"desktop_backend": "off"}), hub, backend=desktop_backend if settings.feature_desktop else None)
     hub.extras["system"] = SystemMonitor()
     from .vision.screen import ScreenVision
 
@@ -163,10 +164,33 @@ def build_hub(settings: Settings, db: Database, clock: Clock, *, providers: Any 
     from .dev.sandbox import Sandbox
 
     hub.sandbox = Sandbox(settings, hub)
+    hub.extras["disabled_tools"] = disabled_tools(settings)
     hub.stop.add_hook("desktop", hub.desktop.emergency_release)
     hub.stop.add_hook("browser", hub.browser.emergency_close)
     hub.stop.add_hook("sandbox", hub.sandbox.kill_all)
     return hub
+
+
+# 0.5: optional features and the tools that belong to them. A feature that is off is not offered to the model,
+# refused if proposed anyway, and its libraries are never loaded.
+FEATURE_TOOLS: dict[str, frozenset[str]] = {
+    "feature_desktop": frozenset({"copy_to_clipboard", "focus_window", "invoke_control", "launch_app", "list_apps",
+                                  "list_dialogs", "list_windows", "mouse_click", "open_menu", "open_path", "press_keys",
+                                  "read_clipboard", "read_menu", "reveal_in_explorer", "set_control_text",
+                                  "set_volume", "type_text", "window_elements", "window_state"}),
+    "feature_browser": frozenset({"browser_click", "browser_fill", "browser_open", "browser_read", "browser_submit"}),
+    "feature_web": frozenset({"create_research_report", "download_file", "fetch_page", "research_topic",
+                              "web_search"}),
+    "feature_screen": frozenset({"analyze_screenshot", "capture_screen", "locate_on_screen"}),
+}
+
+
+def disabled_tools(settings: Settings) -> frozenset[str]:
+    names: set[str] = set()
+    for flag, tools in FEATURE_TOOLS.items():
+        if not getattr(settings, flag, True):
+            names |= tools
+    return frozenset(names)
 
 
 def _ensure_managed_folders(hub: ServiceHub) -> None:

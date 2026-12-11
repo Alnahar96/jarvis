@@ -247,31 +247,38 @@ def main(argv: list[str] | None = None, *, ask: Callable[[str], bool] | None = N
 
     # ------------------------------------------------------------------ sandbox and browser
     def sandbox() -> tuple[str, str]:
+        """0.5 (AUDIT-003): off by default; 'trusted_only' runs tests of a folder marked as trusted code in a copy
+        with limits (Job Object on Windows). It is NOT isolated - the check reports that, it does not hide it."""
         from app.db import Database
-        from app.dev.sandbox import Sandbox
         from app.hub import build_hub
         from app.util import utc_now
 
         with tempfile.TemporaryDirectory() as tmp:
-            local = Settings(_env_file=None, db_path=Path(tmp) / "data" / "jarvis.db", desktop_backend="off")
-            db = Database(local.resolved_db_path)
+            default = Settings(_env_file=None, db_path=Path(tmp) / "a" / "jarvis.db", desktop_backend="off")
+            db = Database(default.resolved_db_path)
             db.migrate()
-            hub = build_hub(local, db, utc_now)
+            off = build_hub(default, db, utc_now).sandbox.status()
+            if off["available"]:
+                return FAIL, "code execution is available without opting in"
+            local = Settings(_env_file=None, db_path=Path(tmp) / "b" / "jarvis.db", desktop_backend="off",
+                             code_execution="trusted_only")
+            db2 = Database(local.resolved_db_path)
+            db2.migrate()
+            hub = build_hub(local, db2, utc_now)
             project = Path(tmp) / "proj"
             project.mkdir()
-            (project / "test_net.py").write_text(
-                "import socket\n\ndef test_ok():\n    assert 1 + 1 == 2\n\n"
-                "def test_network_is_blocked():\n    try:\n        socket.create_connection(('1.1.1.1', 443), 3)\n"
-                "    except OSError:\n        return\n    raise AssertionError('network reachable')\n", encoding="utf-8")
-            box: Sandbox = hub.sandbox
-            result = box.run(project, "pytest")
-            iso = box.isolation()
-        ok = bool(result.get("passed"))
-        return (PASS if ok else FAIL), (f"exit={result.get('exit_code')} summary={result.get('summary', {}).get('line')} "
-                                        f"network={result.get('network_isolation')} "
-                                        f"limits={bool(iso.get('resource_limits'))}")
+            (project / "test_ok.py").write_text("def test_ok():\n    assert 1 + 1 == 2\n", encoding="utf-8")
+            folder = hub.folders.add(path=str(project), label="proj", access="read", external_ai=False)
+            folder = hub.folders.update(folder.id, trusted_code=True)
+            result = hub.sandbox.run(project, "pytest", folder=folder)
+            iso = hub.sandbox.isolation()
+        ok = bool(result.get("passed")) and iso.get("security_boundary") is False and bool(iso.get("resource_limits"))
+        return (PASS if ok else FAIL), (f"off by default; trusted-only run exit={result.get('exit_code')} "
+                                        f"limits={iso.get('resource_limits')} network={iso.get('network')} "
+                                        f"(not a security boundary)")
 
-    c.run("W-14", "Sandbox: tests run in a copy; Python network blocked (socket guard)", sandbox, acts=True)
+    c.run("W-14", "Code execution: off by default; trusted-only test run in a copy with a Job Object", sandbox,
+          acts=True)
 
     def browser() -> tuple[str, str]:
         if args.simulate:

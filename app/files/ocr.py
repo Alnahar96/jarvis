@@ -19,7 +19,10 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any
 
-from PIL import Image, ImageOps
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # Pillow is imported only when an image is really processed (0.5)
+    from PIL import Image
 
 WINDOWS_TESSERACT = (r"C:\Program Files\Tesseract-OCR\tesseract.exe",
                      r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe")
@@ -50,6 +53,8 @@ class OcrUnavailable(Exception):
 
 
 def _prepare(image: Image.Image) -> tuple[Image.Image, float]:
+    from PIL import Image, ImageOps
+
     img = ImageOps.exif_transpose(image)
     if img.mode not in ("L", "RGB"):
         img = img.convert("RGB")

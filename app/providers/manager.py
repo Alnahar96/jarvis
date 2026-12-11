@@ -59,7 +59,9 @@ class ProviderManager:
                 raise ProviderError("provider_not_configured")
             return OllamaProvider(self.settings.ollama_url, model, transport=self._transport,
                                   max_retries=self.settings.provider_max_retries,
-                                  timeout_s=self.settings.ollama_timeout_s, temperature=self.settings.temperature)
+                                  timeout_s=self.settings.ollama_timeout_s, temperature=self.settings.temperature,
+                                  num_ctx=self.settings.ollama_num_ctx, keep_alive=self.settings.ollama_keep_alive,
+                                  num_thread=self.settings.ollama_num_thread)
         key = self.settings.api_key(name)
         if not key or model is None:
             raise ProviderError("provider_not_configured")

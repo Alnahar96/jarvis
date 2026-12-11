@@ -86,6 +86,7 @@ class VoiceService:
             "upload_format": "audio/wav (16 kHz mono, converted in the browser)",
             "raw_audio_stored": False,
             "continuous_listening": False,
+            "enabled": self.settings.feature_voice,  # 0.5: JARVIS_FEATURE_VOICE=false switches voice off
         }
 
     def update(self, patch: dict[str, Any]) -> dict[str, Any]:
@@ -106,6 +107,8 @@ class VoiceService:
     # ------------------------------------------------------------------ transcription
     async def transcribe(self, wav: bytes, *, language: str | None, engine_name: str | None,
                          request_id: str) -> tuple[Transcript, float]:
+        if not self.settings.feature_voice:
+            raise AppError(409, "feature_disabled", detail="voice is switched off (JARVIS_FEATURE_VOICE=false)")
         name = engine_name or self.preferences()["stt_engine"]
         engine = self.engines.get(name)
         if engine is None:

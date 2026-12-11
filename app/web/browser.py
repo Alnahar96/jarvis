@@ -58,12 +58,12 @@ class BrowserController:
 
     # ------------------------------------------------------------------ status and lifecycle
     def status(self) -> dict[str, Any]:
-        try:
-            import playwright  # noqa: F401
+        import importlib.util
 
-            installed = True
-        except ImportError:
-            installed = False
+        installed = importlib.util.find_spec("playwright") is not None  # checked without loading it (0.5)
+        if not self.settings.feature_browser:
+            return {"available": False, "installed": installed, "reason": "feature switched off "
+                    "(JARVIS_FEATURE_BROWSER=false)"}
         url = None
         if self._page is not None:
             try:

@@ -37,7 +37,7 @@ import hashlib
 import importlib
 import json
 import logging
-import multiprocessing
+import sys
 import os
 import threading
 import time
@@ -593,54 +593,55 @@ def _alive(proc: Any) -> bool:
 
 
 # ---------------------------------------------------------------------- hard cancellation: child processes
-def _serve(conn: Any, memory_mb: int | None) -> None:  # pragma: no cover - runs in the child process
-    if memory_mb and os.name == "posix":
-        try:
-            import resource
-
-            limit = memory_mb * 1024 * 1024
-            resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
-        except (ImportError, ValueError, OSError):
-            pass
-    while True:
-        try:
-            message = conn.recv()
-        except (EOFError, OSError):
-            return
-        if message is None:
-            return
-        target, args, kwargs = message
-        try:
-            module, _, name = target.partition(":")
-            fn = getattr(importlib.import_module(module), name)
-            conn.send(("ok", fn(*args, **kwargs)))
-        except BaseException as exc:  # noqa: BLE001 - reported to the parent
-            code = getattr(exc, "code", None)
-            conn.send(("error", type(exc).__name__, str(code or exc)[:300]))
-
-
 class ProcessRunner:
-    """Runs `module:function` calls in a reusable child process (spawn). Cancellation or a timeout kills the
-    process; the kill is verified (process reaped, exit code known) before the call returns. Only functions
-    named by import path run there (no pickled closures)."""
+    """Runs `module:function` calls in a reusable child process (`python -m app.isolated_worker`). Cancellation
+    or a timeout kills the process; the kill is verified (process reaped, exit code known) before the call
+    returns. Arguments and results travel as JSON lines (no pickle: a compromised child cannot run code in
+    JARVIS). The worker exits by itself after idle_s seconds without work."""
 
-    def __init__(self, *, memory_mb: int | None = None) -> None:
+    def __init__(self, *, memory_mb: int | None = None, idle_s: float | None = None) -> None:
         self.memory_mb = memory_mb
+        self.idle_s = idle_s
         self._lock = threading.Lock()
         self._proc: Any = None
-        self._conn: Any = None
+        self._replies: Any = None
         self.kills = 0
         self.starts = 0
 
     def _ensure(self) -> None:
-        if self._proc is not None and self._proc.is_alive():
+        import queue
+        import subprocess
+
+        if self._proc is not None and self._proc.poll() is None:
             return
-        ctx = multiprocessing.get_context("spawn")
-        parent, child = ctx.Pipe()
-        proc = ctx.Process(target=_serve, args=(child, self.memory_mb), daemon=True, name="jarvis-isolated")
-        proc.start()
-        child.close()
-        self._proc, self._conn = proc, parent
+        if self._proc is not None:  # exited on its own (idle timeout or crash): reap it first
+            self._reap(kill=False)
+        project = str(Path(__file__).resolve().parent.parent)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("JARVIS_") and "KEY" not in k.upper()
+               and "TOKEN" not in k.upper() and "SECRET" not in k.upper()}
+        env["PYTHONPATH"] = project + os.pathsep + env.get("PYTHONPATH", "")
+        env["PYTHONIOENCODING"] = "utf-8"
+        kwargs: dict[str, Any] = {}
+        if os.name == "posix":
+            kwargs["preexec_fn"] = _child_dies_with_parent
+        else:  # pragma: no cover - Windows
+            kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
+        self._proc = subprocess.Popen(  # noqa: S603 - fixed module, no shell
+            [sys.executable, "-m", "app.isolated_worker", str(self.memory_mb or 0), str(self.idle_s or 0)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=project, env=env,
+            text=True, encoding="utf-8", bufsize=1, **kwargs)
+        self._replies = queue.Queue()
+        proc, replies = self._proc, self._replies
+
+        def read() -> None:
+            try:
+                for line in proc.stdout:
+                    replies.put(line)
+            except (OSError, ValueError):
+                pass
+            replies.put(None)  # EOF: the worker ended
+
+        threading.Thread(target=read, daemon=True, name="jarvis-isolated-reader").start()
         self.starts += 1
 
     @property
@@ -649,64 +650,79 @@ class ProcessRunner:
 
     def kill_tree(self) -> None:
         proc = self._proc
-        if proc is not None and proc.is_alive():
+        if proc is not None and proc.poll() is None:
             proc.kill()
 
-    def _reap(self) -> bool:
+    def poll(self) -> int | None:
+        return self._proc.poll() if self._proc is not None else 0
+
+    def _reap(self, *, kill: bool = True) -> bool:
         proc = self._proc
         if proc is None:
             return True
-        proc.join(5)
-        gone = not proc.is_alive() and proc.exitcode is not None
+        if kill and proc.poll() is None:
+            proc.kill()
+            self.kills += 1
         try:
-            self._conn.close()
-        except OSError:
+            proc.wait(5)
+        except Exception:  # noqa: BLE001 - subprocess.TimeoutExpired
             pass
-        self._proc, self._conn = None, None
-        self.kills += 1
+        for stream in (proc.stdin, proc.stdout):
+            try:
+                if stream is not None:
+                    stream.close()
+            except OSError:
+                pass
+        gone = proc.poll() is not None
+        self._proc, self._replies = None, None
         return gone
 
     def call(self, target: str, *args: Any, timeout_s: float, token: CancelToken | None = None,
              **kwargs: Any) -> Any:
+        import queue
+
         with self._lock:  # one call at a time per runner
             self._ensure()
             register_process(self)
             try:
-                self._conn.send((target, args, kwargs))
+                try:
+                    self._proc.stdin.write(json.dumps({"target": target, "args": list(args), "kwargs": kwargs},
+                                                      ensure_ascii=False, default=str) + "\n")
+                    self._proc.stdin.flush()
+                except (OSError, ValueError):
+                    self._reap()
+                    raise ToolError("worker_crashed") from None
                 deadline = time.monotonic() + timeout_s
                 while True:
                     ctx = _CURRENT.get()
                     cancelled = (token is not None and token.cancelled) or (ctx is not None and ctx.cancelled())
                     if cancelled or time.monotonic() >= deadline:
-                        self.kill_tree()
-                        verified = self._reap()
+                        verified = self._reap(kill=True)
                         raise ToolError("cancelled" if cancelled else "tool_timeout", confirmed=verified,
                                         hard_kill=True)
                     try:
-                        ready = self._conn.poll(0.05)
-                    except (EOFError, OSError):
-                        ready = True
-                    if not ready:
-                        if not self._proc.is_alive():
-                            self._reap()
-                            raise ToolError("worker_crashed")
+                        line = self._replies.get(timeout=0.05)
+                    except queue.Empty:
                         continue
+                    if line is None:
+                        self._reap(kill=False)
+                        raise ToolError("worker_crashed")
                     try:
-                        reply = self._conn.recv()
-                    except (EOFError, OSError):
+                        reply = json.loads(line)
+                    except ValueError:
                         self._reap()
                         raise ToolError("worker_crashed") from None
-                    if reply[0] == "ok":
-                        return reply[1]
-                    if reply[1] == "ToolError":
-                        raise ToolError(reply[2])
-                    if reply[1] == "ExtractionError":
-                        raise ToolError("extraction_error", reason=reply[2])
-                    if reply[1] == "MemoryError":
-                        self.kill_tree()
+                    if "ok" in reply:
+                        return reply["ok"]
+                    kind, text = (list(reply.get("error") or ["Error", ""]) + ["", ""])[:2]
+                    if kind == "ToolError":
+                        raise ToolError(text)
+                    if kind == "ExtractionError":
+                        raise ToolError("extraction_error", reason=text)
+                    if kind == "MemoryError":
                         self._reap()
                         raise ToolError("worker_memory_limit")
-                    raise ToolError("worker_error", detail=f"{reply[1]}: {reply[2]}"[:200])
+                    raise ToolError("worker_error", detail=f"{kind}: {text}"[:200])
             finally:
                 unregister_process(self)
 
@@ -714,24 +730,36 @@ class ProcessRunner:
         with self._lock:
             if self._proc is not None:
                 try:
-                    self._conn.send(None)
+                    self._proc.stdin.close()
                 except OSError:
                     pass
-                self._proc.join(2)
-                if self._proc.is_alive():
-                    self._proc.kill()
-                    self._proc.join(2)
-                self._proc, self._conn = None, None
+                try:
+                    self._proc.wait(2)
+                except Exception:  # noqa: BLE001
+                    pass
+                self._reap(kill=True)
+
+
+def _child_dies_with_parent() -> None:  # pragma: no cover - runs in the child before exec
+    if sys.platform.startswith("linux"):
+        try:
+            import ctypes
+            import signal
+
+            ctypes.CDLL(None).prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG
+        except (OSError, AttributeError):
+            pass
 
 
 _SHARED: dict[int, ProcessRunner] = {}
 _SHARED_LOCK = threading.Lock()
 
 
-def shared_runner(memory_mb: int) -> ProcessRunner:
-    """One isolated worker process per JARVIS process (and memory limit), started on first use."""
+def shared_runner(memory_mb: int, idle_s: float | None = None) -> ProcessRunner:
+    """One isolated worker process per JARVIS process (and memory limit), started on first use; it exits after
+    idle_s seconds without work (light mode) and is started again when needed."""
     with _SHARED_LOCK:
         runner = _SHARED.get(memory_mb)
         if runner is None:
-            runner = _SHARED[memory_mb] = ProcessRunner(memory_mb=memory_mb)
+            runner = _SHARED[memory_mb] = ProcessRunner(memory_mb=memory_mb, idle_s=idle_s)
         return runner

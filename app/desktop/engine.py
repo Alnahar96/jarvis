@@ -71,7 +71,13 @@ class ComputerControl:
         self.settings = settings
         self.hub = hub
         self.store = SettingsStore(hub.db, hub.clock)
-        self.backend = backend if backend is not None else self._load_backend()
+        # 0.5 (light mode): the Windows UI Automation stack (pywinauto/comtypes) is loaded on first use, not at
+        # startup; mock/off are cheap and resolved now.
+        self._load_lock = threading.Lock()
+        self._backend: Any = backend
+        self._loaded = backend is not None or settings.desktop_backend in ("off", "mock")
+        if self._loaded and backend is None:
+            self._backend = self._load_backend()
         self.history: collections.deque[dict[str, Any]] = collections.deque(maxlen=200)
         self._lock = threading.Lock()
         self._sessions: dict[str, dict[str, Any]] = {}
@@ -96,6 +102,20 @@ class ComputerControl:
             except Exception as exc:  # noqa: BLE001
                 self.last_error = f"windows_backend_failed:{type(exc).__name__}"
         return None
+
+    @property
+    def backend(self) -> Any:
+        if not self._loaded:
+            with self._load_lock:
+                if not self._loaded:
+                    self._backend = self._load_backend()
+                    self._loaded = True
+        return self._backend
+
+    @backend.setter
+    def backend(self, value: Any) -> None:
+        self._backend = value
+        self._loaded = True
 
     @property
     def available(self) -> bool:
@@ -221,7 +241,7 @@ class ComputerControl:
             proc.terminate()
 
     def emergency_release(self) -> None:
-        if self.backend is not None:
+        if self._loaded and self._backend is not None:  # never load the backend just to stop it
             try:
                 self._call(self.backend.release_all, timeout=3.0)
             except ToolError:

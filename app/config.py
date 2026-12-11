@@ -20,6 +20,22 @@ DEFAULT_OPENAI_MODEL = "gpt-5.4-mini"
 DEFAULT_OPENAI_MODELS = "gpt-5.4-mini,gpt-5-nano"
 
 
+# 0.5 operating profiles. Measured on the development machine, see docs/PERFORMANCE.md; the Windows laptop numbers
+# come from scripts/windows_acceptance.py (W-16).
+PROFILES: dict[str, dict[str, object]] = {
+    "light": {
+        "watch_interval_s": 900, "watch_pass_budget_s": 15.0, "index_time_budget_s": 60.0,
+        "embedding_threads": 2, "isolated_memory_mb": 768, "isolated_idle_s": 60.0, "web_max_sources": 4,
+        "ollama_num_ctx": 4096, "ollama_keep_alive": "2m",
+    },
+    "standard": {
+        "watch_interval_s": 300, "watch_pass_budget_s": 30.0, "index_time_budget_s": 120.0,
+        "embedding_threads": 4, "isolated_memory_mb": 1536, "isolated_idle_s": 600.0, "web_max_sources": 5,
+        "ollama_num_ctx": 8192, "ollama_keep_alive": "10m",
+    },
+}
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="JARVIS_",
@@ -30,6 +46,15 @@ class Settings(BaseSettings):
     )
 
     provider: str = "fake"
+    # 0.5: "light" (default) is tuned for a 16 GB laptop with an older 4-core CPU and no GPU: fewer background
+    # passes, smaller limits, short local-model context and unloading. Explicit settings always win.
+    profile: Literal["light", "standard"] = "light"
+    # Optional features: off = their tools are not offered and nothing of them is loaded.
+    feature_desktop: bool = True
+    feature_browser: bool = True
+    feature_web: bool = True
+    feature_voice: bool = True
+    feature_screen: bool = True
     timezone: str = "Europe/Berlin"
     db_path: Path = Path("data/jarvis.db")
     host: str = "127.0.0.1"
@@ -51,6 +76,9 @@ class Settings(BaseSettings):
     ollama_model: str = Field(default="", max_length=100)
     ollama_models: str = Field(default="", max_length=1000)
     ollama_timeout_s: float = Field(default=120.0, gt=0, le=600.0)
+    ollama_num_ctx: int | None = Field(default=None, ge=512, le=131_072)   # light profile: 4096
+    ollama_keep_alive: str | None = Field(default=None, pattern=r"^(-1|0|\d{1,4}[smh]?)$")  # light: "2m"
+    ollama_num_thread: int | None = Field(default=None, ge=1, le=64)
     # The Gemini API cannot tell us whether a key's project has billing enabled; the owner declares it.
     gemini_tier: Literal["free", "paid"] = "free"
     # Paid usage is disabled by default. OpenAI API usage is always billed.
@@ -109,6 +137,7 @@ class Settings(BaseSettings):
     # "stop requested, still running"; memory cap of the child process used for hard-cancellable work.
     cancel_grace_s: float = Field(default=3.0, ge=0.1, le=60.0)
     isolated_memory_mb: int = Field(default=1024, ge=128, le=8192)
+    isolated_idle_s: float = Field(default=600.0, ge=5.0, le=86_400.0)  # light profile: 60 s
     isolate_parsing: bool = True  # parse documents in a killable child process (hard cancellation, memory cap)
     parse_timeout_s: float = Field(default=120.0, ge=5.0, le=900.0)
     max_actions_per_run: int = Field(default=25, ge=1, le=100)
@@ -186,6 +215,19 @@ class Settings(BaseSettings):
     daily_request_budget: int = Field(default=200, ge=0)
     daily_token_budget: int = Field(default=200_000, ge=0)
     approval_ttl_s: int = Field(default=300, ge=10, le=3600)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _profile_defaults(cls, data: object) -> object:
+        """Profile defaults only fill settings the owner did not set (environment, .env or arguments)."""
+        if not isinstance(data, dict):
+            return data
+        profile = str(data.get("profile") or "light").lower()
+        defaults = PROFILES.get(profile, {})
+        for key, value in defaults.items():
+            if data.get(key) is None:
+                data[key] = value
+        return data
 
     @field_validator("code_execution", mode="before")
     @classmethod

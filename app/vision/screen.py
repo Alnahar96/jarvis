@@ -25,7 +25,10 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
-from PIL import Image, ImageDraw
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # Pillow is imported only when a screenshot is really taken (0.5)
+    from PIL import Image
 
 from ..memory.sensitivity import classify
 from ..tool_errors import ToolError
@@ -165,6 +168,8 @@ class ScreenVision:
     def redact(self, image: Image.Image, ocr: Any, elements: list[dict[str, Any]], window: dict[str, Any] | None
                ) -> tuple[Image.Image, int]:
         out = image.convert("RGB").copy()
+        from PIL import ImageDraw
+
         draw = ImageDraw.Draw(out)
         count = 0
         if ocr is not None:
@@ -226,6 +231,8 @@ class ScreenVision:
         path = self.dir / row["file_name"]
         if not path.is_file():
             raise ToolError("screenshot_not_found")
+        from PIL import Image
+
         image = Image.open(path)
         limit = max_px or self.settings.screenshot_max_px
         if max(image.size) > limit:

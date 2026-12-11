@@ -1,0 +1,20 @@
+{
+  "profile": "standard",
+  "documents": 300,
+  "machine": "Linux 6.18.44-fc-v1523 / x86_64 / 2 logical CPUs / Python 3.12.3",
+  "startup_s": 0.53,
+  "rss_idle_mb": 59.4,
+  "index_s": 3.98,
+  "index_report": {
+    "added": 300,
+    "updated": 0,
+    "errors": 0,
+    "seconds": 3.98
+  },
+  "rss_after_index_mb": 61.9,
+  "isolated_worker_rss_mb": 97.8,
+  "search_ms_median": 91.6,
+  "search_ms_max": 112.7,
+  "chat_roundtrip_ms": 63.2,
+  "rss_end_mb": 91.0
+}
