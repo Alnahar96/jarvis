@@ -372,3 +372,10 @@ table.scopes td, table.scopes th { border-bottom: 1px solid var(--line); padding
 .plain-list { list-style: none; padding: 0; margin: 6px 0; }
 .ok-text { color: #8fe3a3; }
 .err-text { color: #ffb4b4; }
+
+/* 0.5 outcomes */
+.outcome { font-weight: 600; margin: 6px 0; }
+.outcome-completed { color: #8fe3a3; }
+.outcome-partially_completed, .outcome-unknown_outcome { color: #ffd58a; }
+.outcome-failed, .outcome-blocked { color: #ffb4b4; }
+.outcome-cancelled { color: var(--muted); }

@@ -83,7 +83,7 @@ async function rearm() {
 const state = { caps: null, runTimer: null, runId: null, sessionId: null, folders: [], cwd: null };
 
 // ------------------------------------------------------------------ execution timeline
-const STATE_ORDER = ["pending", "planning", "executing", "verifying", "awaiting_approval", "paused", "completed", "failed", "cancelled"];
+const STATE_ORDER = ["pending", "planning", "executing", "verifying", "awaiting_approval", "paused", "stopping", "completed", "failed", "cancelled"];
 
 export function renderRun(run) {
   const box = $("timeline");
@@ -108,13 +108,27 @@ export function renderRun(run) {
     }));
   }
   box.append(head);
+  if (run.outcome) {  // 0.5: the checked objective-level outcome, separate from the lifecycle state
+    const outcome = el("p", { className: `outcome outcome-${run.outcome.toLowerCase()}`,
+      text: `${t("outcome_label")}: ${t(`outcome_${run.outcome}`)}` });
+    box.append(outcome);
+    const detail = run.outcome_detail || {};
+    if (detail.unfinished && detail.unfinished.length) {
+      const ul = el("ul", { className: "muted small" });
+      for (const item of detail.unfinished.slice(0, 6)) ul.append(el("li", { dir: "auto", text: item }));
+      box.append(ul);
+    }
+  }
+  if (run.state === "stopping") {
+    box.append(el("p", { className: "muted", text: t("stopping_hint") }));
+  }
   if (run.state === "paused" && run.paused_reason) {
     box.append(el("p", { className: "muted", text: `${t("paused_because")}: ${t(`reason_${run.paused_reason}`)}` }));
   }
   const steps = el("ol", { className: "state-steps", attrs: { "aria-label": t("states") } });
   const reached = new Set(run.events.filter((e) => e.kind === "state").map((e) => e.state));
   for (const s of STATE_ORDER) {
-    if (["failed", "cancelled", "awaiting_approval", "paused"].includes(s) && !reached.has(s)) continue;
+    if (["failed", "cancelled", "awaiting_approval", "paused", "stopping"].includes(s) && !reached.has(s)) continue;
     steps.append(el("li", { className: reached.has(s) ? (s === run.state ? "current" : "done") : "", text: t(`state_${s}`) }));
   }
   box.append(steps);
@@ -287,7 +301,14 @@ export async function renderFiles(container) {
       watch.addEventListener("change", async () => { await api("PATCH", `/api/folders/${f.id}`, { watch: watch.checked }); });
       const wlab = el("label", { className: "small", attrs: { title: t("watch_hint") } }, watch, document.createTextNode(` ${t("watch_folder")}`));
       if (f.last_scan_at) wlab.append(el("span", { className: "muted small", dir: "ltr", text: ` · ${time(f.last_scan_at)}` }));
-      li.append(lab, wlab, button(t("reindex"), "btn btn-quiet", async (e) => {
+      const trusted = el("input", { attrs: { type: "checkbox", "aria-label": t("trusted_code") } });
+      trusted.checked = !!f.trusted_code;
+      trusted.addEventListener("change", async () => {
+        if (trusted.checked && !confirm(t("trusted_code_warning"))) { trusted.checked = false; return; }
+        await api("PATCH", `/api/folders/${f.id}`, { trusted_code: trusted.checked });
+      });
+      const tlab = el("label", { className: "small" }, trusted, document.createTextNode(` ${t("trusted_code")}`));
+      li.append(lab, wlab, tlab, button(t("reindex"), "btn btn-quiet", async (e) => {
         e.target.disabled = true;
         const r = await api("POST", `/api/folders/${f.id}/index`);
         e.target.disabled = false;
