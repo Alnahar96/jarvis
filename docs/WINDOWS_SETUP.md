@@ -1,4 +1,4 @@
-# Windows setup (0.6.0)
+# Windows setup (0.6.1)
 
 Built and tested in a Linux workspace. **Not yet run on Windows**: the PowerShell scripts, the Windows desktop
 backend, the STOP overlay, Windows OCR, the Edge channel, Job Object limits, process-tree kills and - new in 0.6 - the
@@ -69,6 +69,11 @@ and never repeats a finished change; anything it cannot check needs your approva
 
 Folder access: nothing is readable until you add a folder (**Files → Add folder**). JARVIS refuses drive roots,
 `C:\Windows`, `Program Files`, your whole profile and AppData (except `AppData\Local\Temp`).
+
+## 3b. If something does not work: the doctor (0.6.1)
+Run `.\doctor.ps1` first. It lists every problem it finds, `-Repair` shows exactly what it would change (nothing is
+modified until you add `-Apply`), and `-Export` writes a sanitized zip you can send or open in VS Code. Details:
+[TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
 ## 4. Upgrading from 0.1 ... 0.5.1
 From 0.5.x to 0.6.0 nothing migrates (schema stays v7): stop JARVIS, back up `data\`, unzip 0.6.0 over a copy of the

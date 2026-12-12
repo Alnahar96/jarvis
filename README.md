@@ -1,4 +1,4 @@
-# JARVIS - personal desktop assistant (release 0.6.0)
+# JARVIS - personal desktop assistant (release 0.6.1)
 
 A local-first assistant built incrementally from `JARVIS_Engineering_Blueprint.md`. Runs on `127.0.0.1` with a web
 dashboard in **English, German and Arabic (RTL)**. One Python process, SQLite, no Docker, no GPU needed; the default
@@ -26,6 +26,9 @@ Next step: real Windows testing.
   owner-started screen watch; password managers, apps you exclude and regions you mark are blacked out before
   anything reads them.
 - **Desktop** (0.6): tray icon, Ctrl+Alt+J quick window, Ctrl+Alt+M mute, Ctrl+Alt+End STOP (Windows, untested).
+- **Doctor** (0.6.1): `.\doctor.ps1` checks the installation (packages, drivers, microphones, ports, database, ...),
+  `-Repair` previews every fix before applying it, `-Export` writes a sanitized debug package for VS Code; unhandled
+  errors leave redacted crash reports in `data\crash`. [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)
 
 - **AI providers (optional):** Google Gemini (free tier), a local model through Ollama (free, nothing leaves the PC)
   or OpenAI (billed, off by default). EUR 0 per month by default; never an automatic switch to a paid provider.

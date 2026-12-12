@@ -91,6 +91,14 @@ jobs:
         continue-on-error: true
         run: .\.venv\Scripts\python.exe scripts\windows_acceptance.py --readonly --out windows-acceptance.md
 
+      - name: JARVIS doctor (0.6.1; first real run of the Windows probes) + export package
+        shell: powershell
+        continue-on-error: true
+        run: |
+          .\.venv\Scripts\python.exe -m app.doctor --json | Out-File -Encoding utf8 doctor.json
+          .\.venv\Scripts\python.exe -m app.doctor --repair --export
+          Copy-Item data\jarvis-doctor-*.zip . -ErrorAction SilentlyContinue
+
       - name: Resource use (light profile)
         shell: powershell
         run: .\.venv\Scripts\python.exe scripts\measure.py --docs 200 --out measurements-windows.json
@@ -109,6 +117,8 @@ jobs:
           path: |
             test-results.xml
             windows-acceptance.md
+            doctor.json
+            jarvis-doctor-*.zip
             measurements-windows.json
             data/diagnostics-*.zip
           if-no-files-found: warn

@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.6.1 - 2026-12-12 (Windows diagnostics hotfix)
+Hotfix path for Windows issues (branch `hotfix/0.6.1`, from the immutable `v0.6.0` tag). No new assistant features.
+
+### Added
+- **Doctor** (`doctor.ps1`, `python -m app.doctor`): diagnostics for Python and `.venv` (including a venv whose
+  Python was uninstalled), packages vs `constraints.txt`, `pip check`, native library loading with the Visual C++
+  hint, `.env` validity and unknown names (never values), folder location (OneDrive, length, non-ASCII), write
+  access, disk space, port conflicts with the owning process, extra JARVIS servers and left-over workers, database
+  integrity and schema, CPU/RAM, graphics adapters and driver versions (CIM), NVIDIA driver, microphones and speakers
+  (audio endpoints), the Windows microphone privacy switch, execution policy, long paths, Controlled Folder Access,
+  Edge, Tesseract, Playwright browsers, wake-word models, crash reports and error logs. Works with only the standard
+  library, so it runs when the installation is broken (`doctor.ps1` falls back to `py -3.12`).
+- **Guided repair** (`-Repair`): a plan showing every command, file edit (values masked) and process; nothing changes
+  until `-Apply`, which asks per action; stopping a process always asks; backups (`.env.bak-*`, `.venv.broken-*`);
+  admin-only fixes are shown as instructions; a log in `data\repair-log-*.json`.
+- **Crash reports**: unhandled errors in the process, threads and HTTP handlers become redacted JSON reports with
+  workspace-relative `file:line` frames; `faulthandler` records hard crashes; the 500 response names the report.
+- **Export package** (`-Export`): sanitized report, repair plan, crash reports, log tails, `pip freeze`,
+  `.vscode/launch.json` + `tasks.json` and a README for debugging in VS Code.
+- Windows CI runs the doctor and uploads `doctor.json` and the export (first real run of the Windows probes).
+- Acceptance AC-60, MAN-29.
+
+### Verified here
+Doctor checks run for real on Linux; the Windows probes (CIM, audio endpoints, registry, policies) were tested
+against canned outputs only. 13 new tests.
+
 ## 0.6.0 - 2026-12-11 (Interaction and hardware awareness)
 First checkpoint of the Master Development Specification (owner decision: one checkpoint, then stop for review;
 the 0.5.1 feature freeze was lifted for this checkpoint only). Feature status per item: docs/FEATURE_MATRIX.md.
