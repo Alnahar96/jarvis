@@ -8,12 +8,13 @@
 - `docs/ACCEPTANCE.md` + `scripts/acceptance.py` define the acceptance criteria. ADRs live in `docs/adr/`.
 
 ## Current state
-- Release **0.5.1** (0.5.0 audit answered in docs/AUDIT_RESPONSE.md; the four review findings of 0.5.0 in
-  docs/REVIEW_0_5_1.md). **Feature freeze:** the owner decided that no features are added until real Windows usage
-  and acceptance evidence exist. Owner verification pending (MAN-01 ... MAN-20: first Windows CI run, install
-  scripts, windows_acceptance.py, desktop backend, overlay, OCR, Edge, live Gemini/Ollama, real multilingual model,
-  setup page with a real microphone). Fix what it reveals first; the next milestone needs explicit owner approval.
-- Out of scope until approved: smart home, scheduled/background automation, Gmail/Calendar, remote access,
+- Release **0.6.0** (2026-12-11): first checkpoint of the Master Development Specification (traceable backlog:
+  `docs/DEVELOPMENT_ROADMAP.md`; per-feature status: `docs/FEATURE_MATRIX.md`). The 0.5.1 feature freeze was lifted
+  by the owner **for this one checkpoint only** ("v0.6.0 now, then stop"). **The freeze applies again:** no v0.7.0
+  work until the owner has reviewed 0.6.0 and decides. Owner verification pending (MAN-01 ... MAN-28; Windows
+  checks W-01 ... W-22; first Windows CI run). Fix what it reveals first.
+- Out of scope until approved (later spec releases need explicit approval each): smart home, scheduled/background
+  automation, Gmail/Calendar, remote access,
   any shell or arbitrary command execution, credential/password access, automatic purchases/messages/form
   submission, publishing or pushing code.
 - Capability labels in every report: *Verified with real integration* / *Verified through automated simulation* /
@@ -29,7 +30,7 @@
 
 ## Commands (Windows PowerShell, project root)
 ```powershell
-.venv\Scripts\python -m pip install -e ".[dev,browser,windows]" -c constraints.txt
+.venv\Scripts\python -m pip install -e ".[dev,browser,windows]" -c constraints.txt   # dev includes the 0.6 voice/tray extras
 .venv\Scripts\python -m pytest -q                  # offline; autouse guard blocks network
 .venv\Scripts\python scripts\acceptance.py
 .venv\Scripts\python scripts\demo.py
@@ -41,6 +42,7 @@ $env:JARVIS_LIVE_TESTS="1"; .venv\Scripts\python -m pytest -q -m live   # opt-in
 main.py (API) · api_v3.py · security.py · orchestrator.py (resumable loop) · engine.py · agents/ · policy.py ·
 approvals.py · runs.py · hub.py (ServiceHub) · untrusted.py · permissions/ (scopes, paths, cancel) ·
 files/ · desktop/ · vision/ · web/ · dev/ · providers/ · memory/ · voice/ · tools/ · budget.py · audit.py ·
+0.6: hardware.py · modes.py · privacy.py · resources.py · api_v6.py · desktop/shell.py ·
 static/ (ES modules, no build step). Permission matrix: docs/PERMISSIONS.md (regenerate when tools change).
 
 ## Non-negotiable rules
@@ -86,7 +88,10 @@ static/ (ES modules, no build step). Permission matrix: docs/PERMISSIONS.md (reg
 - Destructive actions use the approval protocol. Sensitive memories need consent; secrets are never stored.
 - Paid usage stays off unless the owner enables it in `.env`. Never add automatic provider failover.
 - Cloud models receive only authorized, non-sensitive memories, bounded in size, as untrusted data.
-- Voice: push-to-talk only, disclose before audio leaves the computer, never store raw audio.
+- Voice: push-to-talk, or hands-free started by the owner; hands-free and the wake word stay local (never a cloud
+  engine); disclose before audio leaves the computer (push-to-talk with a cloud engine); never store raw audio.
+- Modes change resource use and (Private) egress only - never permissions, approvals, autonomy or folders. Every new
+  outbound path must ask the `EgressGuard` at call time (`app/privacy.py`).
 - Secrets only in env/`.env`; never log, commit, echo or put them in URLs; never ask the owner to paste keys into chat.
 - Default tests must never touch the network; external providers are tested with mocks; live tests are opt-in
   and paid ones need `JARVIS_LIVE_TESTS_ALLOW_PAID=1`.

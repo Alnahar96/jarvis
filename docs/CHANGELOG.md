@@ -1,5 +1,60 @@
 # Changelog
 
+## 0.6.0 - 2026-12-11 (Interaction and hardware awareness)
+First checkpoint of the Master Development Specification (owner decision: one checkpoint, then stop for review;
+the 0.5.1 feature freeze was lifted for this checkpoint only). Feature status per item: docs/FEATURE_MATRIX.md.
+
+### Added
+- **Hardware detection** (System -> Hardware): CPU, RAM, GPUs, CUDA (usable only when a library enumerated a
+  device), local AI backends, storage, power/battery, displays, network, browser-reported audio devices - each with
+  source and certainty; probes that fail are reported, not fatal.
+- **Six operating modes** - Eco, Light, Hybrid, Power, Private, Auto - plus custom profiles, a comparison table and
+  base privacy settings (docs/OPERATING_MODES.md). Modes never change permissions; values you set in `.env` win.
+- **Private / offline mode** enforced at call time for every outbound path (cloud AI, web, browser, downloads,
+  cloud speech, cloud vision, model downloads, network checks); a running task pauses instead of switching
+  provider; Auto can neither enter nor leave Private.
+- **Resource manager**: pressure levels from RAM/CPU/battery, background indexing paused, one task at a time with
+  a bounded wait (then "busy"), idle models unloaded per mode; a running task is never interrupted.
+- **Voice**: hands-free conversation (AudioWorklet capture, voice-activity detection with noise tracking, end of
+  speech, barge-in), local "Hey JARVIS" wake word (openWakeWord models on onnxruntime, checksums pinned),
+  activation phrases in Arabic/German/English via local Whisper, sentence-by-sentence speech output with eSpeak NG
+  (offline) or Windows voices, global microphone mute, microphone/speaker selection, latency metrics
+  (docs/VOICE_SETUP.md). Hands-free never sends audio to a cloud engine.
+- **Screen**: capture a monitor or a named window; excluded apps (password managers and sign-in prompts always) and
+  sensitive regions blacked out **before** OCR; local structured description with errors and dialogs (EN/DE/AR);
+  screenshot comparison; owner-started screen watch (memory only, max 30 min, visible banner). Model tools
+  `list_monitors`, `compare_screenshots`.
+- **Desktop**: optional tray icon, global hotkeys (Ctrl+Alt+J quick window, Ctrl+Alt+M mute, Ctrl+Alt+End STOP;
+  conflicts reported, never stolen), compact quick window `/quick`; one shared emergency stop for all of them.
+- Setup page: operating-mode step with a recommendation from the detected hardware.
+- `install.ps1 -HandsFree` / `-Tray`; settings `JARVIS_TRAY`, `JARVIS_HOTKEYS`, `JARVIS_WAKE_THRESHOLD`,
+  `JARVIS_PRIVATE_ALLOWED_HOSTS`, `JARVIS_QUEUE_WAIT_S`; `JARVIS_PROFILE` accepts the six mode names.
+- Windows acceptance W-17 ... W-22 (hardware, monitors, Windows voices, hotkey, tray, wake-word cost);
+  acceptance AC-52 ... AC-59, manual checks MAN-21 ... MAN-28; feature matrix; ADR 0023-0025.
+
+### Changed
+- `standard` profile is now the Hybrid mode (same values). Light stays the default.
+- Every dialog has its own STOP strip (the page behind a modal dialog is inert).
+- 0.6 API routes register before the 0.3 ones.
+
+### Fixed
+- uvicorn had no WebSocket library: the wake-word stream answered 404 on a real server (TestClient hid it).
+- `DELETE /api/screen/watch` was shadowed by `/api/screen/{shot_id}`.
+- STOP was unreachable while a modal dialog was open (since 0.3).
+- The setup page's `.meter` style crushed the dashboard's resource meters (since 0.5).
+- In Private mode an outbound tool reached an approval card before it was refused; a mid-run switch paused with a
+  misleading "provider not responding" message.
+- `JARVIS_WAKE_THRESHOLD` was silently ignored (setting not declared).
+- The wake-word availability check imported onnxruntime into the server on every voice-config request.
+
+### Measured (Linux container, 2 vCPU)
+Light mode idle 61.6 MB (0.5.1: 59.4), startup 0.63 s (0.53); "Hey JARVIS" while listening +80 MB and 20-30 ms CPU
+per second of audio; full suite 670 passed + 2 skipped (opt-in live provider tests); UI 39/39; database 4/4.
+
+### Upgrade notes
+Nothing to migrate (database schema unchanged, v7). Your mode starts as Light (or Hybrid if you used
+`JARVIS_PROFILE=standard`). For hands-free voice: `install.ps1 -Voice -HandsFree`.
+
 ## 0.5.1 - 2026-12-11 (Targeted corrections before real Windows testing - no new features)
 Four findings of the independent review of 0.5.0; root causes, evidence (each defect reproduced on the 0.5.0 code),
 tests and remaining limits: docs/REVIEW_0_5_1.md. Database schema v7 (additive; 0.5.0 databases upgrade in place).

@@ -1,8 +1,8 @@
-# JARVIS user guide (0.5.1)
+# JARVIS user guide (0.6.0)
 
 JARVIS runs on your computer at `http://127.0.0.1:8000` (start it with `start.ps1`). You talk to it in English,
 German or Arabic; the interface language is switched top right (EN / DE / ع). The first start opens the **setup
-page** (`/setup`): choose the AI, test the microphone, add folders, check computer control.
+page** (`/setup`): choose the AI, test the microphone, add folders, check computer control, pick the operating mode.
 
 ## 1. How a task works
 1. You write (or say) what you want: *"Find my statistics lecture PDFs, compare them and write a study report in
@@ -97,14 +97,31 @@ in Files. Every run asks first and the card says plainly: *not isolated - runs w
 JARVIS never switches to a paid provider by itself; daily request/token/cost limits stop cloud calls. An AI
 subscription (Gemini app, ChatGPT Plus) does **not** include API access.
 
-## 8. Light mode, optional features, diagnostics
-JARVIS starts in the **light** profile (for a 16 GB laptop without a graphics card). Features you do not use can be
+## 8. Operating modes, optional features, diagnostics
+JARVIS starts in **Light** mode (for a 16 GB laptop without a graphics card). The mode selector in the top bar
+switches between Eco, Light, Hybrid, Power, Private and Auto; the **System** button next to it shows what each mode
+does, the detected hardware and current resource use. **Private** means nothing leaves the computer - the badge
+"private" in the top bar shows it. Details: [OPERATING_MODES.md](OPERATING_MODES.md). Features you do not use can be
 switched off in `.env` (`JARVIS_FEATURE_DESKTOP=false`, `..._BROWSER`, `..._WEB`, `..._SCREEN`, `..._VOICE`) - their
 tools disappear and their libraries are never loaded. See [PERFORMANCE.md](PERFORMANCE.md).
 If something goes wrong: **diagnose.ps1** (or the setup page) creates `data\diagnostics-*.zip` - no keys, names,
 paths or document contents - that you can send for help.
 
-## 9. Privacy at a glance
+## 9. Voice, screen and the desktop (0.6)
+- **🎧 Hands-free**: press it and talk; JARVIS answers and listens again. Settings -> Voice decides whether it
+  listens right away, waits for "Hey JARVIS" (Hybrid/Power) or for an activation phrase ("يا جارفس", "Hallo
+  JARVIS"). Talk over an answer to stop it. Setup and limits: [VOICE_SETUP.md](VOICE_SETUP.md).
+- **🔈 Mute** closes the microphone everywhere (also Ctrl+Alt+M and the tray). A red indicator is shown whenever
+  the microphone is open.
+- **Computer -> screen**: choose a monitor, all screens or the active window; JARVIS lists errors and dialogs it
+  sees, compares two screenshots, and can **watch the screen** for you (until something changes, an error appears
+  or a text shows - at most 30 minutes, nothing saved). Apps you list there (and password managers always) are never
+  captured; regions you add are always blacked out.
+- **Quick window** (Ctrl+Alt+J or the tray): mode, STOP, mute and one command in a small window.
+- **STOP**: the red button, Ctrl+Alt+End, the tray menu or the STOP strip in every dialog.
+
+## 10. Privacy at a glance
 Your files, index, screenshots, task checkpoints and reports stay in the JARVIS folder (`data\`). Cloud models see
 only what you allowed (folder flag, approved screenshots, shared memories); credentials in tool results are removed
-before anything leaves. See [SECURITY.md](SECURITY.md) for details and the remaining limits.
+before anything leaves. In Private mode nothing is sent at all. Hands-free voice never uses cloud speech
+recognition. See [SECURITY.md](SECURITY.md) for details and the remaining limits.

@@ -8,47 +8,52 @@ real Windows results.
 Status values (spec section 61): **Real** verified with real execution · **Partial** implemented and partially
 verified · **Sim** verified using simulation · **Cred** requires external credentials · **Win** requires manual
 Windows verification · **Blocked** blocked by environmental restrictions · **None** not implemented.
-"Baseline" = state at v0.5.1. The v0.6.0 column is filled at release (see the feature matrix in
-[FEATURE_MATRIX.md](FEATURE_MATRIX.md)).
+"Baseline" = state at v0.5.1. "v0.6.0" = state at the v0.6.0 release (2026-12-11); per-feature detail and evidence in
+[FEATURE_MATRIX.md](FEATURE_MATRIX.md).
 
-| Spec § | Requirement | Release | Baseline (0.5.1) |
-|---|---|---|---|
-| 1-2 | Mission, development rules | all | rules already in CLAUDE.md; kept |
-| 3 | Hardware detection engine | **0.6.0** | partial: psutil status (CPU/RAM/disk), no GPU/battery/display/audio |
-| 4 | Six operating modes (Eco, Light, Hybrid, Power, Private, Auto) | **0.6.0** | partial: profiles light/standard |
-| 5 | Runtime mode configuration, custom profiles, comparison | **0.6.0** | None |
-| 6 | Real-time voice: PTT, wake word, hands-free, VAD, streaming, barge-in, devices | **0.6.0** | partial: push-to-talk, browser TTS |
-| 7 | Multilingual voice AR/DE/EN, auto-detect, mixed language | **0.6.0** | partial: AR/DE/EN STT, detection |
-| 8 | Voice provider architecture + measurements | **0.6.0** | partial: STT adapters (browser, local Whisper, Gemini) |
-| 9 | Screen awareness engine | **0.6.0** | partial: capture, OCR, UIA tree, locate, redaction |
-| 10 | Context-aware desktop assistance (guidance without control) | **0.6.0** (describe/compare/error) | partial: analyze_screenshot |
-| 11 | Action-observation-verification loop for desktop control | 0.6.0 (existing loop kept) / 0.7.0 | partial: verified actions, STOP, dialogs |
-| 12 | Screen privacy | **0.6.0** | partial: redaction, retention, no cloud without consent |
-| 13-15 | Personal knowledge engine, context restoration, memory manager | 0.8.0 | partial: memories, notes, tasks |
-| 16 | Document knowledge base | 0.8.0 | partial: index, watch, citations, OCR fallback |
-| 17 | Multilingual semantic retrieval (real model) | 0.8.0 | tooling ready; real model **Blocked** here |
-| 18 | Professional artifact generation | 0.8.0 | partial: PDF/DOCX/CSV/MD, validation (0.5.1) |
-| 19 | Application integration framework (VS Code, Git, MS, Google, n8n, SAP) | 0.7.0 | None (git read-only, browser) |
-| 20 | Plugin architecture | 0.7.0 | None |
-| 21 | Model Context Protocol | 0.7.0 | None |
-| 22-25 | Provider independence, capability routing, failure handling, cost management | 0.8.0 | partial: Gemini/OpenAI/Ollama/fake, daily budget, failures |
-| 26-28 | Skills engine, learning from workflows, visual workflow builder | 0.8.0 / 0.9.0 | None |
-| 29-32 | Scheduler, event bus, proactive assistant, notifications | 0.9.0 | partial: folder watcher |
-| 33-36 | Project understanding, controlled coding, VS Code, self-diagnostics | 0.7.0 / 0.9.0 | partial: analysis, diffs, diagnostics zip |
-| 37 | Native Windows experience (tray, hotkey, popup, notifications) | **0.6.0** | None (STOP overlay, hotkey in app) |
-| 38-39 | Dashboard, transparent task execution | 0.6.0 (mode/resources/voice) + later | partial: dashboard, timeline, reports |
-| 40-42 | Remote access, PWA, distributed compute | 0.10.0 | None |
-| 43 | Centralized policy gateway | all | partial: policy engine, scopes, approvals, audit |
-| 44 | Autonomy levels 0-4 | 0.7.0 | None (approvals per scope) |
-| 45 | Sensitive action protection | all | partial: approvals, hash-bound parameters, TTL |
-| 46 | Prompt-injection protection | all | partial: untrusted wrapping, adversarial tests |
-| 47 | Credentials and privacy (OS credential store) | 0.7.0 | partial: .env only, redaction |
-| 48 | Safe execution and cancellation | all | Real (0.5/0.5.1, Linux) |
-| 49 | Backup and recovery | 0.10.0 | None |
-| 50-52 | Resource manager, performance targets, adaptive performance | **0.6.0** (foundation) | partial: light profile, lazy loading, measurements |
-| 53-55 | Windows installation, first-run wizard, safe updates | 0.6.0 (wizard: mode step) / 0.10.0 | partial: install.ps1, setup page |
-| 56-58 | Testing, Windows CI, 18 acceptance scenarios | all | partial: CI written (never run) |
-| 59-62 | Architecture docs, roadmap, definition of done, deliverables | all | partial |
+| Spec § | Requirement | Release | Baseline (0.5.1) | v0.6.0 |
+|---|---|---|---|---|
+| 1-2 | Mission, development rules | all | rules already in CLAUDE.md; kept | kept |
+| 3 | Hardware detection engine | **0.6.0** | partial: psutil status (CPU/RAM/disk), no GPU/battery/display/audio | Real (Linux) · Win (Windows probes) |
+| 4 | Six operating modes (Eco, Light, Hybrid, Power, Private, Auto) | **0.6.0** | partial: profiles light/standard | Real; Auto Sim; GPU use None |
+| 5 | Runtime mode configuration, custom profiles, comparison | **0.6.0** | None | Real (custom profiles, comparison, thresholds); spending limits per mode None |
+| 6 | Real-time voice: PTT, wake word, hands-free, VAD, streaming, barge-in, devices | **0.6.0** | partial: push-to-talk, browser TTS | Partial: hands-free, VAD, wake word, barge-in, devices, mute (synthetic speech; real mic Win); streaming STT None |
+| 7 | Multilingual voice AR/DE/EN, auto-detect, mixed language | **0.6.0** | partial: AR/DE/EN STT, detection | Partial: activation phrases AR/DE/EN; mixed language = Whisper per utterance |
+| 8 | Voice provider architecture + measurements | **0.6.0** | partial: STT adapters (browser, local Whisper, Gemini) | Partial: TTS adapters (browser, eSpeak, Windows), metrics; GPU STT None |
+| 9 | Screen awareness engine | **0.6.0** | partial: capture, OCR, UIA tree, locate, redaction | Partial: monitor/window targets, description, error dialogs, comparison, change detection (capture Sim) |
+| 10 | Context-aware desktop assistance (guidance without control) | **0.6.0** (describe/compare/error) | partial: analyze_screenshot | Partial: describe/compare/errors local; visual highlighting None |
+| 11 | Action-observation-verification loop for desktop control | 0.6.0 (existing loop kept) / 0.7.0 | partial: verified actions, STOP, dialogs | unchanged (0.3-0.5 loop) |
+| 12 | Screen privacy | **0.6.0** | partial: redaction, retention, no cloud without consent | Partial: exclusion list, sensitive regions, privacy indicators (capture Sim) |
+| 13-15 | Personal knowledge engine, context restoration, memory manager | 0.8.0 | partial: memories, notes, tasks | - (later release) |
+| 16 | Document knowledge base | 0.8.0 | partial: index, watch, citations, OCR fallback | - (later release) |
+| 17 | Multilingual semantic retrieval (real model) | 0.8.0 | tooling ready; real model **Blocked** here | - (later release) |
+| 18 | Professional artifact generation | 0.8.0 | partial: PDF/DOCX/CSV/MD, validation (0.5.1) | - (later release) |
+| 19 | Application integration framework (VS Code, Git, MS, Google, n8n, SAP) | 0.7.0 | None (git read-only, browser) | - (later release) |
+| 20 | Plugin architecture | 0.7.0 | None | - (later release) |
+| 21 | Model Context Protocol | 0.7.0 | None | - (later release) |
+| 22-25 | Provider independence, capability routing, failure handling, cost management | 0.8.0 | partial: Gemini/OpenAI/Ollama/fake, daily budget, failures | - (later release) |
+| 26-28 | Skills engine, learning from workflows, visual workflow builder | 0.8.0 / 0.9.0 | None | - (later release) |
+| 29-32 | Scheduler, event bus, proactive assistant, notifications | 0.9.0 | partial: folder watcher | - (later release) |
+| 33-36 | Project understanding, controlled coding, VS Code, self-diagnostics | 0.7.0 / 0.9.0 | partial: analysis, diffs, diagnostics zip | - (later release) |
+| 37 | Native Windows experience (tray, hotkey, popup, notifications) | **0.6.0** | None (STOP overlay, hotkey in app) | Sim · Win: tray, hotkeys; Real: quick window; notifications, autostart None |
+| 38-39 | Dashboard, transparent task execution | 0.6.0 (mode/resources/voice) + later | partial: dashboard, timeline, reports | Real: mode bar, privacy badge, resources, voice controls, screen panel |
+| 40-42 | Remote access, PWA, distributed compute | 0.10.0 | None | - (later release) |
+| 43 | Centralized policy gateway | all | partial: policy engine, scopes, approvals, audit | - (later release) |
+| 44 | Autonomy levels 0-4 | 0.7.0 | None (approvals per scope) | - (later release) |
+| 45 | Sensitive action protection | all | partial: approvals, hash-bound parameters, TTL | - (later release) |
+| 46 | Prompt-injection protection | all | partial: untrusted wrapping, adversarial tests | - (later release) |
+| 47 | Credentials and privacy (OS credential store) | 0.7.0 | partial: .env only, redaction | - (later release) |
+| 48 | Safe execution and cancellation | all | Real (0.5/0.5.1, Linux) | - (later release) |
+| 49 | Backup and recovery | 0.10.0 | None | - (later release) |
+| 50-52 | Resource manager, performance targets, adaptive performance | **0.6.0** (foundation) | partial: light profile, lazy loading, measurements | Sim: pressure handling; Real: Light measurements, lazy loading |
+| 53-55 | Windows installation, first-run wizard, safe updates | 0.6.0 (wizard: mode step) / 0.10.0 | partial: install.ps1, setup page | Real: setup mode step; install.ps1 -HandsFree untested (Win) |
+| 56-58 | Testing, Windows CI, 18 acceptance scenarios | all | partial: CI written (never run) | scenarios 1, 3, 11, 12, 13, 15 documented (ACCEPTANCE.md); CI never run |
+| 59-62 | Architecture docs, roadmap, definition of done, deliverables | all | partial | 0.6 architecture, ADR 0023-0025, feature matrix |
+
+## v0.6.0 result
+Released 2026-12-11 (tag v0.6.0). Automated: 670 passed / 2 skipped, AC-01 ... AC-59, UI 39/39, DB 4/4, clean clone
+verified. Not executed: anything on Windows, real microphone/speakers, real Whisper model, GPU (MAN-21 ... MAN-28,
+W-17 ... W-22). Development stops here for the owner's review; v0.7.0 needs the owner's go-ahead.
 
 ## v0.6.0 scope (Interaction and Hardware Awareness)
 Implement and test here: hardware detection (§3), six modes and custom profiles (§4-5), private-mode egress

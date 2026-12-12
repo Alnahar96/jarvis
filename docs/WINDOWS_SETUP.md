@@ -1,22 +1,25 @@
-# Windows setup (0.5)
+# Windows setup (0.6.0)
 
 Built and tested in a Linux workspace. **Not yet run on Windows**: the PowerShell scripts, the Windows desktop
-backend, the STOP overlay, Windows OCR, the Edge channel, Job Object limits and process-tree kills are implemented but
-untested (PowerShell could not be installed in the build workspace). The fastest first real run is the GitHub
+backend, the STOP overlay, Windows OCR, the Edge channel, Job Object limits, process-tree kills and - new in 0.6 - the
+Windows hardware probes, Windows voices, tray icon and global hotkeys are implemented but untested (PowerShell could
+not be installed in the build workspace). The fastest first real run is the GitHub
 Actions workflow (section 6); on the laptop, run the checks in section 5 and send the report.
 
 ## 1. Install (about 5-10 minutes, no administrator rights)
 1. Install **Python 3.12** for your user if `py -3.12 --version` fails:
    `winget install -e --id Python.Python.3.12 --scope user` (or python.org, tick *Add python.exe to PATH*).
-2. Unzip `jarvis-0.5.0.zip`, e.g. to `C:\Users\<you>\JARVIS` (a folder you own; not `Program Files`).
+2. Unzip `jarvis-0.6.0.zip`, e.g. to `C:\Users\<you>\JARVIS` (a folder you own; not `Program Files`).
 3. Open **PowerShell** in that folder (File Explorer → address bar → `powershell` → Enter) and run:
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\install.ps1
    ```
    `-ExecutionPolicy Bypass` applies to this one command only; nothing on the system is changed.
    Options: `-Embeddings` (multilingual search model support), `-Shortcut` (Start-menu entry), `-Dev` (tests),
-   `-Voice` (local Whisper), `-NonInteractive` (asks nothing - for scripted installs/CI), `-ConsoleWizard` (the old
-   setup questions in the console instead of the browser page).
+   `-Voice` (local Whisper), `-HandsFree` (0.6: "Hey JARVIS" wake word + offline eSpeak voice + tray icon; downloads
+   ~3 MB of checksum-pinned models), `-Tray` (only the tray icon), `-NonInteractive` (asks nothing - for scripted
+   installs/CI), `-ConsoleWizard` (the old setup questions in the console instead of the browser page).
+   Recommended for voice: `.\install.ps1 -Voice -HandsFree` ([VOICE_SETUP.md](VOICE_SETUP.md)).
 
 What `install.ps1` does: checks Windows, Python 3.12, free disk space and Edge; creates `.venv` in the folder;
 installs the pinned dependencies (`constraints.txt`); offers Tesseract via winget (optional, the installer may ask
@@ -32,7 +35,9 @@ open `/setup` yourself). In English, German or Arabic:
 2. **Microphone** - a 4-second level test in the browser; nothing is recorded or sent.
 3. **Folders** - add the folders JARVIS may use (read-only is safest); Documents/Desktop/Downloads are suggested.
 4. **Computer** - checks that Windows UI Automation sees your windows; "Try it" opens Notepad once.
-5. **Finish** - also offers the diagnostic report.
+5. **Mode** (0.6) - shows the detected hardware and the recommended operating mode; Light is the default
+   ([OPERATING_MODES.md](OPERATING_MODES.md)).
+6. **Finish** - also offers the diagnostic report.
 
 `configure.ps1` still runs the console questions if you prefer them.
 
@@ -58,13 +63,17 @@ and never repeats a finished change; anything it cannot check needs your approva
 | Desktop control | included (`windows` extra). DESKTOP_CONTROL is **off** until you set it to *ask* in Permissions | Computer dialog: backend `windows` |
 | Multilingual search | `install.ps1 -Embeddings`, then `JARVIS_EMBEDDINGS=local`. The model (about 220 MB) downloads once; offline install: [EMBEDDINGS.md](EMBEDDINGS.md). **Not yet verified** | `scripts\verify_embeddings.py` |
 | Local AI (Ollama) | install Ollama from ollama.com, `ollama pull qwen2.5:3b` (or another 3-4B model), then choose it on the setup page | the page tests it |
+| Hands-free voice (0.6) | `install.ps1 -Voice -HandsFree`; then Hybrid or Power mode for "Hey JARVIS" | Settings -> Voice; W-22 |
+| Tray icon + hotkeys (0.6) | `install.ps1 -Tray` (hotkeys need nothing); `JARVIS_TRAY`, `JARVIS_HOTKEYS` in `.env`, restart | System dialog -> Desktop; W-20, W-21 |
 | Running project tests | off by default; `JARVIS_CODE_EXECUTION=trusted_only` and mark the folder "trusted code" in Files. NOT isolated | approval card says so |
 
 Folder access: nothing is readable until you add a folder (**Files → Add folder**). JARVIS refuses drive roots,
 `C:\Windows`, `Program Files`, your whole profile and AppData (except `AppData\Local\Temp`).
 
-## 4. Upgrading from 0.1 ... 0.4
-Stop JARVIS, back up `data\`, unzip 0.5 over a copy of the old folder (keep `.env` and `data\`), run `install.ps1`
+## 4. Upgrading from 0.1 ... 0.5.1
+From 0.5.x to 0.6.0 nothing migrates (schema stays v7): stop JARVIS, back up `data\`, unzip 0.6.0 over a copy of the
+folder (keep `.env` and `data\`), run `install.ps1` again (with `-Voice -HandsFree` if you want voice). Your mode
+starts as Light (`JARVIS_PROFILE=standard` becomes Hybrid). From older versions: unzip over a copy of the old folder (keep `.env` and `data\`), run `install.ps1`
 again. Database migrations v2-v6 run automatically and keep all tasks, notes, memories, folders and runs (v6 adds the
 "stopping" state, outcomes, operation records and the effect log). Your old `.env` keeps working; lines such as
 `JARVIS_WATCH_INTERVAL_S=300` override the light profile - delete them to use it. `JARVIS_CODE_EXECUTION=approval`
@@ -76,11 +85,12 @@ now means off.
 .venv\Scripts\python scripts\windows_acceptance.py --readonly # observes only
 .venv\Scripts\python scripts\acceptance.py                    # automated suite + live demo (needs -Dev install)
 ```
-`windows_acceptance.py` checks W-01 ... W-16: packages, OCR languages, window list, UI Automation, dialogs, launching
+`windows_acceptance.py` checks W-01 ... W-22: packages, OCR languages, window list, UI Automation, dialogs, launching
 Notepad, menus, typing Arabic/German text, minimize/restore, clipboard (restored afterwards), volume, screenshot +
 OCR, the STOP overlay, code execution (off by default; trusted-only with a Job Object), the Edge browser and the
-light-mode performance on this computer. It writes `data\windows-acceptance-*.md`. The manual checks MAN-01 ...
-MAN-20 are listed in [ACCEPTANCE.md](ACCEPTANCE.md).
+light-mode performance on this computer, and (0.6) the hardware profile, monitors and DPI, Windows voices, a global
+hotkey, the tray icon and the wake word's cost on your CPU. It writes `data\windows-acceptance-*.md`. The manual checks
+MAN-01 ... MAN-28 are listed in [ACCEPTANCE.md](ACCEPTANCE.md).
 
 ## 6. Continuous integration on GitHub (first real Windows run)
 Push the repository to a GitHub repository (private is fine). `.github/workflows/ci.yml` then runs on

@@ -1,13 +1,39 @@
-# Project status - release 0.5.1 (2026-12-11)
+# Project status - release 0.6.0 (2026-12-11)
 
-**Classification: not production-ready.** 0.5.1 is a targeted correction release: the four findings of the
-independent review of 0.5.0 (operation-level completion, deliverable validation, crash-recovery binding, a memory-limit
-test failure) - root causes, evidence and remaining limits in [REVIEW_0_5_1.md](REVIEW_0_5_1.md); the 0.5.0 audit
-response stays in [AUDIT_RESPONSE.md](AUDIT_RESPONSE.md). **Feature work stops here: the next decisions depend on real
-Windows usage and acceptance evidence.** Nothing has run on Windows, no live AI model and no real embedding model has
-been called.
+**Classification: not production-ready.** 0.6.0 is the first checkpoint of the Master Development Specification:
+operating modes, hardware detection, voice pipeline, screen awareness, desktop experience and resource management
+foundation (owner decision: this one checkpoint, then stop for review). Every feature's status:
+[FEATURE_MATRIX.md](FEATURE_MATRIX.md). **Still nothing has run on Windows**, no live AI model, no real
+microphone, no real embedding model, no GPU.
 
-## Verified results (executed 2026-12-11 for 0.5.1, real output)
+## Verified results 0.6.0 (executed 2026-12-11, real output)
+| Check | Command | Result |
+|---|---|---|
+| Automated tests | `python -m pytest -q -p no:cacheprovider` | **670 passed, 0 failed, 2 skipped** (opt-in live tests) |
+| Acceptance | `python scripts/acceptance.py` | AC-01 ... AC-59 VERIFIED; MAN-01 ... MAN-28 pending |
+| Browser UI | `python scripts/ui_check.py` | 39/39 (incl. hands-free with a fake microphone playing eSpeak audio) |
+| Database | `python scripts/db_check.py` | 4/4 (schema unchanged, v7) |
+| Clean clone + fresh install + all checks | see TEST_REPORT.md | 668 passed / 4 skipped, criteria met, UI 39/39, DB 4/4 |
+| Light mode, real process | `python scripts/measure.py --profile light` | 0.63 s start, 61.6 MB idle (0.5.1: 0.53 s, 59.4 MB) |
+| Private mode | socket-level monitor in tests | no non-loopback connection attempted |
+
+## 0.6.0 capability status (details and evidence: FEATURE_MATRIX.md)
+| Area | Capability | Label |
+|---|---|---|
+| Modes | Eco / Light / Hybrid / Power / Private / Auto, custom profiles, permissions untouched | Real (Auto: Sim) |
+| Modes | GPU use for JARVIS's own models | Not implemented (no GPU to test) |
+| Privacy | Private mode enforced at every JARVIS egress point | Real (Linux); laptop MAN-26 |
+| Resources | pressure levels, background pause, task slots, busy refusal, idle unloads | Sim (injected samples) |
+| Hardware | detection with source and certainty | Real on Linux; Windows probes Untested (W-17, W-18) |
+| Voice | local "Hey JARVIS" | Real models on synthetic speech; human voice MAN-21 |
+| Voice | hands-free (VAD, end of speech, barge-in), local-only | Real in Chrome with a fake microphone; real microphone MAN-22 |
+| Voice | eSpeak NG output AR/DE/EN; Windows voices | Real; Windows voices Untested (W-19) |
+| Screen | monitor/window capture, exclusions and regions masked before OCR, comparison, watch | Sim capture + real OCR; Windows MAN-27 |
+| Desktop | tray, global hotkeys | Sim; Windows W-20/W-21, MAN-28 |
+| Desktop | quick window, STOP inside every dialog | Real (Chrome) |
+
+## Earlier results (0.5.1, kept for reference)
+### Verified results (executed 2026-12-11 for 0.5.1)
 | Check | Command | Result |
 |---|---|---|
 | Automated tests | `python -m pytest -q -p no:cacheprovider` | **582 passed, 0 failed, 2 skipped** (opt-in live tests) |
@@ -21,7 +47,7 @@ been called.
 | Retrieval baselines | `python scripts/verify_embeddings.py --no-dense` | no cross-language retrieval without the model (Recall@5 0.125 / 0.0) |
 | Static checks | `ruff`, `actionlint` | clean (the CI workflow itself has not run) |
 
-## Capability status
+### Capability status (0.5.1)
 Labels: **Real-P** = verified against a real server process (hard kills, HTTP) · **Real** = verified with real
 execution · **Sim** = automated with mocked AI or simulated parts · **Untested** = implemented, never executed
 (Windows) · **Not verified** = tooling ready, decisive measurement blocked · **Blocked** = needs credentials/hardware.
@@ -51,15 +77,16 @@ execution · **Sim** = automated with mocked AI or simulated parts · **Untested
 | Voice | real speech | Blocked (no microphone; unchanged since 0.2) |
 
 ## Blockers (need the owner)
-1. **Run on Windows**: push to GitHub (CI, MAN-18) and/or on the laptop `install.ps1` -> `start.ps1` -> setup page ->
-   `scripts\windows_acceptance.py` (W-01 ... W-16). Send the reports.
+1. **Run on Windows**: push to GitHub (CI, MAN-18) and/or on the laptop `install.ps1 -Voice -HandsFree` ->
+   `start.ps1` -> setup page -> `scripts\windows_acceptance.py` (W-01 ... W-22). Send the reports.
 2. **Real model**: a Gemini key entered in the setup page (never in chat), one multi-step task (MAN-15).
 3. **Real embeddings**: CI job `embeddings`, or allow `huggingface.co` for this workspace, or
    `embedding_model.py fetch` on any PC with internet + `install` on the laptop (MAN-19).
+4. **Real voice**: MAN-21 ... MAN-24 with your microphone and speakers (wake word, hands-free, barge-in).
 
 ## Exact commands (Windows)
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\install.ps1 -Dev
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Dev -Voice -HandsFree
 powershell -ExecutionPolicy Bypass -File .\start.ps1          # setup page opens
 .venv\Scripts\python scripts\windows_acceptance.py
 .venv\Scripts\python scripts\acceptance.py
@@ -67,6 +94,6 @@ powershell -ExecutionPolicy Bypass -File .\diagnose.ps1       # sanitized zip in
 ```
 
 ## Next three tasks (after the owner's Windows results)
-1. Fix what the Windows CI run and W-01 ... W-16 reveal.
+1. Fix what the Windows CI run, W-01 ... W-22 and MAN-21 ... MAN-28 reveal.
 2. Measure real multilingual retrieval; keep or drop the dense model based on the numbers.
 3. Tune outcomes and limits with a real model (how often plans/criteria are declared; nudge wording).

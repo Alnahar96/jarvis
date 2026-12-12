@@ -1,4 +1,4 @@
-# Acceptance checklist — milestones 0.2 + 0.3 + 0.4 + 0.5 + 0.5.1
+# Acceptance checklist — milestones 0.2 + 0.3 + 0.4 + 0.5 + 0.5.1 + 0.6.0
 
 Automated part: `.venv\Scripts\python scripts\acceptance.py` (runs the full offline suite + live process demo
 and prints this checklist with real results). Evidence types: **automated** = real code paths, no network;
@@ -62,6 +62,15 @@ real-world verification on Windows.
 | AC-49 | Deliverables parsed and structurally validated; format vs content separated; unverifiable criteria never counted as met (0.5.1) | real files, real parsers in the isolated worker | VERIFIED |
 | AC-50 | Uncertain effects bound to resources: no repeat by another tool/argument spelling without reconciliation or a fresh approval (0.5.1) | automated + real server process (os._exit) | VERIFIED |
 | AC-51 | Isolated worker memory budget independent of startup mappings; exhaustion during library loads = worker_memory_limit (0.5.1) | real child processes (Linux) | VERIFIED |
+| AC-52 | Hardware detection with source and certainty; failing probes reported; GPU only when tested (0.6) | Linux probes real; Windows parsers with sample output | VERIFIED (Windows probes: W-17/W-18) |
+| AC-53 | Scenario 11: six modes, custom profiles, policies at once, `.env` wins, restart, permissions unchanged, Auto rules (0.6) | automated | VERIFIED |
+| AC-54 | Scenario 12: Private mode - no connection off the computer while private documents are processed; every egress point refuses and audits (0.6) | automated + socket-level monitor | VERIFIED |
+| AC-55 | Scenario 15: resource pressure (RAM/CPU/battery) - background paused, new tasks limited, busy refusal, idle unloads, running task untouched (0.6) | injected samples | VERIFIED (simulation) |
+| AC-56 | Voice server: local "Hey JARVIS", AR/DE/EN activation phrases, offline speech output, mute, stream security, hands-free local-only (0.6) | real models on **synthetic** speech (eSpeak NG) | VERIFIED (synthetic voice) |
+| AC-57 | Voice browser logic: VAD, noise tracking, end of speech, pre-roll, barge-in, silence timeout, sentences; real speech levels (0.6) | Node test runner on the real module | VERIFIED |
+| AC-58 | Scenario 3 building blocks: monitor/window capture, exclusions and sensitive regions masked before OCR, local description, comparison, owner-started watch (0.6) | fake capture + real Tesseract | VERIFIED (capture simulated) |
+| AC-59 | Desktop: tray menu, hotkeys (conflicts reported), quick window, shared STOP (0.6) | fakes + pystray dummy backend | VERIFIED (simulation) |
+| UI-05 | 0.6 UI: hands-free in Chrome with a fake microphone playing eSpeak audio (wake word -> end of speech -> command -> spoken reply), mute; screen panel (monitors, exclusions, watch banner, STOP inside the dialog); quick window; setup mode step | headless Chrome (`scripts/ui_check.py`, 39 checks in total) | VERIFIED |
 | UI-03 | 0.4 UI: approval → continuation, report + download, pause → Continue, per-tool rules, Arabic RTL, mobile | headless Chrome (`scripts/ui_check.py`) | VERIFIED |
 | UI-04 | 0.5 setup page: hint in main UI, offline choice saved, microphone (fake device), folder, desktop check, Arabic RTL, finish | headless Chrome (`scripts/ui_check.py`, 19 checks in total) | VERIFIED |
 | MAN-01 | Live Gemini call with the owner's key | `pytest -m live` | **PENDING (owner)** |
@@ -84,6 +93,14 @@ real-world verification on Windows.
 | MAN-18 | GitHub Actions `ci` workflow on windows-latest (first real Windows run) | push the repository | **PENDING (owner)** |
 | MAN-19 | Real multilingual retrieval measured (`verify_embeddings.py` with the model) | CI job `embeddings` or offline install | **PENDING (owner)** |
 | MAN-20 | Setup page on the laptop: real microphone, Gemini key test, desktop check | `start.ps1` | **PENDING (owner)** |
+| MAN-21 | "Hey JARVIS" with your voice and microphone | see 0.6 table | **PENDING (owner)** |
+| MAN-22 | Scenario 1: hands-free conversation, interrupt, language switch | see 0.6 table | **PENDING (owner)** |
+| MAN-23 | Activation phrases in Arabic/German with local Whisper | see 0.6 table | **PENDING (owner)** |
+| MAN-24 | Speech output (eSpeak, Windows voices), speaker selection | see 0.6 table | **PENDING (owner)** |
+| MAN-25 | Scenario 11/15 on the laptop: modes, measured cost, real pressure | see 0.6 table | **PENDING (owner)** |
+| MAN-26 | Scenario 12 on the laptop with the network connected | see 0.6 table | **PENDING (owner)** |
+| MAN-27 | Screen on Windows: monitors, window, exclusions, regions, watch, display scaling | see 0.6 table | **PENDING (owner)** |
+| MAN-28 | Tray icon, global hotkeys, quick window | see 0.6 table | **PENDING (owner)** |
 
 ## Final acceptance scenario — manual run (after MAN-01)
 1. `.env`: Gemini key, `JARVIS_PROVIDER=gemini`. Start JARVIS, open Chrome/Edge.
@@ -129,3 +146,80 @@ Report results (and anything odd) back; failures become the first tasks of the n
 | MAN-18 | Create a (private) GitHub repository, push the JARVIS folder (the repository has no `.env`, no `data\`), open *Actions* | job `windows` green; artifact `windows-evidence` contains test-results.xml, windows-acceptance.md, measurements-windows.json and a diagnostics zip |
 | MAN-19 | *Actions* -> `ci` -> *Run workflow* with `embeddings = true` (or EMBEDDINGS.md, offline route) | `embeddings-report.json`: `semantic_retrieval_verified` and the cross-language Recall@5 of the dense model |
 | MAN-20 | `start.ps1` -> setup page: Gemini key -> "Saved - OK"; microphone -> "Microphone works"; add a folder; "Try it" -> Notepad opens | each step green; `.env` contains the key; the key is never shown again |
+
+## 0.6 manual verification (MAN-21 ... MAN-28)
+Prerequisite: `install.ps1 -Voice -HandsFree` (local Whisper, wake word, eSpeak, tray), JARVIS started with
+`start.ps1`, Chrome or Edge. Also run `scripts\windows_acceptance.py` (now W-01 ... W-22) and send the report.
+
+| ID | Steps | Expected |
+|---|---|---|
+| MAN-21 | Top bar: **Hybrid**. Settings -> Voice -> Hands-free button: *Wait for "Hey JARVIS"*. Press 🎧. Say "Hey JARVIS" 20 times at normal distance (pause in between); then leave it running for 30 min while you talk normally or a TV plays | ≥ 17 of 20 activations (indicator changes to "Listening"); false activations in 30 min noted (target ≤ 1). If too many: raise `JARVIS_WAKE_THRESHOLD` |
+| MAN-22 | Hands-free *Listen right away*, loudspeakers (not headphones). Ask in Arabic "ما هي عاصمة ألمانيا؟ واشرح تاريخها" ; while JARVIS answers, interrupt in German: "Stopp, erzähl mir lieber über München" | speech output stops within about half a second of you talking; the German question is answered in German; Settings -> Voice shows end-of-speech and interrupt times |
+| MAN-23 | Hands-free *Wait for an activation phrase*. Say "يا جارفس، ما الوقت؟" and "Hallo JARVIS, wie spät ist es?" | each is recognised, the command after the name is sent; nothing is sent when you talk without the name |
+| MAN-24 | Settings -> Voice -> Speech output: eSpeak NG, then Windows voices; *Test* in AR/DE/EN; choose another speaker (if you have one) | understandable in each language (Arabic Windows voice only if installed); output on the chosen speaker for eSpeak/Windows voices |
+| MAN-25 | System dialog: switch Eco -> Light -> Hybrid -> Power -> Auto; note the comparison table; run `scripts\measure.py --profile light` and `--profile hybrid`; open many browser tabs or a large program until RAM > 85 % | Permissions page unchanged after every switch; Auto names its reasons; under pressure the top bar shows the notice, background indexing pauses, a second task waits/"busy"; back to normal afterwards |
+| MAN-26 | Network connected, Gemini configured. Top bar: **Private**. Add a folder with a private document, ask for a summary and also "search the web for ..." | the summary is produced by a local model (Ollama) or refused honestly; web search refused with "private mode"; Audit shows `egress_blocked`, no `provider_call` marked EXTERNAL; Windows Resource Monitor -> Network: python.exe of JARVIS only on 127.0.0.1 |
+| MAN-27 | Second monitor (if any). Computer -> *What to capture*: each monitor; then *Active window*. Open your password manager on screen and capture *All screens*. Add a sensitive region over your clock. Start *Watch the screen* "an error appears", then cause an error dialog (e.g. open a missing file in Notepad). Repeat at 125 %/150 % display scaling | correct monitor content; the password manager is black and its text absent; the region is black; the watch ends with "it happened"; window rectangles match at all scalings |
+| MAN-28 | After start, check the notification area; right-click the JARVIS icon; press Ctrl+Alt+J, Ctrl+Alt+M, Ctrl+Alt+End (then **Re-arm** in the dashboard) | menu with modes (current one ticked), mute, STOP; Ctrl+Alt+J opens the small quick window; Ctrl+Alt+M toggles the microphone mute (tooltip says so); Ctrl+Alt+End stops everything; System dialog lists the hotkeys as active or "taken by another program" |
+
+## Acceptance scenarios in scope of 0.6.0 (spec section 58)
+Format required by the specification. "Simulated" means a stand-in was used; real-world verification needs the
+manual steps.
+
+### Scenario 1 - Natural conversation (voice activation, Arabic question, interrupt, continue in German)
+- **Expected**: wake word or activation phrase starts listening; the Arabic question is answered in Arabic; talking
+  over the answer stops it; the German follow-up is answered in German.
+- **Actual (build environment)**: in Chrome with a fake microphone playing eSpeak audio, "Hey JARVIS" was detected
+  by the real model, end of speech after 900-920 ms, the command was sent and the reply spoken (first audio 48-56 ms
+  with eSpeak). Barge-in and language switching verified in unit tests only.
+- **Environment**: Linux container, headless Chrome, uvicorn on 127.0.0.1.
+- **Real components**: wake-word models and inference, AudioWorklet capture/resampling, WebSocket stream, VAD,
+  eSpeak synthesis, playback, chat API. **Simulated**: microphone (file), speech recognition (scripted words -
+  Whisper model download is blocked here), the AI model (scripted).
+- **Evidence**: `ui_check` voice checks, AC-56, AC-57. **Limitations**: no human voice, no acoustic echo.
+- **Manual**: MAN-21, MAN-22, MAN-23.
+
+### Scenario 3 - Intelligent screen assistance (recognize an error on screen, explain, propose a solution)
+- **Expected**: JARVIS captures what the owner asks for, recognizes the error, explains it and proposes a fix.
+- **Actual**: errors on a captured screen (tracebacks and EN/DE/AR error messages) are recognized locally with real
+  OCR and listed in the structured description; dialogs come from UI Automation (simulated). The explanation and
+  proposal come from the AI model (mocked here; real with a Gemini key).
+- **Real**: OCR, error detection, comparison, masking. **Simulated**: screen capture (fake image), UI Automation,
+  the AI model. **Evidence**: AC-58, AC-20/21 (0.3). **Limitations**: Windows capture and DPI untested.
+- **Manual**: MAN-27, MAN-12 (cloud explanation with your key).
+
+### Scenario 11 - Mode switching
+- **Expected**: switching among all six modes applies each mode's resource policy; security permissions never
+  change automatically.
+- **Actual**: every built-in mode applies its values at once (watcher interval, task slots, worker limits, model
+  idle times, Ollama context, voice allowances); scopes/approvals/folders compared before and after each switch are
+  identical; Auto never touches privacy or Private; `.env` values win.
+- **Real**: mode manager, settings application, persistence. **Simulated**: hardware readings for Auto.
+- **Evidence**: AC-53, `ui_check` (mode bar, setup step). **Limitations**: GPU-related values recorded only.
+- **Manual**: MAN-25.
+
+### Scenario 12 - Private mode
+- **Expected**: no unauthorized cloud request while private documents are processed.
+- **Actual**: a socket-level monitor saw **no** connection attempt to anything but loopback while a private document
+  was indexed, searched and summarized and the model tried web search, page fetch, browser and a cloud provider;
+  each refusal is audited; a running task pauses rather than switching provider.
+- **Real**: all JARVIS code paths and the socket layer. **Simulated**: the AI model (scripted), cloud endpoints
+  (never reached). **Evidence**: AC-54. **Limitations**: protects JARVIS's own requests, not other programs; no OS
+  firewall rule.
+- **Manual**: MAN-26.
+
+### Scenario 13 - Emergency cancellation (extended in 0.6)
+- **Expected**: STOP from anywhere ends work; nothing prohibited happens afterwards.
+- **Actual**: the 0.5 two-phase stop (AC-38) is now one shared function used by the dashboard, the quick window,
+  the tray and the hotkey; it also ends a screen watch; STOP is reachable inside every dialog.
+- **Real**: shared stop, dialog STOP strip (Chrome). **Simulated**: tray click and hotkey (fakes).
+- **Evidence**: AC-38, AC-59, `ui_check`. **Manual**: MAN-28 (Ctrl+Alt+End, tray STOP).
+
+### Scenario 15 - Resource pressure
+- **Expected**: low RAM, high CPU or low battery lead to adaptive behaviour.
+- **Actual**: injected samples drive elevated/critical levels: background indexing pauses (except Power), task
+  slots drop to one, waiting requests are refused with "busy" after the bounded wait, a local Ollama model is
+  unloaded at critical, idle models are unloaded per mode, everything resumes when pressure ends; a running task
+  is never interrupted.
+- **Real**: resource manager, slots, watcher pause, real sampling on Linux. **Simulated**: the pressure values.
+- **Evidence**: AC-55. **Limitations**: no real memory exhaustion was produced. **Manual**: MAN-25.

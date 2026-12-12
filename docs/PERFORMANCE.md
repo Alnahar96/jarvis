@@ -47,3 +47,21 @@ The budget is address space the parsing/validation worker may use **on top of** 
 startup (Linux `RLIMIT_AS`). 0.5.0 capped the total, which includes shared libraries and - on some Linux
 distributions - a 220+ MB locale archive, so the usable budget differed per machine. Windows: no cap for this worker.
 Format validation of deliverables (0.5.1) runs in the same worker; it parses only files the task itself wrote.
+
+## 0.6.0 measurements (Linux build container, 2 vCPU Xeon @ 2.3 GHz, no GPU; executed 2026-12-11)
+Spec §51 asks for separate numbers per component. Real measurements only; nothing below mixes in mocked timings.
+
+| Component | Measured | Notes |
+|---|---|---|
+| Backend only, Light mode (real process, `measure.py --profile light`) | idle 61.6 MB RSS, startup 0.63 s; 0.5.1: 59.4 MB, 0.53 s | target "below 150 MB" met here; laptop numbers: W-16 |
+| Resource sampler | ~0.6 ms per sample, every 15-60 s by mode | |
+| Hardware detection | 0.06 s once, cached | |
+| Voice: wake word (onnxruntime, 3 models) | +80 MB while listening, model load 176 ms, 20-30 ms CPU per second of audio | only in Hybrid/Power while hands-free waits; onnxruntime stays loaded after first use |
+| Voice: eSpeak NG synthesis | 1-3 ms per sentence (0.8-2.6 s of audio) | |
+| Voice: browser pipeline (Chrome, fake microphone) | end of speech 900-920 ms (setting 900 ms), first audio 48-56 ms after the reply | recognition was scripted - real Whisper latency not measured here |
+| Dashboard / quick window (browser) | not measured separately | runs in your browser's process |
+| Browser automation workers | unchanged from 0.5 (Playwright only when used) | |
+| Local embeddings, local language models, local Whisper | **not measured** - model downloads blocked here | laptop: `verify_embeddings.py`, MAN-04, MAN-16 |
+
+Light mode imports none of onnxruntime, numpy, pystray, websockets, faster-whisper, Playwright or torch at idle
+(checked after using the dashboard); only the `espeakng_loader` path helper is imported.

@@ -1,4 +1,4 @@
-# Known limitations and outstanding blockers (0.5.1)
+# Known limitations and outstanding blockers (0.6.0)
 
 ## Outstanding blockers (need the owner)
 1. **Not run on Windows.** Built and tested on Linux (Python 3.12.3). The PowerShell scripts were **not executed**
@@ -9,10 +9,41 @@
    formats with mocked HTTP and a local server that implements the Ollama API. Real planning quality, how often a
    real model declares deliverables/criteria, and how it reacts to the plan nudge are untested (MAN-15, MAN-16).
 3. **No live web search** (workspace proxy).
-4. **No real speech evaluation** (unchanged from 0.2).
+4. **No real speech evaluation.** 0.6 voice was tested with synthetic speech (eSpeak NG) and a fake microphone in
+   Chrome; no human voice, no real microphone, speakers or echo (MAN-21 ... MAN-24).
 5. **Multilingual embedding model not verified.** Hugging Face is blocked here (HTTP 403). Measured baselines show
    that without the model JARVIS has no cross-language retrieval except AI-written query translations
    (docs/EMBEDDINGS.md, MAN-19).
+
+## 0.6.0: modes, voice, screen, desktop
+- **Windows paths never executed**: hardware probes (registry, `GetSystemPowerStatus`, `powercfg`,
+  `EnumDisplayMonitors`/DPI), Windows voices (System.Speech), tray (pystray), global hotkeys (`RegisterHotKey`),
+  the quick window as an Edge/Chrome app window, monitor and window capture with display scaling. First runs:
+  W-17 ... W-22 and the Windows CI job.
+- **GPU**: detected and reported, never used by JARVIS's own models (Whisper, embeddings run on the CPU). The
+  modes' `gpu`, `local_models` and `vram_budget_mb` values are recorded, not enforced.
+- **Auto mode** was tested with injected hardware readings; its choices on the real laptop are unverified (MAN-25).
+- **Resource pressure** was simulated (injected samples); no real memory exhaustion was produced. At critical
+  pressure only a local Ollama model is unloaded at once; JARVIS's own models follow the mode's idle timer.
+- **Private mode** covers JARVIS's own code paths (verified at the socket layer), not other programs, the browser
+  showing the dashboard, or Windows. There is no OS firewall rule.
+- **Wake word**: English "Hey JARVIS" model only (CC BY-NC-SA 4.0: non-commercial). Detection quality with a real
+  voice is unknown; "Hallo Jarvis" (German pronunciation) scored 0.54 on synthetic speech - borderline. Arabic and
+  German names use activation phrases through local Whisper, which costs a Whisper run per utterance. Not
+  available in Eco, Light and Private (mode policy). +80 MB while listening; onnxruntime stays loaded afterwards.
+- **Hands-free** needs local Whisper (it never uses a cloud engine); "listen right away" closes the microphone
+  after 30 s without speech. Barge-in with loudspeakers depends on the browser's echo cancellation. Mixed languages
+  within one utterance are only what Whisper detects per utterance.
+- **Speech output**: eSpeak NG is understandable but robotic; Windows voices for Arabic require an installed Arabic
+  voice; the speaker choice does not apply to browser voices.
+- **Screen**: excluded windows are found through the desktop backend's window list; without it (backend off) the
+  capture says "exclusion check unavailable" and cannot hide them. A window covered by another is captured as what
+  is visible on top. UI Automation in the description was tested with the simulated desktop only. The watch keeps
+  frames in memory only and is limited to 30 minutes, one at a time.
+- **Desktop shell**: tray and hotkeys run inside the server process (if the server hangs, so do they); hotkeys
+  change only after a restart; no Windows toast notifications; no "start with Windows" option yet.
+- **Not in 0.6.0** (later releases per the roadmap): integrations, plugins, MCP (0.7), advanced memory and model
+  routing (0.8), scheduler, notifications, workflows (0.9), remote access (0.10).
 
 ## 0.5.1: operation matching, validation, recovery binding, worker memory
 - Operation identity = tool + resources (files, folders, records, URLs, windows) or, without resources, normalized

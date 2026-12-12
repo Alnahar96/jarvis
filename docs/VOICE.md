@@ -1,5 +1,7 @@
 # Voice configuration guide
 
+> 0.6.0: setup of hands-free voice, "Hey JARVIS", activation phrases, offline speech output and mute: [VOICE_SETUP.md](VOICE_SETUP.md).
+
 Push-to-talk only: the microphone is open only between pressing the mic button (or Alt+M) and stopping
 (button again) or cancelling (Esc / "Cancel recording"). There is no wake word and no continuous listening.
 Raw audio is never stored. If voice fails, the text box keeps working.

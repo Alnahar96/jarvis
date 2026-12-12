@@ -1,4 +1,4 @@
-# Permissions: scopes, per-tool rules, agents and tools (0.4)
+# Permissions: scopes, per-tool rules, agents and tools (0.6.0)
 
 Every tool call passes the same server-side checks, in this order (`app/policy.py`):
 
@@ -88,6 +88,7 @@ Brw = browser, Sys = system.
 | `capture_screen` | ALLOW · STOP-gated | SCREEN_CAPTURE (+EXTERNAL_DATA_TRANSFER with a cloud model) | – |  |  |  |  |  |  |  | ✓ |  |  |
 | `clear_history` | CONFIRM | – | yes | ✓ |  |  |  |  |  |  |  |  |  |
 | `compare_documents` | ALLOW | FILE_READ | – |  |  |  | ✓ |  | ✓ |  |  |  |  |
+| `compare_screenshots` | ALLOW | – | – |  |  |  |  |  |  |  | ✓ |  |  |
 | `compare_versions` | ALLOW | FILE_READ | – |  |  |  |  | ✓ |  |  |  |  |  |
 | `complete_task` | INTENT | – | yes | ✓ |  |  | ✓ |  |  |  |  |  |  |
 | `copy_file` | INTENT | FILE_WRITE | yes |  |  |  |  |  | ✓ |  |  |  |  |
@@ -126,6 +127,7 @@ Brw = browser, Sys = system.
 | `list_dialogs` | ALLOW | SCREEN_CAPTURE (+EXTERNAL_DATA_TRANSFER with a cloud model) | – |  |  |  |  |  |  | ✓ | ✓ |  |  |
 | `list_folder` | ALLOW | FILE_READ | – |  |  |  |  | ✓ | ✓ | ✓ |  |  |  |
 | `list_memories` | ALLOW | – | – |  | ✓ | ✓ |  | ✓ |  |  |  |  |  |
+| `list_monitors` | ALLOW | – | – |  |  |  |  |  |  |  | ✓ |  |  |
 | `list_notes` | ALLOW | – | – | ✓ | ✓ | ✓ |  |  |  |  |  |  |  |
 | `list_tasks` | ALLOW | – | – | ✓ |  |  | ✓ |  |  |  |  |  |  |
 | `list_windows` | ALLOW | – | – |  |  |  |  |  |  | ✓ | ✓ |  | ✓ |

@@ -1,9 +1,11 @@
-# Architecture (0.5)
+# Architecture (0.6.0)
 
 A local modular monolith: one Python process (FastAPI + uvicorn) bound to `127.0.0.1`, SQLite (WAL) for all state,
 a static ES-module UI, optional helper processes (the isolated document-parsing worker, Tesseract, Playwright/Edge,
-the test runner when enabled, the STOP overlay). No Docker, no vector database, no GPU. The only background job is
-re-indexing of folders marked "watch".
+the test runner when enabled, the STOP overlay). No Docker, no vector database, no GPU. Background threads: re-indexing
+of folders marked "watch", the resource sampler (0.6, at the mode's interval), and - only when enabled - the tray and
+hotkey threads, an owner-started screen watch and a wake-word stream. The 0.6 additions are described in
+"0.6.0 additions" at the end; the diagrams above it are unchanged from 0.5.
 
 ## Components
 ```mermaid
@@ -258,3 +260,104 @@ Schema v7: `operations.identity`, `operations.resources_json`, `operations.resol
 Architecture of the subsystems in detail: [FILE_INTELLIGENCE.md](FILE_INTELLIGENCE.md), [COMPUTER_CONTROL.md](COMPUTER_CONTROL.md),
 [SECURITY.md](SECURITY.md). Earlier layers: [PROVIDERS.md](PROVIDERS.md), [MEMORY.md](MEMORY.md),
 [VOICE.md](VOICE.md), [AGENTS.md](AGENTS.md).
+
+## 0.6.0 additions
+
+### Components added
+```mermaid
+flowchart LR
+  UI["Browser UI<br/>mode bar · hands-free · mute · screen panel · quick window"] -- "HTTP: cookie + CSRF" --> API["api_v6.py"]
+  UI -- "WebSocket 16 kHz PCM<br/>loopback + cookie + CSRF + origin" --> WAKE["voice/wakeword.py<br/>onnxruntime"]
+  TRAY["desktop/shell.py<br/>tray · hotkeys (threads)"] --> ACT["ShellActions"]
+  API --> MODES["modes.py<br/>ModeManager"]
+  ACT --> MODES
+  ACT --> STOPALL["emergency_stop_all()"]
+  API --> STOPALL
+  MODES --> GUARD["privacy.py<br/>EgressGuard"]
+  MODES --> RES["resources.py<br/>ResourceManager"]
+  MODES --> WATCHER["files/watcher.py"]
+  MODES --> VOICE["voice/service.py"]
+  RES --> HW["hardware.py<br/>HardwareDetector"]
+  RES --> WATCHER
+  GUARD --> PROV["providers (GatedProvider)"]
+  GUARD --> WEB["web: fetch · search · browser · download"]
+  GUARD --> VOICE
+  API --> VIS["vision/screen.py + watch.py"]
+  VOICE --> TTS["voice/tts.py · espeak.py"]
+```
+
+### Egress gate (ADR 0023)
+Every outbound call asks the `EgressGuard` at the moment it is made, with a *kind* (`cloud_ai`, `web`,
+`external_audio`, `cloud_vision`, `model_download`, `network_check`). Providers are wrapped in a `GatedProvider`
+whose network methods check the gate; display methods do not, so the UI still shows what is configured. The
+orchestrator hides tools whose kind is blocked and refuses them before policy/approval; a blocked call in a running
+task pauses the run with reason `private_mode`.
+
+### Voice processing (ADR 0024)
+```mermaid
+sequenceDiagram
+  participant Mic as Microphone
+  participant W as AudioWorklet (browser)
+  participant HF as HandsFree (handsfree.js)
+  participant S as JARVIS server
+  Mic->>W: echo cancellation + noise suppression (getUserMedia)
+  W->>HF: 20 ms blocks, 16 kHz PCM16 + loudness
+  alt waiting for "Hey JARVIS"
+    HF->>S: PCM over WebSocket /api/voice/wake
+    S-->>HF: {"wake": true, score}
+  end
+  HF->>HF: VAD (minimum-statistics noise floor), pre-roll, end-of-speech timer
+  HF->>S: POST /api/voice/transcribe?handsfree=true (WAV, local Whisper only)
+  S-->>HF: text (+ activation-phrase match)
+  HF->>S: POST /api/chat
+  S-->>HF: reply
+  HF->>S: POST /api/voice/speak per sentence (eSpeak / Windows) or browser speechSynthesis
+  Note over HF: talking during playback stops it (barge-in), interrupt_ms recorded
+```
+
+### Screen understanding
+`ScreenVision.grab()` resolves the target (active window, named window, monitor, region, all screens) to a box in
+virtual-screen coordinates, captures it, and **masks first**: owner-defined sensitive regions and visible windows of
+excluded apps are blacked out before anything reads the image. `capture()` then runs OCR, UI Automation and
+redaction on the masked image, stores it only if retention allows, keeps a small grayscale copy in memory for
+`compare()`, and returns a structured, local description (`describe_result`: window, UI element groups, text
+preview, errors from `screen_errors`, open dialogs). `ScreenWatch` repeats `grab()` at an interval in memory only and
+compares consecutive frames (`compare_frames`: grid difference on thumbnails, changed regions, text added/removed,
+new errors).
+
+### Resource management
+```mermaid
+flowchart LR
+  T["sampler thread<br/>interval = mode"] --> S["HardwareDetector.sample()<br/>CPU · RAM · swap · battery"]
+  S --> C{"classify<br/>normal / elevated / critical"}
+  C -- elevated/critical --> A["RunSlots capacity 1<br/>pause watcher (pause_on_pressure)<br/>notice"]
+  C -- critical --> U["unloaders: local Ollama model"]
+  C -- normal --> R["mode capacity, resume watcher"]
+  T --> I["idle checks: Whisper, embedding model<br/>(model_idle_unload_s)"]
+  T --> AU["ModeManager.evaluate_auto (Auto only, 300 s dwell)"]
+  REQ["chat / resume"] --> SL["RunSlots.slot(timeout = JARVIS_QUEUE_WAIT_S)"] -- "full -> 503 busy" --> X["refused before starting"]
+```
+
+### Desktop shell (ADR 0025)
+`DesktopShell` starts in the server's lifespan: `Tray` (pystray, optional) and `Hotkeys` (`RegisterHotKey` thread on
+Windows). Both call `ShellActions`, which uses the same objects as the HTTP API (mode manager, voice mute,
+`emergency_stop_all`). The menu is a pure data model (`build_menu`) converted to pystray objects by an adapter.
+
+### Module map (new in 0.6)
+| Module | Purpose |
+|---|---|
+| `app/hardware.py` | hardware profile (source + certainty per item), cheap resource samples, Ollama probe (loopback) |
+| `app/modes.py` | `ResourcePolicy`, `PrivacyPolicy`, built-in modes, custom profiles, `ModeManager` (apply, Auto) |
+| `app/privacy.py` | `EgressGuard`, kinds, `require()` |
+| `app/resources.py` | `ResourceManager`, `RunSlots`, Ollama unloader |
+| `app/api_v6.py` | modes, system/hardware/resources, voice mute/metrics/speak, wake WebSocket, screen monitors/privacy/compare/watch, desktop status |
+| `app/voice/wakeword.py`, `scripts/wakeword_model.py` | wake-word inference (onnxruntime), activation phrases, pinned model download |
+| `app/voice/espeak.py`, `app/voice/tts.py` | eSpeak NG binding, Windows voices, sentence splitting |
+| `app/vision/watch.py` | owner-started screen watch |
+| `app/desktop/shell.py` | tray, hotkeys, quick-window launcher, shared actions |
+| `app/static/handsfree.js`, `audio-worklet.js` | capture, VAD, hands-free controller, sentence-wise speaker |
+| `app/static/system.js`, `quick.html/.js` | mode bar, System dialog, quick window |
+| `tests/js/handsfree.test.mjs` | Node tests of the browser voice logic |
+
+Schema unchanged (v7); mode state, base privacy, custom profiles, screen privacy and the microphone mute are stored
+in the existing settings store.

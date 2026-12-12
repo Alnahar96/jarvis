@@ -1,15 +1,31 @@
-# JARVIS - personal desktop assistant (release 0.5.1)
+# JARVIS - personal desktop assistant (release 0.6.0)
 
 A local-first assistant built incrementally from `JARVIS_Engineering_Blueprint.md`. Runs on `127.0.0.1` with a web
-dashboard in **English, German and Arabic (RTL)**. One Python process, SQLite, no Docker, no GPU; the default
-**light** profile is tuned for a 16 GB laptop with an older 4-core CPU.
+dashboard in **English, German and Arabic (RTL)**. One Python process, SQLite, no Docker, no GPU needed; the default
+**Light** mode is tuned for a 16 GB laptop with an older 4-core CPU, and five other operating modes scale down
+(Eco) or up (Hybrid, Power) or keep everything on the computer (Private).
 
 **Status: not production-ready.** 0.5 is a reliability and safety release: it makes tasks finish honestly, survive
 crashes without repeating side effects, stop for real, and refuse unsafe code execution. Windows-specific parts and
 real AI models have not been run in the build environment - see [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md)
 and [docs/AUDIT_RESPONSE.md](docs/AUDIT_RESPONSE.md). 0.5.1 corrects four findings of an independent review of 0.5.0
-(operation-level completion, deliverable validation, crash-recovery binding, worker memory limit) without adding
-features: [docs/REVIEW_0_5_1.md](docs/REVIEW_0_5_1.md). Next step: real Windows testing.
+(operation-level completion, deliverable validation, crash-recovery binding, worker memory limit):
+[docs/REVIEW_0_5_1.md](docs/REVIEW_0_5_1.md). **0.6.0** is the first checkpoint of the master specification:
+operating modes, hardware detection, hands-free voice, screen awareness, tray/hotkeys/quick window and resource
+management - what is verified, simulated or untested per feature: [docs/FEATURE_MATRIX.md](docs/FEATURE_MATRIX.md).
+Next step: real Windows testing.
+
+- **Operating modes** (0.6): Eco, Light, Hybrid, Power, **Private** (nothing leaves the computer - enforced at every
+  outbound call) and Auto, plus custom profiles; modes never change permissions. Hardware detection with source and
+  certainty; under memory/CPU/battery pressure JARVIS pauses background work and limits new tasks, never interrupting
+  a running one. [docs/OPERATING_MODES.md](docs/OPERATING_MODES.md)
+- **Voice** (0.6): hands-free conversation with end-of-speech detection and interrupting, local "Hey JARVIS", Arabic
+  and German activation phrases, offline speech output, global microphone mute. Hands-free never uses cloud speech
+  recognition. Tested with synthetic speech only - [docs/VOICE_SETUP.md](docs/VOICE_SETUP.md)
+- **Screen** (0.6): capture a monitor or window, local error/dialog recognition, screenshot comparison, an
+  owner-started screen watch; password managers, apps you exclude and regions you mark are blacked out before
+  anything reads them.
+- **Desktop** (0.6): tray icon, Ctrl+Alt+J quick window, Ctrl+Alt+M mute, Ctrl+Alt+End STOP (Windows, untested).
 
 - **AI providers (optional):** Google Gemini (free tier), a local model through Ollama (free, nothing leaves the PC)
   or OpenAI (billed, off by default). EUR 0 per month by default; never an automatic switch to a paid provider.
@@ -39,7 +55,7 @@ features: [docs/REVIEW_0_5_1.md](docs/REVIEW_0_5_1.md). Next step: real Windows 
 
 ## Quick start (Windows)
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\install.ps1     # no admin rights
+powershell -ExecutionPolicy Bypass -File .\install.ps1     # no admin rights; add -Voice -HandsFree for voice
 powershell -ExecutionPolicy Bypass -File .\start.ps1       # opens the setup page the first time
 powershell -ExecutionPolicy Bypass -File .\stop.ps1
 ```
@@ -54,17 +70,19 @@ constraints.txt`, `.venv/bin/python -m pytest -q`, `.venv/bin/python -m app`.
 
 ## Verify
 ```powershell
-.venv\Scripts\python scripts\windows_acceptance.py   # real Windows checks W-01 ... W-16 (asks before acting)
-.venv\Scripts\python scripts\acceptance.py           # automated acceptance AC-01 ... AC-47 (install with -Dev)
+.venv\Scripts\python scripts\windows_acceptance.py   # real Windows checks W-01 ... W-22 (asks before acting)
+.venv\Scripts\python scripts\acceptance.py           # automated acceptance AC-01 ... AC-59 (install with -Dev)
 ```
 Pushing the repository to GitHub runs `.github/workflows/ci.yml` on Windows (install, tests, start/stop,
-database, diagnostics). Manual checks: [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) (MAN-01 ... MAN-20).
+database, diagnostics). Manual checks: [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) (MAN-01 ... MAN-28).
 
 ## Documentation
 | Topic | File |
 |---|---|
 | User guide | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) |
-| Status and evidence per capability | [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md), [docs/TEST_REPORT.md](docs/TEST_REPORT.md) |
+| Status and evidence per capability | [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md), [docs/FEATURE_MATRIX.md](docs/FEATURE_MATRIX.md), [docs/TEST_REPORT.md](docs/TEST_REPORT.md) |
+| Operating modes, hardware, voice setup (0.6) | [docs/OPERATING_MODES.md](docs/OPERATING_MODES.md), [docs/HARDWARE_REQUIREMENTS.md](docs/HARDWARE_REQUIREMENTS.md), [docs/VOICE_SETUP.md](docs/VOICE_SETUP.md) |
+| Specification backlog and release plan | [docs/DEVELOPMENT_ROADMAP.md](docs/DEVELOPMENT_ROADMAP.md) |
 | Audit findings and 0.5 requirements: what was done, evidence, limits | [docs/AUDIT_RESPONSE.md](docs/AUDIT_RESPONSE.md) |
 | 0.5.1 review findings: root causes, evidence on the 0.5.0 code, limits | [docs/REVIEW_0_5_1.md](docs/REVIEW_0_5_1.md) |
 | Architecture | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |

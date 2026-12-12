@@ -1,6 +1,68 @@
-# Test report - release 0.5.1 (2026-12-11)
+# Test report - release 0.6.0 (2026-12-11)
 
-0.5.1 additions are in the next section; the 0.5.0 results below were re-run on the 0.5.1 code where stated.
+0.6.0 results first; the 0.5.1 and 0.5.0 sections below are kept as they were executed for those releases.
+
+## 0.6.0 (interaction and hardware awareness) - executed 2026-12-11
+| Check | Result |
+|---|---|
+| `python -m pytest -q -p no:cacheprovider` | **670 passed, 0 failed, 2 skipped** (opt-in live provider tests) - 177 s |
+| `python scripts/acceptance.py` | **AUTOMATED CRITERIA MET** - AC-01 ... AC-59 + AC-13 (live process demo); MAN-01 ... MAN-28 pending |
+| `python scripts/ui_check.py` | **39/39** headless-Chrome checks (20 new: hands-free voice with a fake microphone, screen panel, dialog STOP, quick window, setup mode step) |
+| `python scripts/db_check.py` | **4/4** (schema unchanged, v7) |
+| Clean clone of commit 8a9adc7 + fresh venv + `pip install -e ".[dev,browser]" -c constraints.txt` + acceptance + UI + DB, wake models downloaded fresh from GitHub (SHA-256 verified) | **668 passed, 0 failed, 4 skipped** (2 opt-in live, 2 need the optional `fastembed`), AUTOMATED CRITERIA MET, UI 39/39, DB 4/4 |
+| `python scripts/measure.py --profile light` (real process) | startup 0.63 s (0.5.1: 0.53), idle 61.6 MB (59.4), 300 documents indexed in 3.9 s (3.88), search median 93.5 ms (102.4), chat 67.8 ms (63.0), parsing worker 97.5 MB (97.8) |
+| Heavy libraries in a Light-mode server after using the dashboard | none of onnxruntime, numpy, Pillow, pystray, websockets, faster-whisper, torch, Playwright, Tesseract wrapper; only `espeakng_loader` (a path helper) |
+| Wake word cost (detector loaded, 10 s of noise) | +80 MB RSS, load 176 ms, 30 ms CPU per second of audio (earlier run 20.7 ms); max noise score 0.117 |
+| `python scripts/windows_acceptance.py --simulate --readonly` | dry run; W-17 runs here (Linux probes), W-18 ... W-21 report "Windows only", W-22 needs the models in `data/` - **not a Windows result** |
+| `ruff check --select F,E9,B006,B008 app tests scripts` | clean |
+
+### New tests in 0.6 (88 collected pytest tests from 76 functions, plus 11 Node tests of the browser module)
+| File | Tests | What is real |
+|---|---|---|
+| `test_v6_modes.py` | 24 | mode manager, settings application, persistence; hardware probes real on Linux, Windows parsers with sample output |
+| `test_v6_private.py` | 8 | every egress point; a socket-level monitor records any non-loopback connection attempt |
+| `test_v6_resources.py` | 12 | resource manager, slots, watcher pause, model unloads; pressure values injected |
+| `test_v6_voice.py` | 19 | real wake-word models on eSpeak NG speech (synthetic), real WebSocket handler, real eSpeak synthesis; Whisper output scripted |
+| `test_v6_handsfree_js.py` | 1 (runs 11 Node tests) | the real `handsfree.js` module: VAD, noise tracking, end of speech, pre-roll, barge-in, silence timeout, sentence splitting, WAV; VAD on real speech levels (eSpeak AR/DE/EN, up to 9.7 s) |
+| `test_v6_screen.py` | 14 | real Tesseract OCR and image comparison on fake screens; window list from the simulated desktop |
+| `test_v6_desktop.py` | 10 | tray menu model and actions on the real server; pystray's own menu classes (dummy backend); fake hotkey backend |
+
+### Wake-word measurements (real models, synthetic voice)
+| Input (eSpeak NG) | Score |
+|---|---|
+| "Hey Jarvis" (normal, rate 140, rate 180) | 0.995 / 0.998 / 0.999 |
+| "Good morning, how are you" | 0.001 |
+| 3 s silence / random noise | ≤ 0.117 |
+| "Hallo Jarvis" | 0.542 (borderline; German speakers may prefer the activation-phrase mode) |
+
+### Voice pipeline in Chrome (fake microphone playing eSpeak audio; recognition scripted)
+Click -> wake word detected -> command after end of speech -> chat -> spoken reply: 5.0 s for a 1.5 s silence +
+"Hey Jarvis" + "what time is it" + 0.9 s end-of-speech timer. End of speech measured 900-920 ms (setting 900 ms);
+first audio of the reply 48-56 ms (eSpeak on the server); scripted recognition 2.9-3.3 ms.
+
+### Defects found and fixed during 0.6 testing
+1. **uvicorn had no WebSocket library** - the wake-word stream answered 404 on a real server; the TestClient tests had
+   passed because TestClient implements WebSockets itself. Found by the browser check. `websockets` added (extra +
+   availability check).
+2. `DELETE /api/screen/watch` was routed to `/api/screen/{shot_id}` (404). Found by the browser check.
+3. **STOP unreachable while a modal dialog was open** (since 0.3): `showModal()` makes the page inert. Every dialog
+   now has its own STOP strip. Found by the browser check.
+4. The setup page's `.meter` style crushed the dashboard's resource meters (since 0.5). Found in a screenshot.
+5. Hands-free "listen right away" would have uploaded every utterance to Gemini if Gemini was the push-to-talk
+   engine; Cancel/Esc did not stop hands-free; it never timed out. Found while writing VOICE_SETUP.md against the code.
+6. `JARVIS_WAKE_THRESHOLD` was ignored (never declared); the wake-word availability check imported onnxruntime on
+   every voice-config request (Light-mode cost).
+7. pystray integration: actions with default arguments are rejected by pystray's argument counting; overriding
+   `update_menu` on the icon broke its `menu` setter. Found by the test with pystray's dummy backend.
+8. VAD: noise present when the microphone opened, or a fan switched on later, caused endless 30 s "utterances".
+   Replaced by minimum-statistics noise tracking. Found by the Node tests.
+9. Hotkey parser accepted non-ASCII keys (no Windows virtual-key code). Screen error detection recognized only
+   tracebacks. Private mode: an outbound tool reached an approval card before refusal; misleading pause reason.
+
+### Not executed (needs the owner's machine) - see ACCEPTANCE.md
+Windows tray, global hotkeys, Windows voices, Windows hardware and monitor probes, real microphone and speakers
+(wake word with a human voice, hands-free, barge-in with echo), local Whisper with a real model, a GPU, Private
+mode with Windows network monitoring, display scaling. The Windows CI workflow has still never run.
 
 ## 0.5.1 (targeted corrections) - executed 2026-12-11
 | Check | Result |

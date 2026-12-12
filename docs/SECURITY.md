@@ -1,4 +1,4 @@
-# Security and privacy (0.5)
+# Security and privacy (0.6.0)
 
 ## Principles
 1. **The server decides.** Models propose tool calls; `policy.evaluate` and the tools enforce scopes, approvals,
@@ -99,3 +99,27 @@
   sizes (zip bombs) and CRC before use; XML with DTDs is rejected.
 - Timeline events carry only digests of operation identities, never paths; the diagnostics zip counts unsettled
   operations by tool only.
+
+## 0.6.0 (security report for this checkpoint)
+| Topic | Implementation | Evidence |
+|---|---|---|
+| Modes vs permissions | the mode manager has no access to scopes, approvals, autonomy or folders; switching modes cannot change them; Auto cannot enter or leave Private and keeps base privacy | `test_switching_modes_never_changes_permissions`, `test_auto_*` |
+| Private mode | one egress guard checked at call time for cloud AI, web, browser, downloads, cloud speech, cloud vision, model downloads, network checks; tools that cannot run are hidden and refused before any approval; a running task pauses (`private_mode`), no provider fallback; refusals audited with the kind only (no URL) | socket-level monitor: no non-loopback connection attempted (`test_v6_private`) |
+| Wake-word audio stream | WebSocket on 127.0.0.1 only; the handler itself checks loopback client, Host, Origin, session cookie and CSRF (the HTTP middleware does not cover WebSockets); refused when muted or not allowed by the mode; frame size and length limited; one hour per stream; nothing stored | `test_wake_stream_*` |
+| Microphone | open only while push-to-talk or hands-free runs, with a visible indicator; global mute (dashboard, quick window, tray, Ctrl+Alt+M) closes it and makes the server refuse audio; hands-free never sends audio to a cloud engine (server-enforced) | `test_global_mute*`, `test_hands_free_never_sends_audio_to_a_cloud_engine`, `ui_check` |
+| Wake-word models | downloaded only by the owner's command (`install.ps1 -HandsFree` / `wakeword_model.py fetch`), SHA-256 pinned, a changed file is refused; model downloads blocked in Private | `test_v6_voice` |
+| Screen privacy | password managers and sign-in prompts are never captured as a window and are blacked out of larger captures, plus owner-chosen apps; owner-defined sensitive regions always black; masking happens before OCR and before storage; screen text stays untrusted data; cloud analysis still needs approval and is hidden in Private | `test_v6_screen` |
+| Screen watch | started by the owner only (no model tool), max 30 min, one at a time, frames in memory only, visible banner, stops on STOP / mode policy / end; audited | `test_watch_*`, `ui_check` |
+| Tray, hotkeys, quick window | same code paths as the dashboard (no extra permissions); STOP is one shared function; hotkeys owned by other programs are reported, never overridden; the quick window uses the same session + CSRF and shows no approvals | `test_v6_desktop`, `ui_check` |
+| STOP reachability | every dialog has its own STOP strip because a modal dialog makes the rest of the page inert (a gap since 0.3, found in 0.6) | `ui_check` |
+| New dependencies | optional extras only (onnxruntime, numpy, websockets, espeakng-loader, pystray), pinned in `constraints.txt`; not loaded in Light mode | `measure.py`, heavy-module check |
+
+Residual risks added in 0.6.0:
+- Private mode is enforced inside JARVIS, not by the operating system; a bug in a new outbound path would bypass it
+  until a test covers it. There is no firewall rule.
+- The browser streams microphone audio to the local server while hands-free waits for "Hey JARVIS"; any program
+  running as your user on this computer could in principle also reach 127.0.0.1 - it still needs the session cookie
+  and CSRF token.
+- Screen exclusions depend on the window list (title/process) and OCR redaction on what OCR can read; an app that
+  draws sensitive data inside another window is not recognized.
+- The wake word may trigger on similar-sounding speech; it only opens listening, it does not run anything by itself.
