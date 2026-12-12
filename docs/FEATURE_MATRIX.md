@@ -1,4 +1,4 @@
-# Feature implementation matrix - v0.6.0 (2026-12-11)
+# Feature implementation matrix - v0.6.1 (2026-12-12)
 
 Classification (spec §61): **Real** = verified with real execution · **Partial** = implemented and partially
 verified · **Sim** = verified using simulation · **Cred** = requires external credentials · **Win** = requires
@@ -101,3 +101,12 @@ releases is in [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md).
   benefits from a GPU; everything in 0.6.0 runs on the reference laptop's CPU.
 - **Not tested at all here**: Windows tray, hotkeys, SAPI voices, Windows hardware/monitor probes, real microphone
   and speakers, real local Whisper, real GPU.
+
+## §36, §53 Windows diagnostics and repair (0.6.1)
+| Feature | Status | Evidence / what is missing |
+|---|---|---|
+| Doctor checks (Python, packages, native libraries, .env, folder, port, processes, database, components) | Real (Linux) · Win | `python -m app.doctor` runs here; `test_v61_doctor` |
+| GPU/driver, microphones/speakers, microphone privacy, execution policy, long paths, Controlled Folder Access | Sim · Win | canned CIM/registry/PowerShell output; first real run in Windows CI and MAN-29 |
+| Guided repair with previews (nothing changes before `--apply`; process stops always ask) | Real (Linux) | repairs applied to a temporary copy in tests; `doctor.ps1` itself untested (no PowerShell here) |
+| Crash reports (process, thread, HTTP) with redaction | Real | real HTTP 500 and a real thread crash in a child process |
+| Export package for VS Code | Real | redaction verified with planted secrets |

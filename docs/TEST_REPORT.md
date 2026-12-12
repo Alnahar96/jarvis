@@ -1,4 +1,20 @@
-# Test report - release 0.6.0 (2026-12-11)
+# Test report - release 0.6.1 (2026-12-12)
+
+## 0.6.1 (Windows diagnostics hotfix) - executed 2026-12-12
+| Check | Result |
+|---|---|
+| `python -m pytest -q -p no:cacheprovider` | **683 passed, 0 failed, 2 skipped** (opt-in live provider tests) |
+| `python scripts/acceptance.py` | AUTOMATED CRITERIA MET (AC-01 ... AC-60) |
+| `python scripts/ui_check.py` / `db_check.py` | 39/39 / 4/4 |
+| `python -m app.doctor` on this Linux machine | runs completely: 20 ok, 3 warnings (proxy variable, no wake models, ...), 3 skipped (audio tools, Windows checks) |
+| New tests `test_v61_doctor.py` | 13: real portable checks; Windows probes against canned CIM/registry/PowerShell output; repair plans and applying them in a temporary copy; crash reports from a real HTTP 500 and a real thread crash in a child process; export redaction |
+
+Found while testing 0.6.1: the export did not redact the JARVIS folder path; the first version of the test passed only
+because pytest's long temporary folder name matched the key pattern. Fixed (`<JARVIS>`), test made exact. The
+effect-gate scan caught the doctor's own writes; each is now marked with its reason.
+
+
+## 0.6.0
 
 0.6.0 results first; the 0.5.1 and 0.5.0 sections below are kept as they were executed for those releases.
 
