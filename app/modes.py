@@ -374,6 +374,12 @@ class ModeManager:
             watch.allowed = lambda: self.effective().resources.screen_monitoring != "off"
             if res.screen_monitoring == "off" and watch.state.get("watching"):
                 watch.stop("mode_disallows")
+        # 0.7.0: MCP servers / plugins (stopped on entering Private mode), workflow engine, ...
+        for listener in list((getattr(self.hub, "extras", {}) or {}).get("mode_listeners", [])):
+            try:
+                listener(mode)
+            except Exception:  # noqa: BLE001 - one component never blocks applying a mode
+                pass
         return self.state()
 
     # ------------------------------------------------------------------ reporting

@@ -68,6 +68,12 @@ class Sanitizer:
                              (os.environ.get("USERDOMAIN"), "<DOMAIN>"), (os.environ.get("COMPUTERNAME"), "<COMPUTER>")):
             if value and len(value) >= 3:
                 self._add(value, label)
+        try:  # 0.7.0: connector secrets this process has handled (tokens, API keys, flow URLs)
+            from .integrations.credentials import known_secrets
+
+            secrets = list(secrets) + known_secrets()
+        except Exception:  # noqa: BLE001 - diagnostics must work even if the package is broken
+            pass
         for secret in secrets:
             if secret and len(secret) >= 6:
                 self._add(secret, "[REDACTED]")

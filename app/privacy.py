@@ -5,6 +5,10 @@ Private mode (spec section 4, mode 5) blocks every outbound path JARVIS has:
 - web fetching, web search, the controlled browser
 - external audio transcription, cloud image analysis
 - model downloads (embedding / Whisper models load from local files only)
+- integrations (0.7.0): every connector request goes through the same gate (local services such as n8n on
+  127.0.0.1 stay reachable)
+- external processes (0.7.0): MCP servers and plugins are not started, and running ones are stopped, because a
+  separate program cannot be held to this gate (unless it is sandboxed without network, where available)
 Local model servers on loopback (Ollama on 127.0.0.1) stay allowed; other hosts only if the owner lists them in
 JARVIS_PRIVATE_ALLOWED_HOSTS (e.g. an Ollama box on the home network).
 
@@ -30,6 +34,8 @@ KINDS = {
     "cloud_vision": "screenshots sent to a cloud model",
     "model_download": "downloading models from the internet",
     "network_check": "reachability checks of remote services",
+    "integrations": "connected services (Gmail, Microsoft 365, GitHub, REST APIs, webhooks ...)",
+    "external_processes": "MCP servers and plugins that run as separate programs",
 }
 
 
@@ -49,6 +55,8 @@ class PrivacyPolicy:
     cloud_vision: bool = True
     model_download: bool = True
     network_check: bool = True
+    integrations: bool = True
+    external_processes: bool = True
     allowed_hosts: tuple[str, ...] = field(default_factory=tuple)
 
     @property
@@ -121,7 +129,9 @@ class EgressGuard:
     def status(self) -> dict[str, Any]:
         return {**self._policy.public(), "blocked_since_start": self.blocked,
                 "enforced_at": ["provider manager (all AI calls)", "web fetcher", "web search", "controlled browser",
-                                "external speech-to-text", "model loading (local files only)"],
+                                "external speech-to-text", "model loading (local files only)",
+                                "integrations (every connector request)",
+                                "MCP servers and plugins (not started / stopped)"],
                 "not_covered": "other programs on this computer; services built into the browser"}
 
 

@@ -36,6 +36,8 @@ class BasePrivacy(BaseModel):
     cloud_vision: bool = True
     model_download: bool = True
     network_check: bool = True
+    integrations: bool = True
+    external_processes: bool = True
 
 
 class ClientReport(BaseModel):

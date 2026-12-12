@@ -32,6 +32,8 @@ def hermetic_env(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
     for name in list(os.environ):
         if name.startswith("JARVIS_") or name in ("GEMINI_API_KEY", "OPENAI_API_KEY", "GOOGLE_API_KEY"):
             monkeypatch.delenv(name, raising=False)
+    # 0.7.0: connector secrets never touch the developer's real credential store during tests
+    monkeypatch.setenv("JARVIS_CREDENTIAL_STORE", "memory")
 
 
 @pytest.fixture(autouse=True)

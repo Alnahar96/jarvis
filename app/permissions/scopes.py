@@ -33,6 +33,9 @@ class Scope(StrEnum):
     CODE_EXECUTION = "CODE_EXECUTION"
     NETWORK_ACCESS = "NETWORK_ACCESS"
     EXTERNAL_DATA_TRANSFER = "EXTERNAL_DATA_TRANSFER"
+    INTEGRATION_READ = "INTEGRATION_READ"
+    INTEGRATION_WRITE = "INTEGRATION_WRITE"
+    EXTERNAL_TOOLS = "EXTERNAL_TOOLS"
 
 
 MODES = ("off", "ask", "allow")
@@ -90,6 +93,19 @@ SCOPES: dict[Scope, ScopeInfo] = {
         "en": "Send private content (screenshots, document text) to a cloud AI (always asks)",
         "de": "Private Inhalte (Bildschirmfotos, Dokumenttext) an eine Cloud-KI senden (fragt immer)",
         "ar": "إرسال محتوى خاص (لقطات الشاشة، نصوص المستندات) إلى ذكاء اصطناعي سحابي (يطلب الإذن دائمًا)"}),
+    # 0.7.0
+    Scope.INTEGRATION_READ: ScopeInfo("ask", MODES, {
+        "en": "Read from connected services you switched on (mail, calendar, files, GitHub, APIs)",
+        "de": "Aus verbundenen, eingeschalteten Diensten lesen (E-Mail, Kalender, Dateien, GitHub, APIs)",
+        "ar": "القراءة من الخدمات المتصلة التي فعّلتها (البريد، التقويم، الملفات، GitHub، واجهات API)"}),
+    Scope.INTEGRATION_WRITE: ScopeInfo("ask", ("off", "ask"), {
+        "en": "Send, create or change things in connected services (always asks, with a preview)",
+        "de": "In verbundenen Diensten senden, erstellen oder ändern (fragt immer, mit Vorschau)",
+        "ar": "الإرسال أو الإنشاء أو التعديل في الخدمات المتصلة (يطلب الإذن دائمًا مع معاينة)"}),
+    Scope.EXTERNAL_TOOLS: ScopeInfo("ask", MODES, {
+        "en": "Use tools of MCP servers and plugins you installed and switched on (changes always ask)",
+        "de": "Werkzeuge installierter, eingeschalteter MCP-Server und Plugins nutzen (Änderungen fragen immer)",
+        "ar": "استخدام أدوات خوادم MCP والإضافات المثبتة والمفعّلة (التغييرات تطلب الإذن دائمًا)"}),
 }
 
 _RANK = {"allow": 0, "ask": 1, "off": 2}

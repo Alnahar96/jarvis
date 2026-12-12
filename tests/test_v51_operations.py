@@ -370,7 +370,8 @@ def test_a_050_database_upgrades_to_v7_and_keeps_every_operation(tmp_path: Path,
     new = dbm.Database(path)
     new.migrate()
     with new.read() as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == dbm.SCHEMA_VERSION == 7
+        # 0.7.0: later migrations follow (v8 = 0.7.0); this test still covers the v6 -> v7 step
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == dbm.SCHEMA_VERSION >= 7
         op = dict(conn.execute("SELECT * FROM operations").fetchone())
         approval = dict(conn.execute("SELECT * FROM pending_actions").fetchone())
         assert conn.execute("PRAGMA quick_check").fetchone()[0] == "ok"

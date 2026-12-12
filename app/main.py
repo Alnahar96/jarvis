@@ -736,6 +736,9 @@ def create_app(
     from .api_setup import register_setup_routes
 
     register_setup_routes(app, _services, _rid)
+    from .api_v7 import register_v7_routes
+
+    register_v7_routes(app, _services, _rid)
 
     return app
 

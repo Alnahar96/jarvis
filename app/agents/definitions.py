@@ -212,10 +212,18 @@ _V4_EXTRA = {
     "vision": {"read_menu", "list_dialogs"},
     "file_intelligence": {"reveal_in_explorer"},
 }
+# 0.7.0: connected services. Writing (send/create/delete) always needs the owner's approval with a preview.
+_INTEGRATION_RW = {"list_integrations", "integration_read", "integration_write"}
+_V7_EXTRA = {
+    "personal_assistant": _INTEGRATION_RW,
+    "developer": _INTEGRATION_RW,
+    "research": {"list_integrations", "integration_read"},
+    "file_intelligence": {"list_integrations", "integration_read"},
+}
 for _name, _spec in list(AGENTS.items()):
     if _name != "orchestrator":
         AGENTS[_name] = replace(_spec, allowed_tools=_spec.allowed_tools | ENGINE_TOOLS
-                                | frozenset(_V4_EXTRA.get(_name, ())))
+                                | frozenset(_V4_EXTRA.get(_name, ())) | frozenset(_V7_EXTRA.get(_name, ())))
 
 # Which agent owns a tool proposed by the deterministic fake provider (offline routing).
 FAKE_TOOL_OWNER = {

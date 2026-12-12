@@ -473,6 +473,70 @@ MIGRATIONS: list[str | Callable[[sqlite3.Connection], None]] = [
     ALTER TABLE pending_actions ADD COLUMN reason TEXT;
     CREATE INDEX idx_operations_outcome ON operations(outcome)
     """,
+    # v8 - release 0.7.0: inbound webhook events, workflow engine (definitions, runs, tasks, log)
+    """
+    CREATE TABLE webhook_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        hook_id TEXT NOT NULL,
+        hook_name TEXT NOT NULL,
+        received_at TEXT NOT NULL,
+        headers_json TEXT NOT NULL DEFAULT '{}',
+        body TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'new'
+    );
+    CREATE INDEX idx_webhook_events_hook ON webhook_events(hook_id, id);
+    CREATE TABLE workflows (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        definition_json TEXT NOT NULL,
+        trigger_json TEXT NOT NULL DEFAULT '{"type": "manual"}',
+        enabled INTEGER NOT NULL DEFAULT 1,
+        next_run_at TEXT,
+        last_run_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE workflow_runs (
+        id TEXT PRIMARY KEY,
+        workflow_id TEXT,
+        name TEXT NOT NULL,
+        status TEXT NOT NULL,
+        trigger TEXT NOT NULL DEFAULT 'manual',
+        definition_json TEXT NOT NULL,
+        budget_json TEXT NOT NULL DEFAULT '{}',
+        usage_json TEXT NOT NULL DEFAULT '{}',
+        error TEXT,
+        created_at TEXT NOT NULL,
+        started_at TEXT,
+        finished_at TEXT
+    );
+    CREATE INDEX idx_workflow_runs_status ON workflow_runs(status, created_at);
+    CREATE TABLE workflow_tasks (
+        run_id TEXT NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE,
+        task_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        spec_json TEXT NOT NULL,
+        depends_json TEXT NOT NULL DEFAULT '[]',
+        status TEXT NOT NULL DEFAULT 'pending',
+        attempts INTEGER NOT NULL DEFAULT 0,
+        result_json TEXT,
+        error TEXT,
+        approval_id TEXT,
+        started_at TEXT,
+        finished_at TEXT,
+        PRIMARY KEY (run_id, task_id)
+    );
+    CREATE TABLE workflow_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_id TEXT NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE,
+        task_id TEXT,
+        at TEXT NOT NULL,
+        level TEXT NOT NULL DEFAULT 'info',
+        message TEXT NOT NULL
+    );
+    CREATE INDEX idx_workflow_log_run ON workflow_log(run_id, id)
+    """,
 ]
 
 SCHEMA_VERSION = len(MIGRATIONS)

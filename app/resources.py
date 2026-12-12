@@ -100,6 +100,8 @@ class ResourceManager:
         self._last: dict[str, Any] | None = None
         self.unloaders: dict[str, Callable[[], bool]] = {}   # name -> unload idle model now (True = unloaded)
         self.idle_checks: dict[str, Callable[[float], bool]] = {}  # name -> unload if idle longer than n seconds
+        # 0.7.0: components with their own concurrency (integration calls, workflow tasks) follow mode + pressure
+        self.listeners: list[Callable[[], None]] = []
 
     # ------------------------------------------------------------------ configuration (from the mode manager)
     def configure(self, policy: Any) -> None:
@@ -114,6 +116,21 @@ class ResourceManager:
         elif self.level == "normal" or policy.background_indexing == "on":
             self._resume_background()
         self._wake.set()
+        self._notify()
+
+    def parallel_capacity(self) -> int:
+        """0.7.0: how many external calls / workflow tasks may run at once: twice the mode's task limit (they mostly
+        wait on the network), one under resource pressure."""
+        if self.level != "normal":
+            return 1
+        return max(1, int(getattr(self.policy, "max_concurrent_runs", 1) or 1) * 2)
+
+    def _notify(self) -> None:
+        for listener in list(self.listeners):
+            try:
+                listener()
+            except Exception:  # noqa: BLE001 - a listener never breaks the resource manager
+                log.debug("resource listener failed", exc_info=True)
 
     # ------------------------------------------------------------------ sampling loop
     def start(self) -> None:
@@ -209,6 +226,7 @@ class ResourceManager:
         audit = getattr(self.hub, "audit", None)
         if audit is not None:
             audit.record(event_type="resource_pressure", status=level, tool=f"{previous}->{level}")
+        self._notify()
 
     def _pause_background(self, why: str) -> None:
         watcher = (getattr(self.hub, "extras", {}) or {}).get("watcher")

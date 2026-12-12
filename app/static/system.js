@@ -107,7 +107,7 @@ const EDITABLE = [
   ["battery_low_percent", "number"], ["gpu", ["off", "auto"]], ["vram_budget_mb", "number"],
   ["isolated_memory_mb", "number"], ["hands_free_voice", "bool"], ["wake_word", "bool"],
 ];
-const PRIVACY_KEYS = ["cloud_ai", "web", "external_audio", "cloud_vision", "model_download", "network_check"];
+const PRIVACY_KEYS = ["cloud_ai", "web", "external_audio", "cloud_vision", "model_download", "network_check", "integrations", "external_processes"];
 
 function table(headers, rows) {
   return el("table", { className: "data-table" },

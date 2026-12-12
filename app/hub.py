@@ -53,6 +53,9 @@ class ServiceHub:
     tool_modes: ToolPermissionStore | None = None
     journal: Any = None   # 0.5: execution.OperationJournal (operations + side-effect write-ahead log)
     workers: Any = None   # 0.5: execution.WorkerRegistry (running tool executions, two-phase cancel)
+    integrations: Any = None  # 0.7.0: integrations.manager.IntegrationManager (None when the feature is off)
+    external: Any = None      # 0.7.0: MCP servers and plugins (extensions.ExternalTools)
+    workflows: Any = None     # 0.7.0: workflow engine
     _isolated: Any = None
 
     @property
@@ -184,6 +187,10 @@ def build_hub(settings: Settings, db: Database, clock: Clock, *, providers: Any 
     hub.resources.unloaders["ollama"] = ollama_unloader(settings)
     if hub.index.dense is not None and hasattr(hub.index.dense, "unload_if_idle"):
         hub.resources.idle_checks["embedding model"] = hub.index.dense.unload_if_idle
+    # 0.7.0: connected services (secrets in the OS credential store; never a plain file)
+    hub.integrations = None
+    if settings.feature_integrations:
+        _build_integrations(hub, settings, db, audit)
     hub.stop.add_hook("desktop", hub.desktop.emergency_release)
     hub.stop.add_hook("browser", hub.browser.emergency_close)
     hub.stop.add_hook("sandbox", hub.sandbox.kill_all)
@@ -202,7 +209,33 @@ FEATURE_TOOLS: dict[str, frozenset[str]] = {
                               "web_search"}),
     "feature_screen": frozenset({"analyze_screenshot", "capture_screen", "compare_screenshots", "list_monitors",
                                  "locate_on_screen"}),
+    "feature_integrations": frozenset({"list_integrations", "integration_read", "integration_write"}),
 }
+
+
+def _build_integrations(hub: ServiceHub, settings: Settings, db: Database, audit: Any) -> None:
+    from .integrations.credentials import CredentialStore, choose_backend
+    from .integrations.manager import IntegrationManager
+    from .integrations.services import builtin_connectors
+    from .settings_store import SettingsStore
+
+    try:
+        backend = choose_backend(settings.credential_store)
+    except Exception as exc:  # noqa: BLE001 - e.g. "keyring" requested but not installed
+        from .integrations.credentials import MemoryBackend
+
+        log.warning("credential store %s unavailable (%s); secrets are kept in memory only",
+                    settings.credential_store, type(exc).__name__)
+        backend = MemoryBackend()
+    manager = IntegrationManager(settings, SettingsStore(db, hub.clock), CredentialStore(backend),
+                                 guard=hub.privacy, audit=audit, db=db)
+    for connector in builtin_connectors():
+        manager.register(connector)
+    resources = getattr(hub, "resources", None)
+    if resources is not None:
+        manager.slots.set_capacity(resources.parallel_capacity())
+        resources.listeners.append(lambda: manager.slots.set_capacity(resources.parallel_capacity()))
+    hub.integrations = manager
 
 
 def disabled_tools(settings: Settings) -> frozenset[str]:

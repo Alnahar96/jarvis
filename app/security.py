@@ -26,6 +26,9 @@ MAX_BODY_BYTES = 64 * 1024
 VOICE_PATH = "/api/voice/transcribe"
 VOICE_MAX_BODY_BYTES = 4 * 1024 * 1024  # 60 s of 16 kHz mono 16-bit WAV is ~1.9 MB
 UPLOAD_PATH = "/api/files/upload"  # 0.3 document upload (raw body, size from JARVIS_UPLOAD_MAX_MB)
+OAUTH_CALLBACK = "/oauth/callback"  # 0.7.0
+HOOKS_PREFIX = "/hooks/"  # 0.7.0 inbound webhooks: token in the path instead of the session (loopback only)
+HOOK_MAX_BODY_BYTES = 256 * 1024
 MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 SECURITY_HEADERS = {
@@ -103,18 +106,23 @@ def install_security_middleware(app: FastAPI, auth: LocalAuth, upload_limit: int
         origin = request.headers.get("origin")
         if origin is not None and origin not in auth.allowed_origins:
             return _reject(403, "invalid_origin", request_id)
-        if request.headers.get("sec-fetch-site") == "cross-site":
+        if request.headers.get("sec-fetch-site") == "cross-site" and not (
+                path == OAUTH_CALLBACK and request.method == "GET"):
+            # 0.7.0 exception: the identity provider sends the browser back here (a top-level GET). It needs no
+            # session: the single-use, short-lived OAuth state is what is checked, and nothing else is reachable.
             return _reject(403, "cross_site_request", request_id)
 
         length = request.headers.get("content-length")
-        limit = VOICE_MAX_BODY_BYTES if path == VOICE_PATH else (upload_limit if path == UPLOAD_PATH else MAX_BODY_BYTES)
+        is_hook = path.startswith(HOOKS_PREFIX)
+        limit = VOICE_MAX_BODY_BYTES if path == VOICE_PATH else (upload_limit if path == UPLOAD_PATH else (
+            HOOK_MAX_BODY_BYTES if is_hook else MAX_BODY_BYTES))
         if length is not None:
             try:
                 if int(length) > limit:
                     return _reject(413, "payload_too_large", request_id)
             except ValueError:
                 return _reject(400, "invalid_input", request_id)
-        elif path in (VOICE_PATH, UPLOAD_PATH) and request.method == "POST":
+        elif (path in (VOICE_PATH, UPLOAD_PATH) or is_hook) and request.method == "POST":
             return _reject(411, "length_required", request_id)
 
         if is_api:

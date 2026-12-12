@@ -60,6 +60,13 @@ class Settings(BaseSettings):
     feature_web: bool = True
     feature_voice: bool = True
     feature_screen: bool = True
+    # 0.7.0
+    feature_integrations: bool = True
+    feature_external_tools: bool = True   # MCP servers and plugins (each still has to be installed and switched on)
+    feature_workflows: bool = True
+    # where connector secrets live: Windows Credential Manager ("windows"), the keyring library ("keyring") or
+    # nowhere persistent ("memory": lost on restart). "auto" picks the first that works. Never a plain file.
+    credential_store: Literal["auto", "windows", "keyring", "memory"] = "auto"
     timezone: str = "Europe/Berlin"
     db_path: Path = Path("data/jarvis.db")
     env_path: Path | None = None  # where the setup page saves settings (default: the project's .env)
