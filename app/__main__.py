@@ -21,6 +21,9 @@ def main() -> int:
             print(f"  - JARVIS_{field.upper()}: {error.get('msg')}", file=sys.stderr)
         return 2
 
+    from .crash import install as install_crash_reports
+
+    install_crash_reports(settings)  # 0.6.1: data/crash/*.json for unhandled errors, fault.log for hard crashes
     print(
         f"JARVIS {__version__} starting on http://{settings.host}:{settings.port} "
         f"(provider={settings.provider}, db={settings.resolved_db_path})",

@@ -14,5 +14,6 @@ if (-not (Test-Path -LiteralPath $Python)) {
     }
     exit 1
 }
+Write-Host 'Tip (0.6.1): .\doctor.ps1 checks more (drivers, audio, ports, packages) and can repair with a preview.'
 & $Python -m app.diagnose
 & $Python scripts\check_env.py

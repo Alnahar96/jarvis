@@ -225,6 +225,11 @@ CRITERIA: list[tuple[str, str, str, list[str]]] = [
               "only, mode policy, STOP)", "fake capture + real Tesseract OCR", ["test_v6_screen::"]),
     ("AC-59", "Desktop: tray menu, global hotkeys (conflicts reported), quick window, one shared emergency stop",
      "automated with fakes + pystray dummy backend", ["test_v6_desktop::"]),
+    # ---------------------------------------------------------------- 0.6.1
+    ("AC-60", "Windows doctor: checks (Python, packages, native libraries, .env, folder, port, processes, database, "
+              "GPU/driver, microphones/speakers, microphone privacy, policies), repair plan previews every change and "
+              "changes nothing until applied, process stops always ask, crash reports and export are redacted",
+     "real checks on Linux; Windows probes against canned outputs", ["test_v61_doctor::"]),
 ]
 
 MANUAL = [
@@ -263,6 +268,8 @@ MANUAL = [
     ("MAN-27", "Screen on Windows: second monitor, window capture, password manager blacked out, sensitive region,"
                " watch until an error dialog appears; display scaling (125 %/150 %)"),
     ("MAN-28", "Tray icon, Ctrl+Alt+J / Ctrl+Alt+M / Ctrl+Alt+End, quick window as a small app window"),
+    ("MAN-29", "doctor.ps1 on the laptop: compare GPU/driver, microphones, speakers with Device Manager; doctor.ps1"
+               " -Export and send the zip"),
 ]
 
 
@@ -298,7 +305,7 @@ def main() -> int:
                           encoding="utf-8", errors="replace", check=False)
     demo_ok = demo.returncode == 0
 
-    print("\nMilestones 0.2 + 0.3 + 0.4 + 0.5 + 0.5.1 + 0.6.0 acceptance checklist")
+    print("\nMilestones 0.2 + 0.3 + 0.4 + 0.5 + 0.5.1 + 0.6.0 + 0.6.1 acceptance checklist")
     print("=" * 78)
     failed = 0
     for cid, description, kind, selectors in CRITERIA:

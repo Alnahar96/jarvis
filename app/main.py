@@ -286,7 +286,15 @@ def create_app(
     @app.exception_handler(Exception)
     async def _unhandled(request: Request, exc: Exception) -> JSONResponse:
         log.exception("unhandled error in %s %s", request.method, request.url.path)
-        return JSONResponse(error_payload("internal_error", _rid(request)), status_code=500)
+        from .crash import write_report
+
+        route = request.scope.get("route")
+        where = f"http {request.method} {getattr(route, 'path', request.url.path)}"  # template, never the query
+        report = write_report(type(exc), exc, exc.__traceback__, where=where, settings=settings)
+        payload = error_payload("internal_error", _rid(request))
+        if report is not None:
+            payload["error"]["detail"] = f"crash report {report.name} (data/crash, secrets removed)"
+        return JSONResponse(payload, status_code=500)
 
     install_security_middleware(app, auth, upload_limit=settings.upload_max_mb * 1024 * 1024)
 

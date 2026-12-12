@@ -1,8 +1,25 @@
-# Troubleshooting (0.4)
+# Troubleshooting (0.6.1)
 
 Windows install/start problems: [WINDOWS_SETUP.md](WINDOWS_SETUP.md#troubleshooting). Start with
 `diagnose.ps1` (report without keys) or `.venv\Scripts\python scripts\check_env.py` — it reports Python, packages, Tesseract and languages, the browser,
 pywinauto and sandbox isolation.
+
+## First: the doctor (0.6.1)
+```powershell
+.\doctor.ps1                 # every check with OK / WARN / FAIL - works even if .venv is broken
+.\doctor.ps1 -Repair         # the repair plan: every command, file edit (values hidden) and process - nothing changes
+.\doctor.ps1 -Repair -Apply  # apply it, asking before each action (stopping a process always asks)
+.\doctor.ps1 -Export         # data\jarvis-doctor-<time>.zip: sanitized report, crash reports, log tails, VS Code configs
+```
+It checks Python and `.venv`, packages against `constraints.txt`, `pip check`, native libraries ("DLL load failed" =
+Visual C++ runtime missing), `.env` (names only), the folder (OneDrive, path length), write access, disk space, the
+port and which program holds it, running JARVIS/worker processes, the database, CPU/RAM, graphics adapter and
+driver, microphones and speakers, the Windows microphone privacy switch, execution policy, long paths, Controlled
+Folder Access, Edge, Tesseract, Playwright, wake-word models, crash reports and logs.
+
+Crash reports: every unhandled error writes `data\crash\crash-<time>-<id>.json` (secrets, names, paths, e-mail and
+IP addresses removed; code locations as `app/x.py:123`). Hard crashes go to `data\crash\fault.log`. An error message
+in the browser names the crash report.
 
 ## Where to look
 | What | Where |
