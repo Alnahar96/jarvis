@@ -55,17 +55,29 @@ def _kind(args: CallArgs, services: Any) -> str | None:
         return None
 
 
+def _blocked(args: CallArgs, services: Any) -> tuple[str, str] | None:
+    """Private mode: refuse before asking the owner - an approval could not make the call work."""
+    manager = getattr(services, "integrations", None) if services is not None else None
+    if manager is None:
+        return None
+    try:
+        status = manager.status(args.service)["status"]
+    except Exception:  # noqa: BLE001 - unknown service: execution reports it
+        return None
+    return ("deny", "integration_blocked_by_private_mode") if status == "blocked_private" else None
+
+
 def _read_guard(args: CallArgs, turn: Any) -> tuple[str, str] | None:
     kind = _kind(args, turn.services)
     if kind is not None and kind != "read":
         return ("deny", "not_a_read_action")
-    return None
+    return _blocked(args, turn.services)
 
 
 def _write_guard(args: CallArgs, turn: Any) -> tuple[str, str] | None:
     if _kind(args, turn.services) == "read":
         return ("deny", "use_integration_read")
-    return None
+    return _blocked(args, turn.services)
 
 
 def _run(ctx: ToolContext, args: CallArgs) -> dict[str, Any]:

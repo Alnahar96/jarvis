@@ -51,6 +51,9 @@ def _guard(args: CallArgs, turn: Any) -> tuple[str, str] | None:
         info = manager.tool_info(args.server, args.tool)
     except ExternalError as exc:
         return ("deny", f"external_{exc.code}")
+    ok, why = manager.runnable(info["server"])
+    if not ok:  # Private mode: refuse before asking - an approval could not make it run
+        return ("deny", f"external_{why}")
     if info["review"].get("confirm", True):
         return ("confirm", "external_tool_needs_approval")
     return None
