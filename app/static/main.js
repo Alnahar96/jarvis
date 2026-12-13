@@ -3,6 +3,7 @@ import { api, newKey, setSessionEndedHandler } from "./api.js";
 import { language, setLanguage, t } from "./i18n.js";
 import { ensureDialogStop, initDashboard, pollControl, refreshRun, renderFiles, renderControl, renderPermissions, renderPreview, setSessionForRuns, stopWatching, watchActiveRun } from "./dashboard.js";
 import { initModeBar, renderSystem, reportClient, currentModes } from "./system.js";
+import { renderExtensions, renderIntegrations, renderWorkflows } from "./connect.js";
 import { HandsFree, Speaker, listDevices } from "./handsfree.js";
 import { VoiceInput, browserRecognitionAvailable, installOnDevice, onDeviceStatus, recordingAvailable, speak, stopSpeaking, voicesFor, listVoices } from "./voice.js";
 
@@ -798,6 +799,10 @@ $("open-system").addEventListener("click", () => openDialog("dlg-system", () => 
 initModeBar();
 reportClient();
 $("open-control").addEventListener("click", () => openDialog("dlg-control", () => renderControl($("control-body"))));
+// 0.7.0
+$("open-integrations").addEventListener("click", () => openDialog("dlg-integrations", () => renderIntegrations($("integrations-body"))));
+$("open-extensions").addEventListener("click", () => openDialog("dlg-extensions", () => renderExtensions($("extensions-body"))));
+$("open-workflows").addEventListener("click", () => openDialog("dlg-workflows", () => renderWorkflows($("workflows-body"))));
 $("open-permissions").addEventListener("click", () => openDialog("dlg-permissions", () => renderPermissions($("permissions-body"))));
 document.addEventListener("jarvis:batch-decided", (event) => {
   for (const r of event.detail.results) {

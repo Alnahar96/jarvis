@@ -384,6 +384,80 @@ def main() -> int:
         if shots:
             page.screenshot(path=str(shots / "v4_arabic_timeline.png"))
 
+        # 5b. (0.7.0) Integrations, Extensions, Workflows dialogs in Arabic (RTL) and English
+        for lang in ("ar", "en"):
+            page.select_option("#ui-lang", lang)
+            page.click("#open-integrations")
+            page.wait_for_selector("#integrations-body .card", timeout=10000)
+            cards = page.locator("#integrations-body .card").count()
+            check(f"0.7 integrations dialog lists connectors ({lang})", cards >= 13, f"{cards} cards")
+            gmail = page.locator("#integrations-body .card", has_text="Gmail").first
+            check(f"0.7 connectors are labelled as simulation-tested ({lang})",
+                  gmail.locator(".chip.warn").count() >= 1)
+            page.keyboard.press("Escape")
+            page.click("#open-extensions")
+            page.wait_for_selector("#extensions-body .banner-inline", timeout=10000)
+            check(f"0.7 extensions dialog shows the third-party warning ({lang})",
+                  page.locator("#extensions-body .banner-inline").count() == 1)
+            page.keyboard.press("Escape")
+            page.click("#open-workflows")
+            page.wait_for_selector("#workflows-body textarea", timeout=10000, state="attached")
+            check(f"0.7 workflows dialog has the editor ({lang})", page.locator("#workflows-body textarea").count() == 1)
+            if shots:
+                page.screenshot(path=str(shots / f"v7_workflows_{lang}.png"))
+            page.keyboard.press("Escape")
+        page.click("#open-workflows")
+        page.wait_for_selector("#workflows-body textarea", timeout=10000, state="attached")
+        page.locator("#workflows-body details summary").first.click()
+        page.fill("#workflows-body textarea", '{"name": "UI check", "tasks": [{"id": "ask", "kind": "approval", '
+                  '"message": "Go on?"}, {"id": "t", "kind": "tool", "tool": "get_time", "after": ["ask"]}]}')
+        page.locator("#workflows-body details button.btn-primary").first.click()
+        page.wait_for_selector("#workflows-body .card:has-text('UI check')", timeout=10000)
+        page.locator("#workflows-body .card:has-text('UI check') button.btn-primary").first.click()
+
+        def reopen_until(selector: str) -> bool:
+            for _ in range(20):  # the engine works in the background; re-render until the state shows
+                page.keyboard.press("Escape")
+                time.sleep(0.5)
+                page.click("#open-workflows")
+                try:
+                    page.wait_for_selector(selector, timeout=1000)
+                    return True
+                except Exception:
+                    app.state.services.hub.workflows.tick()
+            return False
+
+        check("0.7 workflow run waits for approval", reopen_until("#workflows-body .card:has-text('waiting')"))
+        page.locator("#workflows-body details:has-text('Steps')").first.locator("summary").click()
+        page.wait_for_selector("#workflows-body .task-row button.btn-danger", timeout=10000)
+        check("0.7 workflow approval shown in the dashboard", True)
+        with page.expect_response(lambda r: "/decision" in r.url, timeout=10000) as decided:
+            page.locator("#workflows-body .task-row button.btn-danger").first.click()
+        check("0.7 workflow decision accepted", decided.value.status == 200,
+              f"{decided.value.status} {decided.value.text()[:200]}")
+        # step 4 set get_time to "ask": the owner's per-tool rule applies inside workflows too
+        waiting_again = False
+        for _ in range(20):
+            app.state.services.hub.workflows.tick()
+            run_state = app.state.services.hub.workflows.runs(limit=1)[0]
+            if run_state["status"] == "waiting_approval":
+                waiting_again = True
+                break
+            time.sleep(0.3)
+        check("0.7 per-tool 'ask' rule applies inside workflows", waiting_again)
+        reopen_until("#workflows-body .card:has-text('waiting')")
+        page.locator("#workflows-body details:has-text('Steps')").first.locator("summary").click()
+        page.wait_for_selector("#workflows-body .task-row button.btn-danger", timeout=10000)
+        with page.expect_response(lambda r: "/decision" in r.url, timeout=10000):
+            page.locator("#workflows-body .task-row button.btn-danger").first.click()
+        finished = reopen_until("#workflows-body .card:has-text('done')")
+        runs_now = app.state.services.hub.workflows.runs(limit=1)
+        check("0.7 approved workflow finished", finished, str([(r["status"], r["error"]) for r in runs_now]))
+        if shots:
+            page.screenshot(path=str(shots / "v7_workflow_done.png"))
+        page.keyboard.press("Escape")
+        page.select_option("#ui-lang", "ar")
+
         # 6. mobile width
         page.set_viewport_size({"width": 390, "height": 844})
         time.sleep(0.3)

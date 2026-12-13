@@ -251,7 +251,7 @@ body {
   box-shadow: 0 0 0 1px rgba(239, 68, 68, .35), 0 0 14px rgba(239, 68, 68, .35);
 }
 .btn-stop:hover { background: #991b1b; border-color: #fca5a5; }
-.workspace-nav { display: flex; gap: 6px; }
+.workspace-nav { display: flex; flex-wrap: wrap; gap: 6px; }
 .workspace-nav .btn { border-color: var(--cyan-dim); }
 
 .control-banner {
@@ -419,3 +419,26 @@ body.quick { min-height: 100vh; }
 .q-form textarea { flex: 1; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line);
   border-radius: var(--radius); padding: 8px; min-height: 48px; }
 .q-reply { white-space: pre-wrap; unicode-bidi: plaintext; max-height: 40vh; overflow-y: auto; }
+
+/* 0.7.0: integrations, extensions, workflows */
+.card-list { display: grid; gap: 10px; margin: 8px 0; }
+.card-list .card { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.card-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.chip { display: inline-block; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted);
+  font-size: 0.8rem; line-height: 1.5; max-width: 100%; overflow-wrap: anywhere; }
+.chip.ok { color: var(--ok); border-color: var(--ok); }
+.chip.warn { color: var(--warn); border-color: var(--warn); }
+.chip.bad { color: var(--err); border-color: var(--err); }
+.hint.bad, .hint.warn { color: var(--warn); }
+.hint.bad { color: var(--err); }
+.panel-section { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 8px; }
+.panel-section h3 { margin: 4px 0 8px; font-size: 1rem; }
+.code-input { width: 100%; font-family: ui-monospace, Consolas, monospace; font-size: 0.85rem; background: var(--bg-2);
+  color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px; direction: ltr; }
+.code-block { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg-2); border: 1px solid var(--line);
+  border-radius: 6px; padding: 6px 8px; font-size: 0.8rem; max-height: 260px; overflow: auto; direction: ltr; text-align: left; }
+.task-row { border-top: 1px dashed var(--line); padding: 6px 0; }
+.banner-inline { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.banner-inline.warn { border-color: var(--warn); color: var(--warn); }
+.card details > input, .card details > select, .card details > textarea,
+#extensions-body details > input, #extensions-body details > select, #extensions-body details > textarea { display: block; margin: 4px 0; width: 100%; }
