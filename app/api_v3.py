@@ -71,6 +71,7 @@ class AppPatch(_Model):
     name: str | None = Field(default=None, max_length=80)
     process: str | None = Field(default=None, max_length=80)
     accepts: Literal["file", "folder", "folder_or_file", "none"] = "file"
+    aumid: str | None = Field(default=None, max_length=300)  # 0.7.0: Store app (AppUserModelID)
 
 
 class CaptureRequest(_Model):
@@ -523,12 +524,17 @@ def register_v3_routes(app: FastAPI, services: Callable[[Request], Any], rid: Ca
                 windows = None
         return {"status": status, "apps": h.desktop.apps(), "windows": windows, "history": list(h.desktop.history)[:50]}
 
+    @app.get("/api/computer/apps/discover")
+    def computer_apps_discover(request: Request) -> dict[str, Any]:
+        """0.7.0: suggestions from the Start Menu, App Paths and Store apps. Nothing is added or started."""
+        return {"suggestions": hub(request).desktop.discover_apps()}
+
     @app.patch("/api/computer/apps")
     def computer_apps(payload: AppPatch, request: Request) -> dict[str, Any]:
         h = hub(request)
         try:
             apps = h.desktop.configure_app(payload.id, enabled=payload.enabled, path=payload.path, name=payload.name,
-                                           process=payload.process, accepts=payload.accepts)
+                                           process=payload.process, accepts=payload.accepts, aumid=payload.aumid)
         except ToolError as exc:
             raise _tool_error(exc) from None
         h.audit.record(event_type="app_allowlist_changed", status="ok", request_id=rid(request), tool=payload.id)

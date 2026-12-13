@@ -70,3 +70,5 @@ class DesktopBackend(Protocol):
     # 0.4
     def menu_items(self, handle: int, path: list[str]) -> list[UiElement]: ...  # path [] = menu bar (read-only)
     def dialogs(self) -> list[dict[str, Any]]: ...  # open message boxes / modal dialogs (read-only)
+    # 0.7.0: polite close (the application may ask to save; JARVIS never force-kills a window)
+    def close_window(self, handle: int) -> None: ...

@@ -78,6 +78,19 @@ class MockDesktop:
             w.foreground = False
         win.foreground, win.minimized = True, False
 
+    def close_window(self, handle: int) -> None:
+        self._record("close_window", handle)
+        win = self._get(handle)
+        if "unsaved" in win.title.lower() or win.title.startswith("*"):
+            # like a real editor: a "save changes?" dialog appears instead of closing
+            self.dialog_list.append({"title": win.process, "text": "Do you want to save changes?",
+                                     "buttons": ["Save", "Don't Save", "Cancel"], "owner": handle})
+            return
+        with self._lock:
+            self.windows = [w for w in self.windows if w.handle != handle]
+            if self.windows and not any(w.foreground for w in self.windows):
+                self.windows[-1].foreground = True
+
     def set_state(self, handle: int, state: str) -> None:
         self._record("set_state", (handle, state))
         win = self._get(handle)

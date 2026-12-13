@@ -133,6 +133,13 @@ class WindowsDesktop:
         if not user32.SetForegroundWindow(handle):
             raise BackendError("focus_refused")
 
+    def close_window(self, handle: int) -> None:  # 0.7.0 - untested on real Windows so far
+        """WM_CLOSE: the same as clicking X. The application may show a 'save changes?' dialog."""
+        if not user32.IsWindow(handle):
+            raise BackendError("window_gone")
+        if not user32.PostMessageW(handle, 0x0010, 0, 0):  # WM_CLOSE
+            raise BackendError("close_failed")
+
     def set_state(self, handle: int, state: str) -> None:
         if not user32.IsWindow(handle):
             raise BackendError("window_not_found")

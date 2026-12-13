@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Literal
 
-from pydantic import ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from ..dev.logs import parse_errors
 from ..policy import Permission
@@ -301,6 +301,139 @@ def reveal_in_explorer(ctx: ToolContext, args: RevealArgs) -> dict[str, Any]:
     return hub(ctx).desktop.reveal(ctx, args.path)
 
 
+def close_window(ctx: ToolContext, args: WindowArgs) -> dict[str, Any]:
+    return hub(ctx).desktop.close(ctx, args.window)
+
+
+# ---------------------------------------------------------------------------------------------- 0.7.0 sequences
+class Step(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=False)
+    action: Literal["launch", "focus", "window_state", "invoke", "set_text", "type", "keys", "click", "wait", "close"]
+    app: str | None = Field(default=None, max_length=40)
+    path: str | None = Field(default=None, max_length=1024)
+    window: str | None = Field(default=None, max_length=200)
+    element: str | None = Field(default=None, max_length=200)
+    control_type: str | None = Field(default=None, max_length=40)
+    text: str | None = Field(default=None, max_length=5000)
+    keys: list[str] | None = Field(default=None, max_length=4)
+    state: Literal["minimize", "maximize", "restore"] | None = None
+    x: int | None = Field(default=None, ge=0, le=20000)
+    y: int | None = Field(default=None, ge=0, le=20000)
+    seconds: float | None = Field(default=None, ge=0, le=10)
+
+
+class SequenceArgs(ToolArgs):
+    steps: list[Step] = Field(min_length=1, max_length=20)
+    stop_on_unverified: bool = True
+
+
+STEP_TOOL = {"launch": "launch_app", "focus": "focus_window", "window_state": "window_state",
+             "invoke": "invoke_control", "set_text": "set_control_text", "type": "type_text", "keys": "press_keys",
+             "click": "mouse_click", "close": "close_window", "wait": None}
+STEP_NEEDS = {"launch": ("app",), "focus": ("window",), "window_state": ("window", "state"),
+              "invoke": ("window", "element"), "set_text": ("window", "element", "text"), "type": ("text",),
+              "keys": ("keys",), "click": ("x", "y"), "close": ("window",), "wait": ("seconds",)}
+
+
+def _describe(step: Step) -> str:
+    a = step.action
+    return {"launch": f"start {step.app}" + (f" with {step.path}" if step.path else ""),
+            "focus": f"switch to '{step.window}'", "window_state": f"{step.state} '{step.window}'",
+            "invoke": f"press '{step.element}' in '{step.window}' (UI Automation)",
+            "set_text": f"set '{step.element}' in '{step.window}' to {step.text!r}",
+            "type": f"type {step.text!r}", "keys": f"press {'+'.join(step.keys or [])}",
+            "click": f"click at {step.x},{step.y} (screen coordinates)", "close": f"close '{step.window}'",
+            "wait": f"wait {step.seconds} s"}[a]
+
+
+def _sequence_scopes(args: SequenceArgs, turn: Any) -> set[str]:
+    """The sequence needs every scope its steps would need on their own (an 'off' scope blocks it)."""
+    from . import build_default_registry
+
+    registry = _REGISTRY.get("r") or _REGISTRY.setdefault("r", build_default_registry())
+    scopes: set[str] = set()
+    for step in args.steps:
+        tool = STEP_TOOL[step.action]
+        spec = registry.get(tool) if tool else None
+        if spec is not None:
+            scopes |= set(spec.scopes)
+    return scopes
+
+
+_REGISTRY: dict[str, Any] = {}
+
+
+def _sequence_guard(args: SequenceArgs, turn: Any) -> tuple[str, str] | None:
+    for i, step in enumerate(args.steps):
+        missing = [f for f in STEP_NEEDS[step.action] if getattr(step, f) in (None, "", [])]
+        if missing:
+            return ("deny", f"step_{i + 1}_needs_{missing[0]}")
+        tool = STEP_TOOL[step.action]
+        if tool and (turn.tool_modes or {}).get(tool) == "off":
+            return ("deny", f"step_{i + 1}_tool_off")
+    if sum(1 for s in args.steps if s.action == "click") > 5:
+        return ("deny", "too_many_coordinate_clicks")
+    return None
+
+
+def desktop_sequence(ctx: ToolContext, args: SequenceArgs) -> dict[str, Any]:
+    """Runs the approved steps in order through the Computer Control Engine (allowlist, protected windows, budget,
+    verification). STOP (or cancel) ends the sequence between and inside steps."""
+    from ..permissions.cancel import Cancelled
+
+    desk = hub(ctx).desktop
+    done: list[dict[str, Any]] = []
+    for i, step in enumerate(args.steps, start=1):
+        if ctx.cancel is not None and ctx.cancel.cancelled:
+            return {"completed": False, "stopped_at": i, "reason": "stopped", "steps": done}
+        try:
+            if step.action == "launch":
+                result = desk.launch(ctx, step.app, step.path)
+            elif step.action == "focus":
+                result = desk.focus(ctx, step.window)
+            elif step.action == "window_state":
+                result = desk.set_state(ctx, step.window, step.state)
+            elif step.action == "invoke":
+                result = desk.invoke(ctx, step.window, step.element, step.control_type)
+            elif step.action == "set_text":
+                result = desk.set_text(ctx, step.window, step.element, step.control_type, step.text)
+            elif step.action == "type":
+                result = desk.type_text(ctx, step.text)
+            elif step.action == "keys":
+                result = desk.press_keys(ctx, list(step.keys or []))
+            elif step.action == "click":
+                result = desk.click(ctx, step.x, step.y, "left")
+            elif step.action == "close":
+                result = desk.close(ctx, step.window)
+            else:
+                if ctx.cancel is not None and ctx.cancel.wait(float(step.seconds or 0)):
+                    return {"completed": False, "stopped_at": i, "reason": "stopped", "steps": done}
+                if ctx.cancel is None:
+                    import time as _time
+
+                    _time.sleep(float(step.seconds or 0))
+                result = {"waited": step.seconds}
+        except Cancelled:
+            return {"completed": False, "stopped_at": i, "reason": "stopped", "steps": done}
+        except ToolError as exc:
+            done.append({"step": i, "action": step.action, "error": exc.code})
+            return {"completed": False, "stopped_at": i, "reason": exc.code, "steps": done}
+        verified = result.get("verified", result.get("closed", True))
+        done.append({"step": i, "action": step.action, "verified": verified})
+        if args.stop_on_unverified and verified is False:
+            return {"completed": False, "stopped_at": i, "reason": "step_not_verified", "steps": done,
+                    "detail": result.get("note")}
+    return {"completed": True, "steps": done}
+
+
+def _sequence_preview(ctx: ToolContext, args: SequenceArgs, lang: str) -> dict[str, Any]:
+    coords = any(s.action == "click" for s in args.steps)
+    return {"steps": [f"{i}. {_describe(s)}" for i, s in enumerate(args.steps, start=1)],
+            "stops_when_a_step_cannot_be_verified": args.stop_on_unverified,
+            "note": ("uses screen coordinates (less reliable than UI Automation)" if coords else
+                     "UI Automation where possible") + "; STOP ends it at any time"}
+
+
 def specs() -> list[ToolSpec]:
     I, C = Permission.ALLOW_WITH_INTENT, Permission.CONFIRM
     return [
@@ -366,6 +499,18 @@ def specs() -> list[ToolSpec]:
         make("mouse_click", "Click at screen coordinates (prefer invoke_control).", ClickArgs, mouse_click,
              permission=C, mutating=True, scopes=(DC,), automation=True, timeout_s=20, category="desktop",
              summarize=_sum({"en": "Click at ({x}, {y})", "de": "Klick bei ({x}, {y})", "ar": "النقر عند ({x}, {y})"}, "x", "y")),
+        make("close_window", "Close a window of an allowlisted application like clicking X (never force-quits; "
+             "a 'save changes?' question is reported, not answered).", WindowArgs, close_window, permission=C,
+             mutating=True, scopes=(DC,), automation=True, timeout_s=30, category="desktop",
+             summarize=_sum({"en": "Close window '{window}'", "de": "Fenster '{window}' schließen",
+                             "ar": "إغلاق النافذة '{window}'"}, "window")),
+        make("desktop_sequence", "Several desktop steps in one approved sequence (start, switch, press controls via "
+             "UI Automation, set text, type, keys, click, wait, close). The owner sees all steps first; it stops "
+             "at the first step that cannot be verified, and on STOP.", SequenceArgs, desktop_sequence,
+             permission=C, mutating=True, scope_fn=_sequence_scopes, guard=_sequence_guard,
+             preview=_sequence_preview, automation=True, timeout_s=300, category="desktop",
+             summarize=lambda ctx, a, lang: {"de": "Desktop-Ablauf mit {n} Schritten", "ar": "تسلسل من {n} خطوات"}.get(
+                 lang, "Desktop sequence with {n} steps").format(n=len(a.steps))),
         make("set_volume", "Change the system volume.", VolumeArgs, set_volume, permission=I, mutating=True,
              automation=True, timeout_s=20, category="desktop",
              summarize=_sum({"en": "Volume: {action} {level}", "de": "Lautstärke: {action} {level}",

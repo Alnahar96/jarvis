@@ -220,7 +220,8 @@ _V7_EXTRA = {
     "personal_assistant": _INTEGRATION_RW | _EXTERNAL | _WORKFLOWS,
     "developer": _INTEGRATION_RW | _EXTERNAL,
     "research": {"list_integrations", "integration_read"},
-    "file_intelligence": {"list_integrations", "integration_read"},
+    "computer_control": {"close_window", "desktop_sequence"},
+    "file_intelligence": {"list_integrations", "integration_read", "edit_document"},
 }
 for _name, _spec in list(AGENTS.items()):
     if _name != "orchestrator":

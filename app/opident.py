@@ -61,6 +61,7 @@ WRITES: dict[str, dict[str, str]] = {
     "open_path": {"path": "r"},                      # desktop: opens/shows a file, does not change it
     "reveal_in_explorer": {"path": "r"},
     "launch_app": {"path": "r"},
+    "edit_document": {"path": "w"},                  # 0.7.0 (+ save_as, added below)
 }
 PATH_ARGS = ("path", "paths", "folder", "path_a", "path_b", "source", "target", "sources", "output")
 RECORD_ARGS = {"task_id": "task", "note_id": "note", "memory_id": "memory", "batch_id": "batch",
@@ -190,6 +191,11 @@ def identify(tool: Any, arguments: Any, *, spec: Any = None, guard: Any = None) 
     if name == "extract_archive" and not args.get("target") and isinstance(args.get("path"), str):
         k = file_key(posixpath.dirname(_virtual(args["path"])) or ".", guard)
         if k:
+            writes.append(k)
+    if name == "edit_document" and isinstance(args.get("save_as"), str):
+        k = file_key(args["save_as"], guard)
+        if k:
+            targets.append(k)
             writes.append(k)
     if name == "integration_write" and isinstance(args.get("service"), str):  # 0.7.0: the service is the resource
         k = f"svc:{args['service']}"

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import collections
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -149,13 +150,22 @@ class ComputerControl:
         return apps
 
     def configure_app(self, app_id: str, *, enabled: bool | None = None, path: str | None = None,
-                      name: str | None = None, process: str | None = None, accepts: str = "file") -> list[dict[str, Any]]:
+                      name: str | None = None, process: str | None = None, accepts: str = "file",
+                      aumid: str | None = None) -> list[dict[str, Any]]:
         """Owner-only (API/UI). Custom apps need an existing absolute .exe path."""
         config = self.store.get("desktop_apps", {}) or {}
         config.setdefault("enabled", {})
         config.setdefault("custom", {})
         config.setdefault("paths", {})
-        if app_id not in DEFAULT_APPS and app_id not in config["custom"]:
+        if app_id not in DEFAULT_APPS and app_id not in config["custom"] and aumid:
+            # 0.7.0: a Store app, started via explorer.exe shell:AppsFolder\<AppUserModelID>
+            if not re.fullmatch(r"[A-Za-z0-9._\-]+_[a-z0-9]{13}![A-Za-z0-9._\-]+", aumid):
+                raise ToolError("invalid_app_id")
+            if process and process.lower() in PROTECTED_PROCESSES:
+                raise ToolError("protected_application")
+            config["custom"][app_id] = {"name": name or app_id, "process": process or "", "accepts": "none",
+                                        "aumid": aumid, "paths": []}
+        elif app_id not in DEFAULT_APPS and app_id not in config["custom"]:
             if not (path and name and process):
                 raise ToolError("custom_app_needs_name_path_process")
             if not os.path.isabs(path) or not os.path.isfile(path) or not path.lower().endswith(".exe"):
@@ -173,6 +183,8 @@ class ComputerControl:
         return self.apps()
 
     def _resolve_exe(self, app_id: str, info: dict[str, Any], override: str | None = None) -> str | None:
+        if info.get("aumid"):
+            return "explorer.exe"  # Store app: launched through the shell
         if getattr(self.backend, "name", "") == "mock":
             return f"C:/Mock/{info['process']}"
         for candidate in ([override] if override else []) + list(info.get("paths", [])):
@@ -362,7 +374,7 @@ class ComputerControl:
     # ------------------------------------------------------------------ actions
     def launch(self, ctx: Any, app_id: str, target_path: str | None) -> dict[str, Any]:
         app, exe = self._app(app_id)
-        argv = [exe]
+        argv = [exe, f"shell:AppsFolder\\{app['aumid']}"] if app.get("aumid") else [exe]
         if target_path:
             resolved = self.hub.guard.resolve(target_path)
             if app["accepts"] == "none":
@@ -375,8 +387,8 @@ class ComputerControl:
         self._check(ctx, "launch", f"launch:{app_id}:{target_path}", consequential=True)
         before = {w.handle for w in self._call(self.backend.list_windows)}
         pid = self._act("launch", app["name"], self.backend.launch, argv, None)
-        folder_name = Path(argv[1]).name.lower() if len(argv) > 1 else None
-        proc = app["process"].lower()
+        folder_name = Path(argv[1]).name.lower() if len(argv) > 1 and not app.get("aumid") else None
+        proc = (app["process"] or "").lower()
 
         def appeared(windows: list[WindowInfo]) -> WindowInfo | None:
             for w in windows:
@@ -415,7 +427,7 @@ class ComputerControl:
     def _controllable(self, win: WindowInfo) -> None:
         if win.process.lower() in PROTECTED_PROCESSES:
             raise ToolError("protected_window")
-        allowed = {a["process"].lower() for a in self.apps() if a["enabled"]}
+        allowed = {a["process"].lower() for a in self.apps() if a["enabled"] and a["process"]}
         if win.process.lower() not in allowed:
             raise ToolError("window_app_not_allowlisted")
         if win.responding is False:
@@ -431,6 +443,45 @@ class ComputerControl:
         verified = now is not None and now.handle == win.handle
         self._log(ctx, "focus", win.title, "ok" if verified else "unverified", verified)
         return {"window": win.title, "verified": verified}
+
+    def close(self, ctx: Any, target: str | int) -> dict[str, Any]:
+        """0.7.0: close a window of an allowlisted application politely (like clicking X). Never force-kills: if
+        the application asks to save, the dialog is reported and left to the owner."""
+        win = self.find_window(target)
+        self._controllable(win)
+        self._check(ctx, "close", f"close:{win.handle}", consequential=True)
+        dialogs_before = len(self._call(self.backend.dialogs))
+        self._act("close", win.title, self.backend.close_window, win.handle)
+        gone = self._wait(ctx, lambda ws: True if all(w.handle != win.handle for w in ws) else None,
+                          min(10.0, self.launch_wait_s))
+        dialogs = self._call(self.backend.dialogs)
+        asked = len(dialogs) > dialogs_before
+        self._log(ctx, "close", win.title, "ok" if gone else ("asked" if asked else "unverified"), bool(gone))
+        return {"window": win.title, "closed": bool(gone),
+                "dialog": dialogs[-1] if asked else None,
+                "note": None if gone else ("the application asks a question (e.g. save changes?) - "
+                                           "answer it yourself or tell me which button" if asked else
+                                           "the window is still open")}
+
+    def discover_apps(self, *, env: dict[str, str] | None = None, winreg: Any = None,
+                      run_powershell: Any = None) -> list[dict[str, Any]]:
+        """0.7.0: suggestions from the Start Menu, App Paths and Store apps (owner adds them; agents cannot)."""
+        from . import discovery
+
+        if winreg is None and sys.platform == "win32":  # pragma: no cover - Windows
+            import winreg as _winreg
+
+            winreg = _winreg
+        if run_powershell is None and sys.platform == "win32":  # pragma: no cover - Windows
+            run_powershell = _powershell_json
+        if env is None and sys.platform != "win32" and winreg is None and run_powershell is None:
+            return []
+        known = {a["id"] for a in self.apps()}
+        known_paths = {str(p).lower() for a in self.apps() for p in [a.get("path")] if p}
+        found = discovery.discover(env=env, winreg=winreg, run_powershell=run_powershell)
+        for app in found:
+            app["already_added"] = app["suggested_id"] in known or (app.get("path") or "").lower() in known_paths
+        return found
 
     def set_state(self, ctx: Any, target: str | int, state: str) -> dict[str, Any]:
         win = self.find_window(target)
@@ -573,3 +624,12 @@ class ComputerControl:
         verified = self._call(self.backend.clipboard_get) == text
         self._log(ctx, "clipboard_write", f"{len(text)} chars", "ok" if verified else "unverified", verified)
         return {"characters": len(text), "verified": verified}
+
+
+def _powershell_json(command: str) -> Any:  # pragma: no cover - Windows
+    import json as _json
+
+    done = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", command],
+                          capture_output=True, text=True, timeout=30, check=False,
+                          creationflags=0x08000000)
+    return _json.loads(done.stdout or "null")
