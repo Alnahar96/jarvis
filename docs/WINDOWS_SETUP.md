@@ -1,4 +1,4 @@
-# Windows setup (0.6.1)
+# Windows setup (0.7.0)
 
 Built and tested in a Linux workspace. **Not yet run on Windows**: the PowerShell scripts, the Windows desktop
 backend, the STOP overlay, Windows OCR, the Edge channel, Job Object limits, process-tree kills and - new in 0.6 - the
@@ -67,6 +67,9 @@ and never repeats a finished change; anything it cannot check needs your approva
 | Tray icon + hotkeys (0.6) | `install.ps1 -Tray` (hotkeys need nothing); `JARVIS_TRAY`, `JARVIS_HOTKEYS` in `.env`, restart | System dialog -> Desktop; W-20, W-21 |
 | Running project tests | off by default; `JARVIS_CODE_EXECUTION=trusted_only` and mark the folder "trusted code" in Files. NOT isolated | approval card says so |
 
+| Connected services (0.7) | nothing to install; set each service up in **Integrations** ([INTEGRATIONS.md](INTEGRATIONS.md)). Secrets go to the Windows Credential Manager | MAN-30, MAN-31 |
+| MCP servers / plugins (0.7) | Node.js for `npx`-based servers (`winget install OpenJS.NodeJS.LTS`); Python plugins use JARVIS's own Python. **Third-party code: install only what you trust** ([EXTENSIONS.md](EXTENSIONS.md)) | MAN-32 |
+
 Folder access: nothing is readable until you add a folder (**Files → Add folder**). JARVIS refuses drive roots,
 `C:\Windows`, `Program Files`, your whole profile and AppData (except `AppData\Local\Temp`).
 
@@ -75,7 +78,13 @@ Run `.\doctor.ps1` first. It lists every problem it finds, `-Repair` shows exact
 modified until you add `-Apply`), and `-Export` writes a sanitized zip you can send or open in VS Code. Details:
 [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
-## 4. Upgrading from 0.1 ... 0.5.1
+## 4. Upgrading
+From 0.6.x to 0.7.0: stop JARVIS, back up `data\`, unzip 0.7.0 over a copy of the folder (keep `.env` and `data\`),
+run `install.ps1` again. The database migrates from v7 to v8 automatically (new tables for incoming webhooks and
+workflows; nothing else changes - tested with data written by the real 0.6.0 code). Nothing new is switched on:
+integrations, MCP servers, plugins and workflows start empty.
+
+### From 0.1 ... 0.5.1
 From 0.5.x to 0.6.0 nothing migrates (schema stays v7): stop JARVIS, back up `data\`, unzip 0.6.0 over a copy of the
 folder (keep `.env` and `data\`), run `install.ps1` again (with `-Voice -HandsFree` if you want voice). Your mode
 starts as Light (`JARVIS_PROFILE=standard` becomes Hybrid). From older versions: unzip over a copy of the old folder (keep `.env` and `data\`), run `install.ps1`
@@ -95,7 +104,7 @@ Notepad, menus, typing Arabic/German text, minimize/restore, clipboard (restored
 OCR, the STOP overlay, code execution (off by default; trusted-only with a Job Object), the Edge browser and the
 light-mode performance on this computer, and (0.6) the hardware profile, monitors and DPI, Windows voices, a global
 hotkey, the tray icon and the wake word's cost on your CPU. It writes `data\windows-acceptance-*.md`. The manual checks
-MAN-01 ... MAN-28 are listed in [ACCEPTANCE.md](ACCEPTANCE.md).
+MAN-01 ... MAN-33 are listed in [ACCEPTANCE.md](ACCEPTANCE.md).
 
 ## 6. Continuous integration on GitHub (first real Windows run)
 Push the repository to a GitHub repository (private is fine). `.github/workflows/ci.yml` then runs on

@@ -1,4 +1,4 @@
-# Permissions: scopes, per-tool rules, agents and tools (0.6.0)
+# Permissions: scopes, per-tool rules, agents and tools (0.7.0)
 
 Every tool call passes the same server-side checks, in this order (`app/policy.py`):
 
@@ -33,6 +33,9 @@ actions **of one task** at once (each still bound to its own arguments).
 | CODE_EXECUTION | ask | off/ask | test commands - 0.5: additionally **off globally by default** (`JARVIS_CODE_EXECUTION=off`); with `trusted_only` only for folders marked *trusted code*; not isolated |
 | NETWORK_ACCESS | allow | off/ask/allow | search service, public pages, downloads |
 | EXTERNAL_DATA_TRANSFER | ask | off/ask | screenshots/clipboard/screen text to a cloud model |
+| INTEGRATION_READ (0.7) | ask | off/ask/allow | read from connected services the owner switched on |
+| INTEGRATION_WRITE (0.7) | ask | off/ask | send/create/change/delete in connected services - always with a preview |
+| EXTERNAL_TOOLS (0.7) | ask | off/ask/allow | tools of approved MCP servers and plugins (each call also asks unless the owner exempted that tool) |
 
 Document text reaches a cloud model only for folders you marked **"cloud AI may read"** (per folder, default off);
 otherwise tools return metadata with `content_withheld`. Credentials found in any tool output are redacted before a
@@ -174,3 +177,22 @@ Brw = browser, Sys = system.
   uncertain desktop action) always asks, even if the tool normally runs directly; the card says "May already have
   happened before an interruption".
 - A call the owner rejected is never proposed into execution again in the same run, also after a resume.
+
+
+## 0.7.0 additions
+- **Tools:** `list_integrations` (allow), `integration_read` (scope INTEGRATION_READ; guard: read actions only;
+  Private mode refused before asking), `integration_write` (CONFIRM with the exact preview; scope INTEGRATION_WRITE),
+  `list_external_tools` (allow; descriptions untrusted), `external_tool` (ALLOW_WITH_INTENT + scope EXTERNAL_TOOLS +
+  guard: approved and unchanged tool, confirmation unless exempted, Private mode refused), `list_workflows`,
+  `workflow_status` (allow), `create_workflow` (CONFIRM with the full definition), `start_workflow`
+  (ALLOW_WITH_INTENT; refused inside workflows), `cancel_workflow_run`, `close_window` (CONFIRM, DESKTOP_CONTROL),
+  `desktop_sequence` (CONFIRM; needs every scope of its steps; a step tool set to *off* blocks it),
+  `edit_document` (CONFIRM with diff, FILE_WRITE).
+- **Agents:** personal assistant: integrations (read/write), extensions, workflows; developer: integrations,
+  extensions; research: integration reads; file intelligence: integration reads, `edit_document`; computer
+  control: `close_window`, `desktop_sequence`.
+- **Owner-only (dashboard/API, never an agent):** connecting services and saving secrets, creating webhook
+  addresses, adding MCP servers, installing/activating plugins, approving MCP tools, app discovery and the app
+  allowlist.
+- **Workflows:** every task passes `policy.evaluate`; tasks that use data from earlier tasks or triggers always wait
+  for approval.

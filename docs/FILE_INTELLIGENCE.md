@@ -70,3 +70,17 @@ secrets — values never echoed), `documentation_gaps` (README/LICENSE, docstrin
 
 Every write re-validates the path immediately before touching the disk, creates files exclusively (`open(..., "xb")`)
 and replaces atomically, so a link planted after the check is not followed.
+
+## 0.7.0: editing documents (`edit_document`)
+- Exact find/replace edits (up to 50, optional count) in text, Markdown, CSV/TSV, JSON/YAML/XML/HTML and source
+  code, and in Word `.docx` paragraphs and table cells.
+- Always a confirmation with a preview: a unified diff (text) or before/after paragraphs (Word).
+- Originals are kept: text files are overwritten only after a backup copy (restore with *Undo*), or written with
+  `save_as` to a new file; Word files are always written to a new file (`<name> (edited).docx`).
+- If the file changed between the preview and the approval, nothing is written (`document_changed_since_preview`).
+- Only authorized folders with write access; executables and other formats are refused. PDF, XLSX and PPTX remain
+  read-only (generate a new document instead).
+- Unchanged since 0.3/0.4 and still covered by their tests: PDF/DOCX/XLSX/PPTX/TXT/CSV/Markdown/images/code
+  extraction, local OCR (Tesseract), comparison, summaries, hybrid semantic search with page/section references,
+  incremental indexing (size/mtime + SHA-256) and resource limits (file count, size, extraction in a memory-limited
+  child process).

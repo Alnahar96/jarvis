@@ -1,4 +1,4 @@
-# Feature implementation matrix - v0.6.1 (2026-12-12)
+# Feature implementation matrix - v0.7.0 (2026-12-13)
 
 Classification (spec §61): **Real** = verified with real execution · **Partial** = implemented and partially
 verified · **Sim** = verified using simulation · **Cred** = requires external credentials · **Win** = requires
@@ -110,3 +110,68 @@ releases is in [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md).
 | Guided repair with previews (nothing changes before `--apply`; process stops always ask) | Real (Linux) | repairs applied to a temporary copy in tests; `doctor.ps1` itself untested (no PowerShell here) |
 | Crash reports (process, thread, HTTP) with redaction | Real | real HTTP 500 and a real thread crash in a child process |
 | Export package for VS Code | Real | redaction verified with planted secrets |
+
+
+## 0.7.0 - Integration architecture
+| Feature | Status | Evidence / what is missing |
+|---|---|---|
+| Connector interface (typed actions, kinds, previews, config validation) | Real | `test_v7_integrations`, `test_every_action_that_is_not_a_read_has_a_preview` |
+| HTTP client: allowlist, redirects, retries (safe requests only), Retry-After, rate limits, timeouts, size cap, errors without secrets | Real (against imitations) | `test_v7_integrations::test_client_*`, `test_retries_*`, `test_error_details_*` |
+| OAuth 2.0 authorization code + PKCE, refresh, refused refresh | Sim | imitated token endpoints; real provider consent MAN-30 |
+| API keys / tokens / basic auth | Sim | per connector tests |
+| Secure credential storage | Partial · Win | memory backend tested; Windows Credential Manager code untested (MAN-31); keyring unavailable here |
+| Health checks | Sim | `test_health_reports_honest_errors`, connector health in tests |
+| Inbound webhooks (token, HMAC, size, rate, loopback) | Real | real HTTP endpoint in `test_inbound_webhook_endpoint*` |
+| MCP client (stdio, Streamable HTTP) | Real (Linux) · Win | official SDK 2.3.0 server: `test_interoperates_*` (needs `JARVIS_TEST_MCP_PYTHON`) |
+| Configurable MCP servers, tool review, change detection | Real (Linux) | `test_v7_mcp` |
+| Plugin discovery, install, activate, deactivate, remove, upgrade, tamper check | Real (Linux) · Win | `test_plugin_*`, `test_a_modified_plugin*` |
+| Explicit permissions for every plugin/integration; no bypass of the core policy | Real | `test_external_tools_go_through_*`, `test_reads_and_writes_go_through_*` |
+| Network sandbox for extensions in Private mode | Real (Linux) · None (Windows) | `test_network_sandbox_blocks_even_this_computer`; Windows: extensions do not run in Private mode |
+
+## 0.7.0 - External integrations (all: implemented, tested against imitations, **not live-verified**)
+| Connector | Status | Evidence / what is missing |
+|---|---|---|
+| Gmail (search, read, draft, send) | Sim · Cred | `test_gmail_search_read_and_send`; MAN-30 |
+| Google Calendar (list, create, delete) | Sim · Cred | `test_google_calendar_create_and_delete` |
+| Google Drive (search, read/export, create) | Sim · Cred | `test_google_drive_*` |
+| Outlook mail + calendar | Sim · Cred | `test_outlook_mail_and_calendar` |
+| Teams (chats, channels, post) | Sim · Cred | `test_teams_*`; work/school account needed |
+| OneDrive (search, read, create, download redirect) | Sim · Cred | `test_onedrive_*` |
+| GitHub (repo, issues, files, create issue, comment) | Sim · Cred | `test_github_*`; live public read attempted, refused by the build machine's proxy |
+| n8n (workflows, executions, webhook trigger) | Sim | `test_n8n_*` |
+| Generic REST APIs | Sim | `test_rest_api_*` |
+| Webhooks out (HMAC) | Sim | `test_outbound_webhook_is_signed` |
+| SAP OData v2/v4 (generic, CSRF) | Sim · Cred | `test_sap_odata_*` |
+| Power Automate flows, Dataverse | Sim · Cred | `test_power_automate_*`, `test_dataverse_*` |
+
+## 0.7.0 - Desktop and documents
+| Feature | Status | Evidence / what is missing |
+|---|---|---|
+| Windows app discovery (Start Menu .lnk, App Paths, Store apps) | Sim · Win | built `.lnk` files, recorded registry/PowerShell answers; MAN-33 |
+| Open (existing), close (new), switch (existing) applications | Sim · Win | `test_close_window_*`; Windows `WM_CLOSE` untested |
+| Keyboard/mouse with permissions, accessibility first | unchanged (0.3) · Win | earlier tests |
+| Browser automation with restricted permissions | unchanged (0.3) | earlier tests (Playwright, real on Linux) |
+| Multi-step desktop sequences with preview, STOP | Sim · Win | `test_sequence_*`, chat -> approval -> sequence end to end |
+| Document formats, OCR, comparison, summaries, semantic search, references, incremental index, limits | unchanged (0.3/0.4) | earlier tests |
+| Edit documents in authorized folders with diff preview, originals kept | Real | `test_text_edit_*`, `test_word_documents_*`, `test_edits_stay_inside_*` |
+
+## 0.7.0 - Workflow engine
+| Feature | Status | Evidence / what is missing |
+|---|---|---|
+| Structured tasks, dependencies (validated DAG) | Real | `test_definitions_are_validated` |
+| Sequential and parallel execution bounded by mode | Real | `test_sequential_and_parallel_*`, `test_parallel_tasks_are_bounded_*` |
+| Persistent queue, cancellation, recovery after restart | Real | `test_restart_resumes_*`, `test_cancel_and_stop_end_runs` |
+| Schedules (once, interval, daily, weekly, local time + DST), webhook and folder triggers | Real | `test_schedules_*`, `test_scheduled_workflow_fires_when_due`, `test_webhook_trigger_*`, `test_folder_trigger_*` |
+| Logs, progress, history | Real | run/log assertions; dashboard in `ui_check` |
+| Approval for sensitive actions; untrusted data from steps/triggers | Real | `test_sensitive_tasks_*`, `test_data_from_earlier_steps_*`, `test_injected_instructions_in_a_webhook*` |
+| Loop prevention | Real | `test_one_active_run_*`, `test_workflow_tools_refuse_*` |
+| Time, token, cost, task budgets | Real (cost only with usage records) | `test_time_token_and_task_budgets` |
+| Agent tasks | Real (offline test model) | `test_end_to_end_agent_task_through_the_real_orchestrator`; real model MAN-15 |
+
+## 0.7.0 - Modes, testing, delivery
+| Feature | Status | Evidence / what is missing |
+|---|---|---|
+| Private mode: zero egress for integrations, MCP, plugins, workflows | Real (Linux) · Win | `test_private_mode_blocks_integrations_mcp_and_workflows_together` |
+| Resource management with many integrations/agents | Real | slots follow `parallel_capacity()`; `test_resource_pressure_reduces_*`, `test_parallel_integration_calls_*` |
+| Upgrade from v0.6.0 | Real (Linux) | `test_v7_upgrade` runs the tagged v0.6.0 code |
+| Fresh installation | Real (Linux clean clone) · Win | TEST_REPORT |

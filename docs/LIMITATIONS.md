@@ -1,4 +1,4 @@
-# Known limitations and outstanding blockers (0.6.0)
+# Known limitations and outstanding blockers (0.7.0)
 
 ## Outstanding blockers (need the owner)
 1. **Not run on Windows.** Built and tested on Linux (Python 3.12.3). The PowerShell scripts were **not executed**
@@ -14,6 +14,46 @@
 5. **Multilingual embedding model not verified.** Hugging Face is blocked here (HTTP 403). Measured baselines show
    that without the model JARVIS has no cross-language retrieval except AI-written query translations
    (docs/EMBEDDINGS.md, MAN-19).
+
+6. **No connector verified with a real account** (0.7.0). All 13 connectors were tested against local imitations
+   of their APIs. Real OAuth consent screens, scopes, tenant policies, rate limits and API changes are untested
+   (MAN-30). A free, unauthenticated GitHub check exists (`JARVIS_LIVE_TESTS=1 pytest tests/test_live_integrations.py`)
+   but could not run here: the build machine's network proxy answers for api.github.com itself.
+
+## 0.7.0: integrations, extensions, workflows, desktop, documents
+- **Windows Credential Manager** storage (ctypes `CredWriteW`/`CredReadW`, split above 2.5 KB) never ran (MAN-31).
+  On this Linux machine no `keyring` backend exists, so secrets were held in memory in all tests.
+- **OAuth on a real machine**: the redirect `http://127.0.0.1:<port>/oauth/callback` (Google) and
+  `http://localhost:<port>/oauth/callback` (Microsoft) work only while JARVIS listens on that port; browsers may
+  warn about `localhost` HTTP. Google "testing" apps expire refresh tokens after 7 days (Google policy).
+- **Microsoft Teams** chats/channels need a work or school account and often admin consent; personal Microsoft
+  accounts have very limited Teams API access.
+- **Connector depth**: Gmail sends plain-text mails without attachments; Drive/OneDrive read text files only (up to
+  2 MB) and create new text files only (never overwrite); SAP is a generic OData client (no typed SAP business APIs);
+  Power Platform = HTTP-triggered flows + Dataverse rows (no connectors, no environments API).
+- **Idempotency**: most services ignore `Idempotency-Key`; JARVIS therefore never repeats a write automatically. If a
+  write's outcome is unknown (timeout, 5xx), it reports "outcome unknown" instead of guessing.
+- **MCP**: tools only (no resources, prompts, sampling, elicitation). Popular community servers were not tried.
+  Windows process handling (`.cmd` launchers like `npx`, `taskkill /T`) is untested (MAN-32).
+- **Extensions run with the user's rights.** JARVIS controls what it passes to them and what it does with their
+  answers, not what a malicious program does by itself. The network sandbox exists only on Linux; on Windows, MCP
+  servers and plugins simply do not run in Private mode.
+- **Process lifetime**: MCP servers are not tied to JARVIS by a kill-on-exit mechanism; if JARVIS crashes they end
+  when their input closes (tested on Linux). A Windows Job Object would be stricter (not implemented).
+- **Workflows**: the engine checks schedules every second and folders every 30 s while JARVIS runs; runs missed
+  while JARVIS was off are not caught up (the next time is computed from "now"). Agent tasks need a working model
+  provider; with the offline test model they only understand fixed commands. Long-running schedules over days were
+  not observed.
+- **Desktop**: app discovery, closing windows and sequences ran only against the simulated desktop and built
+  shortcut files; Store app windows are hosted by `ApplicationFrameHost.exe`, so keyboard input into Store apps is
+  refused unless the owner names the process (MAN-33).
+- **Documents**: `edit_document` changes exact text only; Word edits keep the first run's formatting of a changed
+  paragraph (mixed formatting inside one paragraph is flattened); PDF, XLSX and PPTX are read-only (generate a new
+  document instead).
+- **Memory**: idle RSS in Light mode rose from 61.6 MB to 67.4 MB (new modules); still far below the 150 MB target.
+- **Known 0.5 quirk found during 0.7.0**: the isolated worker (0.5) uses `PR_SET_PDEATHSIG`, which Linux sends when
+  the creating *thread* ends; the worker may therefore be restarted more often than necessary. Correctness is
+  unaffected (it restarts on demand); not changed in 0.7.0. Not relevant on Windows.
 
 ## 0.6.0: modes, voice, screen, desktop
 - **Windows paths never executed**: hardware probes (registry, `GetSystemPowerStatus`, `powercfg`,

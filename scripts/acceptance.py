@@ -230,6 +230,33 @@ CRITERIA: list[tuple[str, str, str, list[str]]] = [
               "GPU/driver, microphones/speakers, microphone privacy, policies), repair plan previews every change and "
               "changes nothing until applied, process stops always ask, crash reports and export are redacted",
      "real checks on Linux; Windows probes against canned outputs", ["test_v61_doctor::"]),
+    # ---------------------------------------------------------------- 0.7.0
+    ("AC-61", "Integration layer: host allowlist, checked redirects, retries only for safe requests, Retry-After, "
+              "rate limits, timeouts, size caps, structured errors without secrets, OAuth 2.0 with PKCE and single-use "
+              "state, secrets in the OS credential store, inbound webhooks (token, HMAC, size, rate)",
+     "unit + integration against local imitations", ["test_v7_integrations::"]),
+    ("AC-62", "Connectors Gmail, Google Calendar, Drive, Outlook, Teams, OneDrive, GitHub, n8n, REST, webhooks, SAP "
+              "OData, Power Automate, Dataverse build the documented requests; every non-read action has a preview",
+     "MOCKED: local imitations of each API (no real account used)", ["test_v7_connectors::"]),
+    ("AC-63", "Integration tools under the permission system: reads and writes separated, writes always confirmed "
+              "with the exact preview, results untrusted, Private mode refused before asking, API never returns "
+              "secrets, OAuth callback is the only cross-site exception, feature switch",
+     "automated", ["test_v7_integration_tools::"]),
+    ("AC-64", "MCP client and plugins: protocol, tool review with change detection, schema check, minimal "
+              "environment, no shells, timeout/crash/STOP kill the server, Private mode stops servers, network "
+              "sandbox (Linux), plugin install/activate/deactivate/remove, tamper and archive-escape protection",
+     "real child processes; interop with the official MCP SDK when JARVIS_TEST_MCP_PYTHON is set", ["test_v7_mcp::"]),
+    ("AC-65", "Workflow engine: dependencies, sequential + parallel bounded by mode, approvals, untrusted data from "
+              "earlier steps/triggers, retries only for reads, restart recovery, cancel/STOP, time/token/task "
+              "budgets, loop protection, schedules (local time, DST), webhook and folder triggers, agent tasks",
+     "automated incl. one end-to-end agent run through the real orchestrator", ["test_v7_workflows::"]),
+    ("AC-66", "Desktop: app discovery (Start Menu .lnk, App Paths, Store apps), polite close, multi-step sequences "
+              "approved once and stopped by STOP; documents: find/replace edits with diff preview, originals kept",
+     "simulated desktop + built shortcut files; real documents", ["test_v7_desktop_documents::"]),
+    ("AC-67", "Security across features: Private mode for integrations + MCP + workflows at once, injected webhook "
+              "instructions cannot send, secrets absent from exports, API needs the owner's session, capacity "
+              "limits under concurrent calls; upgrade from v0.6.0 data without loss",
+     "automated; upgrade uses the real v0.6.0 code from the git tag", ["test_v7_security::", "test_v7_upgrade::"]),
 ]
 
 MANUAL = [
@@ -270,6 +297,14 @@ MANUAL = [
     ("MAN-28", "Tray icon, Ctrl+Alt+J / Ctrl+Alt+M / Ctrl+Alt+End, quick window as a small app window"),
     ("MAN-29", "doctor.ps1 on the laptop: compare GPU/driver, microphones, speakers with Device Manager; doctor.ps1"
                " -Export and send the zip"),
+    ("MAN-30", "Each connector with your own account (docs/INTEGRATIONS.md): Google OAuth client, Entra ID app, "
+               "GitHub token, local n8n - 'Test connection', one read, one write with the preview"),
+    ("MAN-31", "Windows Credential Manager: save a connector secret, restart JARVIS, secret still there; it appears "
+               "under Windows Credentials as jarvis:<service>:<kind>"),
+    ("MAN-32", "An MCP server on Windows (e.g. npx @modelcontextprotocol/server-filesystem) and a plugin zip: "
+               "review tools, call one, STOP during a call, Private mode stops it"),
+    ("MAN-33", "Desktop on Windows: 'Discover apps' lists Start Menu/Store apps; close Notepad with unsaved text "
+               "(dialog reported); a desktop sequence in Notepad stopped with STOP"),
 ]
 
 
@@ -305,7 +340,7 @@ def main() -> int:
                           encoding="utf-8", errors="replace", check=False)
     demo_ok = demo.returncode == 0
 
-    print("\nMilestones 0.2 + 0.3 + 0.4 + 0.5 + 0.5.1 + 0.6.0 + 0.6.1 acceptance checklist")
+    print("\nMilestones 0.2 + 0.3 + 0.4 + 0.5 + 0.5.1 + 0.6.0 + 0.6.1 + 0.7.0 acceptance checklist")
     print("=" * 78)
     failed = 0
     for cid, description, kind, selectors in CRITERIA:

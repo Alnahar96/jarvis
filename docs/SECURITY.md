@@ -1,4 +1,4 @@
-# Security and privacy (0.6.0)
+# Security and privacy (0.7.0)
 
 ## Principles
 1. **The server decides.** Models propose tool calls; `policy.evaluate` and the tools enforce scopes, approvals,
@@ -123,3 +123,22 @@ Residual risks added in 0.6.0:
 - Screen exclusions depend on the window list (title/process) and OCR redaction on what OCR can read; an app that
   draws sensitive data inside another window is not recognized.
 - The wake word may trigger on similar-sounding speech; it only opens listening, it does not run anything by itself.
+
+
+## 0.7.0
+- **Connected services:** off until the owner sets each one up; per-connector host allowlist, redirects checked and
+  credentials never forwarded to another host, plain HTTP only to this computer, size caps; secrets in the OS
+  credential store (no plain-file fallback), registered for redaction everywhere; writes always confirmed with the
+  exact preview; results untrusted; writes never retried automatically; Private mode refuses them before asking.
+- **OAuth:** PKCE (S256), single-use state valid 10 minutes; `/oauth/callback` is the only cross-site exception and
+  only for GET; it can only complete a flow the owner started.
+- **Inbound webhooks:** loopback only (Host and client checks as for every route), random token in the path
+  (stored as SHA-256), optional HMAC, 256 KB, 120 calls/minute; unknown hook and wrong token give the same answer.
+- **MCP servers and plugins:** off by default, owner-only configuration, no shells, minimal environment, tool review
+  with change detection, argument schema check, confirmation per call by default, untrusted results, STOP kills,
+  Private mode stops (sandbox on Linux only), plugin hashes checked at every start, archive extraction refuses
+  links and path escapes. Residual risk (documented in the dashboard): an extension runs with the user's rights.
+- **Workflows:** same policy as chat for every task; data from earlier steps/triggers always needs approval;
+  interrupted external writes are never repeated automatically; approvals expire; loop protection and budgets.
+- **Documents:** edits only inside authorized writable folders, diff preview, original kept (backup + undo or new
+  file), refused if the file changed after the preview.

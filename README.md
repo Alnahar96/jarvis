@@ -1,4 +1,4 @@
-# JARVIS - personal desktop assistant (release 0.6.1)
+# JARVIS - personal desktop assistant (release 0.7.0)
 
 A local-first assistant built incrementally from `JARVIS_Engineering_Blueprint.md`. Runs on `127.0.0.1` with a web
 dashboard in **English, German and Arabic (RTL)**. One Python process, SQLite, no Docker, no GPU needed; the default
@@ -13,7 +13,9 @@ and [docs/AUDIT_RESPONSE.md](docs/AUDIT_RESPONSE.md). 0.5.1 corrects four findin
 [docs/REVIEW_0_5_1.md](docs/REVIEW_0_5_1.md). **0.6.0** is the first checkpoint of the master specification:
 operating modes, hardware detection, hands-free voice, screen awareness, tray/hotkeys/quick window and resource
 management - what is verified, simulated or untested per feature: [docs/FEATURE_MATRIX.md](docs/FEATURE_MATRIX.md).
-Next step: real Windows testing.
+**0.7.0** adds connected services, MCP servers and plugins, a workflow engine, more desktop control and document
+editing - every connector is **tested against imitations only, none live with a real account**; see
+[docs/INTEGRATIONS.md](docs/INTEGRATIONS.md). Next step: real Windows testing (nothing has run on Windows yet).
 
 - **Operating modes** (0.6): Eco, Light, Hybrid, Power, **Private** (nothing leaves the computer - enforced at every
   outbound call) and Auto, plus custom profiles; modes never change permissions. Hardware detection with source and
@@ -26,6 +28,18 @@ Next step: real Windows testing.
   owner-started screen watch; password managers, apps you exclude and regions you mark are blacked out before
   anything reads them.
 - **Desktop** (0.6): tray icon, Ctrl+Alt+J quick window, Ctrl+Alt+M mute, Ctrl+Alt+End STOP (Windows, untested).
+- **Integrations** (0.7): Gmail, Google Calendar, Drive, Outlook, Teams, OneDrive, GitHub, n8n, any REST API,
+  webhooks in and out, SAP OData, Power Automate, Dataverse. Off until you set each one up; secrets in the Windows
+  Credential Manager; reading asks first by default, sending/creating/deleting always shows a preview and asks.
+  Not yet verified with real accounts. [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)
+- **MCP servers and plugins** (0.7): tools of programs you add are reviewed one by one, each use asks by default,
+  answers are treated as untrusted; STOP and Private mode stop them. They run with your user rights - install only
+  what you trust. [docs/EXTENSIONS.md](docs/EXTENSIONS.md)
+- **Workflows** (0.7): tasks in order or in parallel, run by hand, on a schedule, from a webhook or when files
+  arrive; approvals, budgets, recovery after a restart. [docs/WORKFLOWS.md](docs/WORKFLOWS.md)
+- **Desktop and documents** (0.7): app suggestions from the Start Menu and Store, closing windows politely,
+  multi-step desktop sequences approved once; editing documents (text, Markdown, CSV, code, Word) with a diff
+  preview, originals kept.
 - **Doctor** (0.6.1): `.\doctor.ps1` checks the installation (packages, drivers, microphones, ports, database, ...),
   `-Repair` previews every fix before applying it, `-Export` writes a sanitized debug package for VS Code; unhandled
   errors leave redacted crash reports in `data\crash`. [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)

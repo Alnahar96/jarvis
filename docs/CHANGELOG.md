@@ -1,5 +1,53 @@
 # Changelog
 
+## 0.7.0 - 2026-12-13 (integrations, extensions, workflows)
+Developed on branch `dev/0.7.0` (the `v0.6.0` and `v0.6.1` tags are unchanged; 0.6.1 is merged in). **Not
+production-ready; nothing has run on Windows yet; no connector has been verified with a real account.**
+
+### Added
+- **Integration layer** (`app/integrations`): connector interface with typed actions (read/write/send/delete) and
+  previews; one HTTP client for all connectors (host allowlist, checked redirects without credential leaks, egress
+  gate, retries with back-off and `Retry-After` for safe requests only, local rate limits, timeouts, size caps,
+  structured errors with secrets removed, STOP cancellation); OAuth 2.0 with PKCE and single-use state; secrets in
+  the Windows Credential Manager / keyring / memory (never a plain file); health checks; inbound webhooks (token,
+  optional HMAC, size and rate limits) - ADR 0027.
+- **Connectors** (tested against imitations of each API, not live): Gmail, Google Calendar, Google Drive, Outlook
+  (mail, calendar), Teams, OneDrive, GitHub, n8n, generic REST APIs, outgoing webhooks, SAP OData v2/v4, Power
+  Automate, Dataverse. Tools `list_integrations`, `integration_read` (scope INTEGRATION_READ, default ask; results
+  untrusted), `integration_write` (always a confirmation with the exact preview; scope INTEGRATION_WRITE off/ask).
+- **MCP client and plugins** (`app/extensions`): stdlib MCP client (stdio, Streamable HTTP; interop-tested against
+  the official SDK 2.3.0), owner-configured servers, tool review with change detection, minimal environment, no
+  shells, schema check, STOP/timeout/crash kill, Private mode stop, Linux network sandbox, plugin discovery,
+  installation (folder/zip, no links or path escapes, hashes), activation, deactivation, removal, upgrade. Tools
+  `list_external_tools`, `external_tool` (scope EXTERNAL_TOOLS) - ADR 0026.
+- **Workflow engine** (`app/workflows`): task graphs (tool, integration, agent, wait, approval) with dependencies,
+  sequential and parallel execution bounded by the mode, persistent queue, cancellation, recovery after restart,
+  schedules (once, interval, daily, weekly in local time), webhook and folder triggers, logs, progress, history,
+  approvals (data from earlier steps or triggers always needs approval), loop protection, time/token/cost/task
+  budgets. Tools `list_workflows`, `workflow_status`, `create_workflow` (always confirmed), `start_workflow`,
+  `cancel_workflow_run`.
+- **Desktop:** app discovery (Start Menu shortcuts via a stdlib `.lnk` reader, App Paths, Store apps); Store apps on
+  the allowlist; `close_window` (polite, never force-quits; reports "save changes?"); `desktop_sequence` (up to 20
+  steps approved once, needs every scope its steps need, stops at an unverified step and on STOP).
+- **Documents:** `edit_document` - exact find/replace for text, Markdown, CSV and code (diff preview, backup and
+  undo or save-as) and Word (always a new file); refuses if the file changed after the preview.
+- **Dashboard:** Integrations, Extensions and Workflows dialogs (EN/DE/AR); Private-mode switches for
+  integrations and external processes.
+- `run_turn(untrusted_input=...)`; resource manager `parallel_capacity()` and listeners; mode listeners.
+- Migration v8 (webhook events, workflows, runs, tasks, log).
+- Tests: 8 new test files (114 automated tests + 1 opt-in live GitHub check), 13 new browser checks, AC-61 ... AC-67, MAN-30 ... MAN-33; upgrade test that
+  runs the released v0.6.0 code from its tag; CI installs the official MCP SDK in a separate venv for interop tests
+  and fetches the full history for the upgrade test.
+
+### Changed
+- `tests/test_v51_operations.py`: the schema check now accepts newer schema versions (`>= 7`) - v8 is the 0.7.0
+  migration; the v6 -> v7 step is still covered.
+- `tests/test_tools.py`: the exact tool list includes the 13 new tools.
+- Light mode idle memory 61.6 -> 67.4 MB (new modules loaded at start), startup unchanged at 0.63 s.
+
+### Not done / not verified
+See [LIMITATIONS.md](LIMITATIONS.md) section 0.7.0.
+
 ## 0.6.1 - 2026-12-12 (Windows diagnostics hotfix)
 Hotfix path for Windows issues (branch `hotfix/0.6.1`, from the immutable `v0.6.0` tag). No new assistant features.
 

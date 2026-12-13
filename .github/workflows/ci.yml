@@ -27,6 +27,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # 0.7.0: the upgrade test runs the v0.6.0 code from its tag
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -58,8 +60,16 @@ jobs:
         shell: powershell
         run: .\.venv\Scripts\python.exe scripts\db_check.py
 
+      - name: Official MCP SDK in its own venv (0.7.0 interoperability tests; not a JARVIS dependency)
+        shell: powershell
+        run: |
+          python -m venv mcp-sdk-venv
+          .\mcp-sdk-venv\Scripts\python.exe -m pip install "mcp>=2,<3"
+
       - name: Test suite (unit, integration, real-process E2E)
         shell: powershell
+        env:
+          JARVIS_TEST_MCP_PYTHON: ${{ github.workspace }}\mcp-sdk-venv\Scripts\python.exe
         run: .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --junitxml=test-results.xml
 
       - name: Automated acceptance criteria
@@ -128,6 +138,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # 0.7.0: the upgrade test runs the v0.6.0 code from its tag
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -137,7 +149,13 @@ jobs:
           .venv/bin/python -m pip install --upgrade pip
           .venv/bin/python -m pip install -e ".[dev,browser]" -c constraints.txt
           .venv/bin/python -m playwright install --with-deps chromium
+      - name: Official MCP SDK in its own venv (0.7.0 interoperability tests)
+        run: |
+          python -m venv mcp-sdk-venv
+          mcp-sdk-venv/bin/python -m pip install "mcp>=2,<3"
       - name: Tests
+        env:
+          JARVIS_TEST_MCP_PYTHON: ${{ github.workspace }}/mcp-sdk-venv/bin/python
         run: .venv/bin/python -m pytest -q -p no:cacheprovider
       - name: Acceptance, database and browser UI checks
         run: |
@@ -151,6 +169,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # 0.7.0: the upgrade test runs the v0.6.0 code from its tag
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

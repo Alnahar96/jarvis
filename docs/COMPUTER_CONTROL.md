@@ -71,3 +71,21 @@ blocked unless `JARVIS_WEB_ALLOW_PRIVATE_HOSTS`, consumer AI sites such as chatg
 Read = BROWSER_READ; fill/click = BROWSER_WRITE (asks); `browser_submit` always asks; password/card/OTP/IBAN fields
 are never filled; submit buttons cannot be clicked through `browser_click`; CAPTCHAs are reported, not solved;
 downloads only through `download_file` (allowed document types, ≤ 50 MB, into an authorized folder).
+
+## 0.7.0 additions
+- **App discovery** (`app/desktop/discovery.py`, dashboard / `GET /api/computer/apps/discover`): suggestions from
+  Start Menu shortcuts (read with a stdlib parser of the Shell Link format), the *App Paths* registry key and Store
+  apps (`Get-StartApps`). Terminals, shells, credential/security tools and uninstallers are never suggested. Nothing
+  is started or added: the owner adds a suggestion to the allowlist. Store apps are started through
+  `explorer.exe shell:AppsFolder\<AppUserModelID>`.
+- **`close_window`** (confirmation, DESKTOP_CONTROL): like clicking X (`WM_CLOSE`) for windows of allowlisted apps;
+  never force-quits; if the app asks "save changes?", JARVIS reports the dialog and leaves it to you.
+- **`desktop_sequence`** (confirmation): up to 20 steps - start, switch, minimize/maximize, press a control or set a
+  field via UI Automation, type, keys, click at coordinates (at most 5), wait, close - shown together and approved
+  once. Each step uses the same engine checks as a single action (allowlist, protected windows, budget,
+  verification). It stops at the first step that cannot be verified and immediately on STOP. It needs every scope
+  its steps need; a step tool set to *off* blocks the whole sequence.
+- **Switching apps** stays `focus_window` (by title fragment or process); workflows can chain desktop tools too, each
+  with its own approval.
+- Verification: simulated desktop (MockDesktop) and shortcut files built to the specification; Windows untested
+  (MAN-33).

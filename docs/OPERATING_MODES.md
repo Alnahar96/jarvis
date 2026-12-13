@@ -1,4 +1,4 @@
-# Operating modes (0.6.0)
+# Operating modes (0.7.0)
 
 JARVIS has six operating modes. A mode decides **how much of the computer JARVIS uses** and, for Private, **what may
 leave the computer**. A mode never changes permissions, approvals, authorized folders or autonomy - those stay
@@ -79,6 +79,17 @@ recognition, cloud screenshot analysis, model downloads and network checks. In P
 Verified here with a socket-level monitor: while a private document is indexed, searched and summarized, and the
 (scripted) model tries every outbound tool, **no connection to anything other than 127.0.0.1 is attempted**
 (`test_v6_private::test_private_workflow_sends_nothing_off_the_computer`).
+
+**0.7.0 additions to Private mode:** connected services (Gmail, Microsoft 365, GitHub, REST APIs, webhooks, SAP,
+Power Platform) are refused before you are even asked - except services on this computer such as a local n8n;
+MCP servers and plugins are not started and running ones are stopped (a local server may run only inside a network
+sandbox, which exists on Linux but not on Windows); workflow tasks that would need the network fail with the same
+reason. Both switches (`integrations`, `external_processes`) can also be turned off on their own in custom profiles.
+Verified by `test_v7_security::test_private_mode_blocks_integrations_mcp_and_workflows_together`.
+
+**Concurrency (0.7.0):** connector calls and parallel workflow tasks may run up to twice the mode's task limit
+(they mostly wait on the network) and only one at a time under resource pressure; the number of running MCP servers
+follows the same limit, idle servers stop after the mode's idle-unload time.
 
 Not covered (documented in the System dialog): programs you start yourself, the browser you use to view the
 dashboard, Windows itself. Entering and leaving Private is the owner's decision only - Auto cannot do it.

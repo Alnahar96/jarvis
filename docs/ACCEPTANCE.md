@@ -162,6 +162,17 @@ Prerequisite: `install.ps1 -Voice -HandsFree` (local Whisper, wake word, eSpeak,
 | MAN-27 | Second monitor (if any). Computer -> *What to capture*: each monitor; then *Active window*. Open your password manager on screen and capture *All screens*. Add a sensitive region over your clock. Start *Watch the screen* "an error appears", then cause an error dialog (e.g. open a missing file in Notepad). Repeat at 125 %/150 % display scaling | correct monitor content; the password manager is black and its text absent; the region is black; the watch ends with "it happened"; window rectangles match at all scalings |
 | MAN-28 | After start, check the notification area; right-click the JARVIS icon; press Ctrl+Alt+J, Ctrl+Alt+M, Ctrl+Alt+End (then **Re-arm** in the dashboard) | menu with modes (current one ticked), mute, STOP; Ctrl+Alt+J opens the small quick window; Ctrl+Alt+M toggles the microphone mute (tooltip says so); Ctrl+Alt+End stops everything; System dialog lists the hotkeys as active or "taken by another program" |
 
+## 0.7.0 manual verification (MAN-30 ... MAN-33)
+Automated criteria AC-61 ... AC-67 are listed by `scripts/acceptance.py`. They use imitations of the services, a
+simulated desktop and real child processes on Linux; these manual checks are the first real ones.
+
+| ID | Steps | Expected |
+|---|---|---|
+| MAN-30 | For each service you use, follow [INTEGRATIONS.md](INTEGRATIONS.md): Integrations -> switch on, settings, secrets, **Connect** (Google/Microsoft), **Test connection**; ask JARVIS for one read ("show my unread mails") and one write ("draft a reply ...") | consent page of the provider; test shows your account; the read asks first (scope default), the write shows recipients/subject/text before anything is sent; report each service as live-verified or the exact error |
+| MAN-31 | Save a GitHub token, restart JARVIS, run *Test connection*; open Windows *Credential Manager -> Windows Credentials* | the token survives the restart; an entry `jarvis:github:token` exists; the dashboard never shows the value |
+| MAN-32 | Extensions -> Add MCP server: program `npx`, arguments `-y`, `@modelcontextprotocol/server-filesystem`, `C:\Users\<you>\Documents\jarvis-test` (network *allowed* for the first download). Switch on, **List tools**, approve `list_directory`. Ask JARVIS to list that folder; during a slow call press STOP; switch to **Private** | the call asks first and shows the arguments; STOP ends the server (Task Manager: no node.exe left); Private stops it and shows "blocked (Private mode)" |
+| MAN-33 | Computer -> apps: `GET /api/computer/apps/discover` or the dashboard list; add one suggestion. Type text into Notepad without saving and ask "close Notepad"; then "open Notepad, type hello and press ctrl+s" and press STOP during it | Start Menu and Store apps appear (no terminals); closing reports the *save changes?* dialog and leaves it to you; the sequence shows all steps once, stops on STOP |
+
 ## Acceptance scenarios in scope of 0.6.0 (spec section 58)
 Format required by the specification. "Simulated" means a stand-in was used; real-world verification needs the
 manual steps.

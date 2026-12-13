@@ -8,13 +8,12 @@
 - `docs/ACCEPTANCE.md` + `scripts/acceptance.py` define the acceptance criteria. ADRs live in `docs/adr/`.
 
 ## Current state
-- Release **0.6.0** (2026-12-11): first checkpoint of the Master Development Specification (traceable backlog:
-  `docs/DEVELOPMENT_ROADMAP.md`; per-feature status: `docs/FEATURE_MATRIX.md`). The 0.5.1 feature freeze was lifted
-  by the owner **for this one checkpoint only** ("v0.6.0 now, then stop"). **The freeze applies again:** no v0.7.0
-  work until the owner has reviewed 0.6.0 and decides. Owner verification pending (MAN-01 ... MAN-28; Windows
-  checks W-01 ... W-22; first Windows CI run). Fix what it reveals first.
-- Out of scope until approved (later spec releases need explicit approval each): smart home, scheduled/background
-  automation, Gmail/Calendar, remote access,
+- Release **0.7.0** (2026-12-13, branch `dev/0.7.0`, tag `v0.7.0`): integrations, MCP servers/plugins, workflow
+  engine, desktop discovery/close/sequences, document editing. Tags `v0.6.0` and `v0.6.1` are immutable; Windows
+  fixes go to `hotfix/0.6.x` first. **Stop at the v0.7.0 checkpoint: no v0.8.0 work until the owner decides**,
+  ideally after real Windows results (MAN-01 ... MAN-33, W-01 ... W-22, first Windows CI run).
+- No connector has been verified with a real account; label them *mocked* until the owner verifies them (MAN-30).
+- Out of scope until approved (later spec releases need explicit approval each): smart home, remote access,
   any shell or arbitrary command execution, credential/password access, automatic purchases/messages/form
   submission, publishing or pushing code.
 - Capability labels in every report: *Verified with real integration* / *Verified through automated simulation* /

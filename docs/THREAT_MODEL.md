@@ -125,3 +125,19 @@ provider budgets/money.
 | A hostile/broken model reply crashes JARVIS or triggers actions | defensive parsers, policy for every call, seeded random tests | `test_v5_model_failures` |
 | A diagnostic report leaks private data | sanitizer for keys, names, paths, e-mail, IP, document names; counts only | `test_v5_diagnostics` |
 | The model claims success it did not achieve | checked outcome from evidence; footer in the reply | `test_v5_outcomes` |
+
+
+## Additional threats in 0.7.0
+| Threat | Control | Test |
+|---|---|---|
+| Prompt injection in e-mails, issues, files, webhook bodies, MCP answers or tool descriptions makes JARVIS act | all such content is marked untrusted; afterwards every action asks; workflow tasks using it always wait for approval | `test_v7_integration_tools`, `test_v7_mcp`, `test_v7_security`, `test_v7_workflows` |
+| A connector leaks its token to another host (redirect, crafted URL) | allowlist per connector, manual redirects, auth headers dropped across hosts, no credentials in URLs | `test_redirects_are_checked*`, `test_client_only_reaches_allowlisted_hosts*` |
+| Duplicate e-mail/issue after a timeout | writes never retried; "outcome unknown" reported | `test_github_*`, `test_retries_only_safe_requests*` |
+| OAuth login CSRF / code injection | PKCE, single-use 10-minute state | `test_oauth_*` |
+| Webhook spoofing / flooding | token + optional HMAC, size and rate limits, loopback only | `test_inbound_webhooks*`, `test_inbound_webhook_endpoint*` |
+| Malicious MCP tool changes its description after approval ("rug pull") | hash of name/description/schema; changed tools blocked until re-approved | `test_a_tool_that_changes_after_approval_is_blocked` |
+| MCP server/plugin reads JARVIS secrets or calls the JARVIS API | minimal environment; API needs the owner's session + CSRF | `test_servers_get_a_minimal_environment*`, `test_extensions_cannot_use_the_jarvis_api*` |
+| Plugin tampering, zip slip, symlinks | hashes checked at start; extraction refuses links and escapes | `test_a_modified_plugin*`, `test_plugin_archives*` |
+| Private mode bypass by an extension | no start/stop on entering Private; only sandboxed (Linux) servers run | `test_private_mode_*` |
+| Workflow loops (webhook -> workflow -> webhook) | one active run per workflow, runs per hour, workflows cannot start workflows, budgets | `test_one_active_run*`, `test_workflow_tools_refuse*` |
+| Accepted risk | a malicious extension acts with the user's OS rights (not contained) | documented, dashboard warning |

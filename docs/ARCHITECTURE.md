@@ -1,4 +1,4 @@
-# Architecture (0.6.0)
+# Architecture (0.7.0)
 
 A local modular monolith: one Python process (FastAPI + uvicorn) bound to `127.0.0.1`, SQLite (WAL) for all state,
 a static ES-module UI, optional helper processes (the isolated document-parsing worker, Tesseract, Playwright/Edge,
@@ -16,7 +16,7 @@ flowchart LR
     ORCH --> AGENTS["agents/<br/>11 agents, tool allow-lists"]
     ORCH --> ENGINE["engine.py<br/>checkpoints · resume · report"]
     ORCH --> POLICY["policy.py + permissions/<br/>scopes · per-tool rules · guards · approvals"]
-    POLICY --> TOOLS["tools/<br/>88 typed tools"]
+    POLICY --> TOOLS["tools/<br/>103 typed tools"]
     TOOLS --> HUB["hub.py ServiceHub"]
     HUB --> FILES["files/<br/>extract · ocr · index (RRF) · embeddings · watcher · analysis · manage · generate"]
     HUB --> DESK["desktop/<br/>engine · windows · mock · system · overlay"]
@@ -25,11 +25,18 @@ flowchart LR
     HUB --> DEV["dev/<br/>sandbox · git · logs"]
     HUB --> RUNS["runs.py<br/>state machine + timeline"]
     HUB --> STOP["permissions/cancel.py<br/>tokens + emergency stop"]
+    HUB --> INT["integrations/ (0.7)<br/>connectors · HTTP client · OAuth · credentials · webhooks"]
+    HUB --> EXT["extensions/ (0.7)<br/>MCP client · server review · plugins"]
+    HUB --> WF["workflows/ (0.7)<br/>task graphs · triggers · approvals · budgets"]
     ORCH --> PROV["providers/<br/>fake · gemini · openai · ollama"]
     ORCH --> MEM["memory/"]
     API --> VOICE["voice/"]
   end
-  FILES --> DB[("SQLite v5")]
+  FILES --> DB[("SQLite v8")]
+  WF --> DB
+  INT -- "HTTPS, per-connector host allowlist, egress gate" --> SVC["Google · Microsoft Graph · GitHub · REST · SAP · Power Platform"]
+  INT -- "Windows Credential Manager / keyring" --> CRED["OS credential store"]
+  EXT -- "stdio / Streamable HTTP, minimal env" --> MCP["MCP server processes and plugins"]
   RUNS --> DB
   PROV -- "HTTPS, budgeted" --> CLOUD["Gemini / OpenAI API"]
   PROV -- "HTTP localhost" --> OLLAMA["Ollama (optional, local)"]
@@ -361,3 +368,35 @@ Windows). Both call `ShellActions`, which uses the same objects as the HTTP API 
 
 Schema unchanged (v7); mode state, base privacy, custom profiles, screen privacy and the microphone mute are stored
 in the existing settings store.
+
+
+## 0.7.0 components
+- **Integrations** (`app/integrations/`): `base.py` (connector interface: typed actions with kind
+  read/write/send/delete and previews), `http.py` (shared client: host allowlist, manual redirects, egress kind
+  `integrations`, retries only for safe requests, `Retry-After`, token-bucket rate limits, timeouts, size caps,
+  error mapping with secret redaction), `oauth.py` (authorization code + PKCE, single-use state, refresh),
+  `credentials.py` (Windows Credential Manager / keyring / memory; redaction registry), `manager.py` (configuration,
+  status, calls with slots that follow the resource manager, audit, inbound webhooks), `generic.py` (REST, outgoing
+  webhooks), `services/` (Google, Microsoft Graph, GitHub, n8n, SAP OData, Power Platform). Tools:
+  `integration_tools.py`. ADR 0027.
+- **Extensions** (`app/extensions/`): `mcp_client.py` (stdio and Streamable HTTP client), `manager.py` (servers,
+  tool review with hashes, processes, Private mode, network sandbox, plugins). Tool: `external_tools.py`. ADR 0026.
+- **Workflows** (`app/workflows/`): `model.py` (validated definitions), `engine.py` (persistent queue in SQLite,
+  scheduler thread, dispatch through `policy.evaluate` and `tools.executor.execute_tool`, recovery),
+  `agent_runner.py` (agent tasks as normal runs on the server's event loop). Tools: `workflow_tools.py`.
+- **Desktop/documents**: `desktop/discovery.py` (Start Menu `.lnk`, App Paths, Store apps), `close_window` and
+  `desktop_sequence` in `tools/desktop_tools.py`, `tools/document_edit_tools.py`.
+- **Cross-cutting**: privacy kinds `integrations` and `external_processes`; scopes INTEGRATION_READ,
+  INTEGRATION_WRITE, EXTERNAL_TOOLS; resource manager `parallel_capacity()` + listeners; mode listeners (Private
+  mode stops MCP servers); STOP hooks `external` and `workflows`; migration v8.
+
+```mermaid
+flowchart LR
+  T["trigger: manual · schedule · webhook · folder"] --> Q[("workflow_runs / workflow_tasks")]
+  Q --> D["dispatcher (tick): ready tasks, parallel limit = min(definition, mode)"]
+  D --> P{"policy.evaluate<br/>+ tainted data?"}
+  P -- "deny" --> F["task failed"]
+  P -- "confirm / tainted" --> A["waiting for the owner"] --> D
+  P -- "allow" --> X["execute_tool (idempotency key wf:run:task)"] --> Q
+  R["restart"] --> REC["recover: reads resume, external writes wait for the owner"] --> Q
+```

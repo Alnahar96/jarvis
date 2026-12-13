@@ -415,9 +415,12 @@ def test_plugin_archives_cannot_escape_or_smuggle_links(tmp_path: Path) -> None:
     bad_entry = make_plugin(tmp_path / "bad", pid="bad-entry", entry="../server.py")
     with pytest.raises(ExternalError):
         m.install_plugin(bad_entry)
-    if hasattr(os, "symlink"):
-        linked = make_plugin(tmp_path / "linked", pid="linked")
+    linked = make_plugin(tmp_path / "linked", pid="linked")
+    try:
         (linked / "secrets").symlink_to(tmp_path)
+    except OSError:  # Windows without the symlink privilege: nothing to test there
+        pass
+    else:
         with pytest.raises(ExternalError):
             m.install_plugin(linked)
     assert m.plugins() == []
@@ -530,13 +533,13 @@ def test_a_server_does_not_outlive_a_crashed_jarvis(tmp_path: Path) -> None:
         "s = McpSession(t); s.initialize(); print(t.pid, flush=True); os._exit(9)\n")
     out = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=30,
                          cwd=str(Path(__file__).resolve().parent.parent), check=False)
+    import psutil
+
     pid = int(out.stdout.strip())
     for _ in range(50):
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
+        if not psutil.pid_exists(pid) or psutil.Process(pid).status() == psutil.STATUS_ZOMBIE:
             break
         time.sleep(0.1)
     else:
-        os.kill(pid, 9)
+        psutil.Process(pid).kill()
         pytest.fail("the MCP server kept running after JARVIS ended")

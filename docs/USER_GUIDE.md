@@ -1,4 +1,4 @@
-# JARVIS user guide (0.6.0)
+# JARVIS user guide (0.7.0)
 
 JARVIS runs on your computer at `http://127.0.0.1:8000` (start it with `start.ps1`). You talk to it in English,
 German or Arabic; the interface language is switched top right (EN / DE / ع). The first start opens the **setup
@@ -125,3 +125,25 @@ Your files, index, screenshots, task checkpoints and reports stay in the JARVIS 
 only what you allowed (folder flag, approved screenshots, shared memories); credentials in tool results are removed
 before anything leaves. In Private mode nothing is sent at all. Hands-free voice never uses cloud speech
 recognition. See [SECURITY.md](SECURITY.md) for details and the remaining limits.
+
+
+## 0.7.0: connected services, extensions, workflows
+
+**Connected services.** Open **Integrations**, switch a service on and follow its card (details per service:
+[INTEGRATIONS.md](INTEGRATIONS.md)). Then ask, for example: *"Show my unread mails from today"*, *"What is in my
+calendar tomorrow?"*, *"List the open issues of octo/hello"*, *"Draft a reply to the last mail from Prof. Lauterbach"*.
+Reading asks first (you can allow it in Permissions); sending, creating and deleting always show exactly what will
+be sent and wait for you. Not yet tested with real accounts - please report what happens.
+
+**Extensions.** **Extensions -> Add MCP server** or **Plugins -> Look for plugins**. Nothing runs until you switch it
+on and approve its tools one by one. Each use asks by default. In Private mode they stop. They are programs written
+by others and run with your rights: install only what you trust ([EXTENSIONS.md](EXTENSIONS.md)).
+
+**Workflows.** **Workflows -> New workflow**: edit the example (tasks, order, trigger, budget) and save; or ask JARVIS
+to propose one ("every weekday at 8 summarise my unread mails") - it is saved only after you approve the definition.
+Runs appear with their progress; steps that change something or use data from mails, pages or webhooks wait for your
+approval in the same dialog ([WORKFLOWS.md](WORKFLOWS.md)).
+
+**Desktop and documents.** *"Close Notepad"* (JARVIS never discards unsaved work: it tells you about the save
+question), *"Open Notepad, type ... and save it"* (one approval for all steps; STOP ends it), *"In plan.md replace
+Monday with Tuesday"* (you see the change as a diff first; the original is kept and can be restored).

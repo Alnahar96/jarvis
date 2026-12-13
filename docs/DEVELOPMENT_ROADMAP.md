@@ -1,7 +1,9 @@
 # Development roadmap and traceable backlog
 
 Source: "JARVIS - Advanced Personal AI Assistant Master Development Specification" (received 2026-12-11).
-Owner decision 2026-12-11: implement **one release checkpoint at a time** - v0.6.0 now, then stop for review. The
+Owner decision 2026-12-11: implement **one release checkpoint at a time** - v0.6.0 now, then stop for review.
+Owner decision 2026-12-12: v0.7.0 (integrations, MCP/plugins, desktop, documents, workflows, Windows diagnostics)
+on a separate branch, v0.6.0 kept immutable, a v0.6.1 hotfix path for Windows; **stop at v0.7.0, no v0.8.0**. The
 feature freeze set after 0.5.1 is lifted for v0.6.0 only; later checkpoints need the owner's go-ahead, ideally based on
 real Windows results.
 
@@ -66,3 +68,25 @@ generation upgrades (0.8); scheduler, workflows (0.9); remote access, backups, u
 Known environment limits for v0.6.0: no Windows, no microphone or speaker, no GPU, no display other than a virtual
 X server, model downloads from Hugging Face blocked. Everything that depends on these is built behind an interface,
 tested with simulated inputs where possible, and listed for manual Windows verification.
+
+
+## v0.7.0 result (2026-12-13)
+| Requirement (owner's v0.7.0 brief) | Status | Evidence |
+|---|---|---|
+| Integration layer: connector interface, REST, webhooks, OAuth 2.0, API keys, secure credential storage | Sim (OAuth/connectors) · Real (webhooks in, HTTP client rules) · Win (Credential Manager) | AC-61, AC-63 |
+| Health checks, retries, rate limits, timeouts, structured errors | Real (against imitations) | `test_v7_integrations` |
+| MCP client, configurable MCP servers | Real (official SDK 2.3.0 interop, stdio + HTTP) · Win | AC-64 |
+| Plugins: discovery, install, activate, deactivate, remove; explicit permissions; no bypass | Real (Linux) · Win | AC-64, AC-67 |
+| Gmail, Calendar, Drive, Outlook, Teams, OneDrive, GitHub, n8n, REST, webhooks, SAP, Power Platform | Sim + Cred (no live account) | AC-62, MAN-30 |
+| Windows app discovery; open/close/switch apps; keyboard/mouse with permissions; accessibility first | Sim · Win | AC-66, MAN-33 |
+| Browser automation with restricted permissions | unchanged from 0.3 (Real with Playwright on Linux) | earlier ACs |
+| Multi-step desktop workflows with previews; STOP | Sim · Win | AC-66 |
+| Documents: formats, OCR, comparison, summarization, semantic search, references, incremental index, limits | unchanged from 0.3/0.4 (Real) | earlier ACs |
+| Create/modify documents only in authorized folders, originals kept, change previews | Real | AC-66 |
+| Workflow engine: planning, dependencies, sequential/parallel, persistent queue, cancel, recovery, schedules, triggers, logs, approvals, loop prevention, budgets, untrusted data | Real (automated) | AC-65 |
+| Windows diagnostics and repair; v0.6.1 hotfix path | Real (Linux) · Win | AC-60 (v0.6.1) |
+| Modes incl. Private for integrations, plugins, MCP; resource management under load | Real (automated) · Win | AC-67 |
+| Fresh install and upgrade from v0.6.0 | Real (Linux) · Win | `test_v7_upgrade`, TEST_REPORT |
+
+Not started: everything after v0.7.0 in this backlog (v0.8.0+). Next decisions should follow the owner's Windows
+results.
