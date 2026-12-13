@@ -239,6 +239,19 @@ def create_app(
 
     hub.extras["shell"] = DesktopShell(settings, hub, services.voice, store, tray_factory=tray_factory,
                                        hotkey_backend=hotkey_backend)
+    # 0.7.0: workflow engine (persistent queue; resumes after a restart; started with the server)
+    loop_ref: dict[str, Any] = {}
+    if settings.feature_workflows:
+        from .workflows.agent_runner import make_agent_runner
+        from .workflows.engine import WorkflowEngine
+
+        hub.workflows = WorkflowEngine(
+            db=db, registry=registry, hub=hub, settings=settings, audit=audit,
+            agent_runner=make_agent_runner(services, loop_ref), capacity=hub.resources.parallel_capacity,
+            hidden_tools=services.orchestrator._hidden_tools, clock=clock)
+        hub.stop.add_hook("workflows", hub.workflows.emergency_stop)
+        if hub.integrations is not None:
+            hub.integrations.hook_listeners.append(hub.workflows.on_webhook)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):  # type: ignore[no-untyped-def]
@@ -250,9 +263,15 @@ def create_app(
         hub.resources.start()
         shell = hub.extras["shell"]
         shell.start(asyncio.get_running_loop())  # 0.6: optional tray + global hotkeys (Windows)
+        loop_ref["loop"] = asyncio.get_running_loop()
+        if hub.workflows is not None:
+            hub.workflows.start_background()
         try:
             yield
         finally:
+            loop_ref.pop("loop", None)
+            if hub.workflows is not None:
+                hub.workflows.shutdown()
             shell.stop()
             hub.resources.stop()
             if watcher is not None:
@@ -738,10 +757,11 @@ def create_app(
     from .api_setup import register_setup_routes
 
     register_setup_routes(app, _services, _rid)
-    from .api_v7 import register_v7_external_routes, register_v7_routes
+    from .api_v7 import register_v7_external_routes, register_v7_routes, register_v7_workflow_routes
 
     register_v7_routes(app, _services, _rid)
     register_v7_external_routes(app, _services)
+    register_v7_workflow_routes(app, _services)
 
     return app
 

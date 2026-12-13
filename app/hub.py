@@ -215,6 +215,8 @@ FEATURE_TOOLS: dict[str, frozenset[str]] = {
                                  "locate_on_screen"}),
     "feature_integrations": frozenset({"list_integrations", "integration_read", "integration_write"}),
     "feature_external_tools": frozenset({"list_external_tools", "external_tool"}),
+    "feature_workflows": frozenset({"list_workflows", "workflow_status", "create_workflow", "start_workflow",
+                                    "cancel_workflow_run"}),
 }
 
 

@@ -215,8 +215,9 @@ _V4_EXTRA = {
 # 0.7.0: connected services. Writing (send/create/delete) always needs the owner's approval with a preview.
 _INTEGRATION_RW = {"list_integrations", "integration_read", "integration_write"}
 _EXTERNAL = {"list_external_tools", "external_tool"}  # MCP servers / plugins the owner approved
+_WORKFLOWS = {"list_workflows", "workflow_status", "create_workflow", "start_workflow", "cancel_workflow_run"}
 _V7_EXTRA = {
-    "personal_assistant": _INTEGRATION_RW | _EXTERNAL,
+    "personal_assistant": _INTEGRATION_RW | _EXTERNAL | _WORKFLOWS,
     "developer": _INTEGRATION_RW | _EXTERNAL,
     "research": {"list_integrations", "integration_read"},
     "file_intelligence": {"list_integrations", "integration_read"},

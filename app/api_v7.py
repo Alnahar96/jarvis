@@ -311,3 +311,112 @@ def register_v7_external_routes(app: FastAPI, services: Any) -> None:
         except ExternalError as exc:
             raise fail(exc) from None
         return {"removed": pid}
+
+
+# ---------------------------------------------------------------------------------------------- workflows
+class WorkflowBody(BaseModel):
+    definition: dict[str, Any]
+    enabled: bool = True
+
+
+class EnabledBody(BaseModel):
+    enabled: bool
+
+
+class DecisionBody(BaseModel):
+    approve: bool
+
+
+class ResolveBody(BaseModel):
+    action: str = Field(pattern=r"^(retry|skip|cancel)$")
+
+
+_WF_STATUS = {"not_found": 404, "invalid_workflow": 422, "already_running": 409, "rate_limited": 429,
+              "disabled": 409, "not_waiting": 409, "invalid_action": 422}
+
+
+def register_v7_workflow_routes(app: FastAPI, services: Any) -> None:
+    from .workflows.engine import WorkflowError
+
+    def engine(request: Request) -> Any:
+        e = getattr(services(request).hub, "workflows", None)
+        if e is None:
+            raise AppError(404, "feature_disabled", detail="JARVIS_FEATURE_WORKFLOWS is off")
+        return e
+
+    def fail(exc: WorkflowError) -> AppError:
+        return AppError(_WF_STATUS.get(exc.code, 400), f"workflow_{exc.code}", detail=exc.detail or None)
+
+    @app.get("/api/workflows")
+    def workflows_list(request: Request) -> dict[str, Any]:
+        e = engine(request)
+        return {"workflows": e.workflows(), "active_runs": e.runs(active_only=True)}
+
+    @app.post("/api/workflows")
+    def workflows_create(payload: WorkflowBody, request: Request) -> dict[str, Any]:
+        try:
+            return engine(request).save(payload.definition, enabled=payload.enabled)
+        except WorkflowError as exc:
+            raise fail(exc) from None
+
+    @app.put("/api/workflows/{wid}")
+    def workflows_update(wid: str, payload: WorkflowBody, request: Request) -> dict[str, Any]:
+        try:
+            return engine(request).save(payload.definition, workflow_id=wid, enabled=payload.enabled)
+        except WorkflowError as exc:
+            raise fail(exc) from None
+
+    @app.put("/api/workflows/{wid}/enabled")
+    def workflows_enable(wid: str, payload: EnabledBody, request: Request) -> dict[str, Any]:
+        try:
+            return engine(request).set_enabled(wid, payload.enabled)
+        except WorkflowError as exc:
+            raise fail(exc) from None
+
+    @app.delete("/api/workflows/{wid}")
+    def workflows_delete(wid: str, request: Request) -> dict[str, Any]:
+        try:
+            engine(request).delete(wid)
+        except WorkflowError as exc:
+            raise fail(exc) from None
+        return {"deleted": wid}
+
+    @app.post("/api/workflows/{wid}/run")
+    def workflows_run(wid: str, request: Request) -> dict[str, Any]:
+        try:
+            run_id = engine(request).start(wid, trigger="manual")
+        except WorkflowError as exc:
+            raise fail(exc) from None
+        return {"run_id": run_id}
+
+    @app.get("/api/workflow-runs")
+    def runs_list(request: Request, limit: int = 30, workflow_id: str | None = None) -> dict[str, Any]:
+        return {"runs": engine(request).runs(workflow_id=workflow_id, limit=max(1, min(limit, 200)))}
+
+    @app.get("/api/workflow-runs/{rid}")
+    def runs_get(rid: str, request: Request) -> dict[str, Any]:
+        try:
+            return engine(request).run(rid)
+        except WorkflowError as exc:
+            raise fail(exc) from None
+
+    @app.post("/api/workflow-runs/{rid}/cancel")
+    def runs_cancel(rid: str, request: Request) -> dict[str, Any]:
+        try:
+            return engine(request).cancel_run(rid)
+        except WorkflowError as exc:
+            raise fail(exc) from None
+
+    @app.post("/api/workflow-runs/{rid}/tasks/{tid}/decision")
+    def runs_decide(rid: str, tid: str, payload: DecisionBody, request: Request) -> dict[str, Any]:
+        try:
+            return engine(request).decide(rid, tid, payload.approve)
+        except WorkflowError as exc:
+            raise fail(exc) from None
+
+    @app.post("/api/workflow-runs/{rid}/tasks/{tid}/resolve")
+    def runs_resolve(rid: str, tid: str, payload: ResolveBody, request: Request) -> dict[str, Any]:
+        try:
+            return engine(request).resolve(rid, tid, payload.action)
+        except WorkflowError as exc:
+            raise fail(exc) from None

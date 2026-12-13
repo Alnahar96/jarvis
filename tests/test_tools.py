@@ -45,7 +45,8 @@ def run(db: Database, cfg: Settings, name: str, raw: dict, clock=None, key=None,
 V4_TOOLS = ["update_plan", "read_menu", "open_menu", "list_dialogs", "reveal_in_explorer"]
 V6_TOOLS = ["list_monitors", "compare_screenshots"]
 V7_TOOLS = ["list_integrations", "integration_read", "integration_write",  # 0.7.0 additions (explicit)
-            "list_external_tools", "external_tool"]
+            "list_external_tools", "external_tool", "list_workflows", "workflow_status", "create_workflow",
+            "start_workflow", "cancel_workflow_run"]
 V3_TOOLS = [
     "analyze_errors", "analyze_project", "analyze_screenshot", "apply_code_change", "ask_documents", "browser_click",
     "browser_fill", "browser_open", "browser_read", "browser_submit", "capture_screen", "compare_documents",

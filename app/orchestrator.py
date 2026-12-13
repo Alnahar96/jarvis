@@ -215,8 +215,11 @@ class Orchestrator:
         reply_language: str | None = None,
         run_id: str | None = None,
         cancel: Any = None,
+        untrusted_input: bool = False,
     ) -> TurnOutcome:
-        """Orchestrator agent: route -> retrieve memories once -> plan -> execute the subtasks (resumable)."""
+        """Orchestrator agent: route -> retrieve memories once -> plan -> execute the subtasks (resumable).
+        untrusted_input (0.7.0): the message contains third-party data (a workflow passing on an e-mail, a page,
+        a webhook body): every action that would otherwise rely on the owner's intent asks first."""
         settings = self.settings
         provider = self.provider
         deadline = time.monotonic() + settings.request_deadline_s
@@ -235,7 +238,7 @@ class Orchestrator:
             reply_language=reply_language, idempotency_key=idempotency_key,
             subtasks=[[agent, task] for agent, task in route.subtasks[: settings.agents_max_delegations]],
             route=route.public(), memory_block=memory_ctx.block if memory_ctx and memory_ctx.block else None,
-            memory_untrusted=bool(memory_ctx and memory_ctx.untrusted),
+            memory_untrusted=bool(memory_ctx and memory_ctx.untrusted) or untrusted_input,
             memories_used=memory_ctx.items if memory_ctx else [],
             history=[{"role": m.role, "content": m.content} for m in history],
         )
