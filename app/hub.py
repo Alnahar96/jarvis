@@ -194,6 +194,10 @@ def build_hub(settings: Settings, db: Database, clock: Clock, *, providers: Any 
     hub.stop.add_hook("desktop", hub.desktop.emergency_release)
     hub.stop.add_hook("browser", hub.browser.emergency_close)
     hub.stop.add_hook("sandbox", hub.sandbox.kill_all)
+    # 0.7.0: MCP servers and plugins (nothing runs until the owner adds, reviews and switches one on)
+    if settings.feature_external_tools:
+        _build_external(hub, settings, db, audit)
+        hub.stop.add_hook("external", hub.external.emergency_stop)
     return hub
 
 
@@ -210,6 +214,7 @@ FEATURE_TOOLS: dict[str, frozenset[str]] = {
     "feature_screen": frozenset({"analyze_screenshot", "capture_screen", "compare_screenshots", "list_monitors",
                                  "locate_on_screen"}),
     "feature_integrations": frozenset({"list_integrations", "integration_read", "integration_write"}),
+    "feature_external_tools": frozenset({"list_external_tools", "external_tool"}),
 }
 
 
@@ -236,6 +241,31 @@ def _build_integrations(hub: ServiceHub, settings: Settings, db: Database, audit
         manager.slots.set_capacity(resources.parallel_capacity())
         resources.listeners.append(lambda: manager.slots.set_capacity(resources.parallel_capacity()))
     hub.integrations = manager
+
+
+def _build_external(hub: ServiceHub, settings: Settings, db: Database, audit: Any) -> None:
+    from .extensions.manager import ExternalTools
+    from .integrations.credentials import CredentialStore, MemoryBackend
+    from .integrations.http import HttpClient
+    from .settings_store import SettingsStore
+
+    credentials = hub.integrations.credentials if hub.integrations is not None else CredentialStore(MemoryBackend())
+
+    def http_client(sid: str, url: str) -> HttpClient:
+        import urllib.parse
+
+        host = urllib.parse.urlsplit(url).hostname or ""
+        return HttpClient(f"mcp-{sid}", allowed_hosts=(host,), guard=hub.privacy, timeout_s=60,
+                          egress_kind="external_processes", max_retries=0)
+
+    resources = getattr(hub, "resources", None)
+    manager = ExternalTools(SettingsStore(db, hub.clock), credentials, guard=hub.privacy,
+                            data_dir=settings.resolved_data_dir, audit=audit, http_client_factory=http_client,
+                            capacity=(resources.parallel_capacity if resources is not None else None))
+    if resources is not None:
+        resources.idle_checks["mcp_servers"] = manager.stop_idle
+    hub.extras.setdefault("mode_listeners", []).append(manager.on_mode)
+    hub.external = manager
 
 
 def disabled_tools(settings: Settings) -> frozenset[str]:

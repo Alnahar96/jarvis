@@ -259,6 +259,8 @@ def create_app(
                 watcher.stop()
             if hub.browser is not None:
                 hub.browser.close()
+            if hub.external is not None:  # 0.7.0: no MCP server outlives JARVIS
+                hub.external.stop_all("shutdown")
 
     app = FastAPI(title="JARVIS", version=__version__, docs_url=None, redoc_url=None, openapi_url=None,
                   lifespan=lifespan)
@@ -736,9 +738,10 @@ def create_app(
     from .api_setup import register_setup_routes
 
     register_setup_routes(app, _services, _rid)
-    from .api_v7 import register_v7_routes
+    from .api_v7 import register_v7_external_routes, register_v7_routes
 
     register_v7_routes(app, _services, _rid)
+    register_v7_external_routes(app, _services)
 
     return app
 

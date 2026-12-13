@@ -127,7 +127,7 @@ class HttpClient:
                  timeout_s: float = 20.0, max_retries: int = 2, max_bytes: int = 10 * 1024 * 1024,
                  sleep: Callable[[float], None] = time.sleep, cancel_check: Callable[[], None] | None = None,
                  allow_http_hosts: tuple[str, ...] = (), redirect_hosts: tuple[str, ...] = (),
-                 idempotency_honoured: bool = False) -> None:
+                 idempotency_honoured: bool = False, egress_kind: str = "integrations") -> None:
         self.connector_id = connector_id
         self.allowed_hosts = allowed_hosts
         self.guard = guard
@@ -144,6 +144,7 @@ class HttpClient:
         # Most services ignore an Idempotency-Key header. Only when the service is known to honour it may a POST be
         # repeated after a failure; otherwise a retry could send an e-mail or create an issue twice.
         self.idempotency_honoured = idempotency_honoured
+        self.egress_kind = egress_kind  # privacy switch that governs this client ("external_processes" for MCP)
         self.calls = 0
 
     def _check_url(self, url: str, extra: tuple[str, ...] = ()) -> str:
@@ -168,7 +169,7 @@ class HttpClient:
         from ..privacy import EgressBlocked
 
         try:
-            self.guard.check("integrations", url)
+            self.guard.check(self.egress_kind, url)
         except EgressBlocked:
             raise IntegrationError("blocked_by_private_mode") from None
 

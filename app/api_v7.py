@@ -159,3 +159,155 @@ def register_v7_routes(app: FastAPI, services: Any, rid: Any) -> None:
             code = "not_found" if exc.code in ("not_found", "forbidden") and "signature" not in exc.detail else exc.code
             raise AppError(_STATUS.get(code, 400), f"webhook_{code}") from None
         return {"received": True, "event": event_id}
+
+
+# ---------------------------------------------------------------------------------------------- MCP servers, plugins
+class ServerBody(BaseModel):
+    id: str
+    name: str
+    transport: str = "stdio"
+    command: str = ""
+    args: list[str] = Field(default_factory=list)
+    url: str = ""
+    env_secrets: list[str] = Field(default_factory=list)
+    network: str = "allowed"
+    timeout_s: float = 60
+
+
+class ServerUpdate(BaseModel):
+    enabled: bool | None = None
+    network: str | None = None
+    timeout_s: float | None = None
+
+
+class EnvSecretBody(BaseModel):
+    name: str = Field(pattern=r"^[A-Z][A-Z0-9_]{1,63}$")
+    value: str = Field(min_length=1, max_length=8192)
+
+
+class ApproveBody(BaseModel):
+    confirm_each_call: bool = True
+
+
+class PluginPath(BaseModel):
+    path: str = Field(min_length=1, max_length=1000)
+    upgrade: bool = False
+
+
+_EXT_STATUS = {"not_found": 404, "conflict": 409, "disabled": 409, "invalid_config": 422, "invalid_plugin": 422,
+               "blocked_by_private_mode": 409, "plugin_modified": 409, "unknown_tool": 404, "not_approved": 403,
+               "changed_since_approval": 409, "invalid_arguments": 422}
+
+
+def register_v7_external_routes(app: FastAPI, services: Any) -> None:
+    from pathlib import Path
+
+    from .extensions.manager import ExternalError
+
+    def ext(request: Request) -> Any:
+        m = getattr(services(request).hub, "external", None)
+        if m is None:
+            raise AppError(404, "feature_disabled", detail="JARVIS_FEATURE_EXTERNAL_TOOLS is off")
+        return m
+
+    def fail(exc: ExternalError) -> AppError:
+        return AppError(_EXT_STATUS.get(exc.code, 502), f"external_{exc.code}", detail=exc.detail or None)
+
+    @app.get("/api/external")
+    def external_status(request: Request) -> dict[str, Any]:
+        from .extensions.manager import network_sandbox
+
+        m = ext(request)
+        return {"servers": m.statuses(), "plugins": m.plugins(), "network_sandbox": network_sandbox() is not None,
+                "private": bool(m.guard is not None and m.guard.private)}
+
+    @app.post("/api/external/servers")
+    def external_add(payload: ServerBody, request: Request) -> dict[str, Any]:
+        try:
+            return ext(request).add_server(payload.model_dump())
+        except ExternalError as exc:
+            raise fail(exc) from None
+
+    @app.put("/api/external/servers/{sid}")
+    def external_update(sid: str, payload: ServerUpdate, request: Request) -> dict[str, Any]:
+        try:
+            return ext(request).update_server(sid, enabled=payload.enabled, network=payload.network,
+                                              timeout_s=payload.timeout_s)
+        except ExternalError as exc:
+            raise fail(exc) from None
+
+    @app.delete("/api/external/servers/{sid}")
+    def external_remove(sid: str, request: Request) -> dict[str, Any]:
+        try:
+            ext(request).remove_server(sid)
+        except ExternalError as exc:
+            raise fail(exc) from None
+        return {"removed": sid}
+
+    @app.post("/api/external/servers/{sid}/secret")
+    def external_secret(sid: str, payload: EnvSecretBody, request: Request) -> dict[str, Any]:
+        try:
+            return ext(request).set_env_secret(sid, payload.name, payload.value)
+        except ExternalError as exc:
+            raise fail(exc) from None
+
+    @app.post("/api/external/servers/{sid}/discover")
+    def external_discover(sid: str, request: Request) -> dict[str, Any]:
+        try:
+            return ext(request).discover(sid)
+        except ExternalError as exc:
+            raise fail(exc) from None
+
+    @app.post("/api/external/servers/{sid}/stop")
+    def external_stop(sid: str, request: Request) -> dict[str, Any]:
+        return {"stopped": ext(request).stop(sid)}
+
+    @app.put("/api/external/servers/{sid}/tools/{tool}")
+    def external_approve(sid: str, tool: str, payload: ApproveBody, request: Request) -> dict[str, Any]:
+        try:
+            return ext(request).approve_tool(sid, tool, confirm=payload.confirm_each_call)
+        except ExternalError as exc:
+            raise fail(exc) from None
+
+    @app.delete("/api/external/servers/{sid}/tools/{tool}")
+    def external_revoke(sid: str, tool: str, request: Request) -> dict[str, Any]:
+        try:
+            return ext(request).revoke_tool(sid, tool)
+        except ExternalError as exc:
+            raise fail(exc) from None
+
+    @app.post("/api/plugins/discover")
+    def plugins_discover(payload: PluginPath, request: Request) -> dict[str, Any]:
+        try:
+            return {"candidates": ext(request).candidates(Path(payload.path).expanduser())}
+        except ExternalError as exc:
+            raise fail(exc) from None
+
+    @app.post("/api/plugins/install")
+    def plugins_install(payload: PluginPath, request: Request) -> dict[str, Any]:
+        try:
+            return ext(request).install_plugin(Path(payload.path).expanduser(), upgrade=payload.upgrade)
+        except ExternalError as exc:
+            raise fail(exc) from None
+
+    @app.post("/api/plugins/{pid}/activate")
+    def plugins_activate(pid: str, request: Request) -> dict[str, Any]:
+        try:
+            return ext(request).activate_plugin(pid)
+        except ExternalError as exc:
+            raise fail(exc) from None
+
+    @app.post("/api/plugins/{pid}/deactivate")
+    def plugins_deactivate(pid: str, request: Request) -> dict[str, Any]:
+        try:
+            return ext(request).deactivate_plugin(pid)
+        except ExternalError as exc:
+            raise fail(exc) from None
+
+    @app.delete("/api/plugins/{pid}")
+    def plugins_remove(pid: str, request: Request) -> dict[str, Any]:
+        try:
+            ext(request).remove_plugin(pid)
+        except ExternalError as exc:
+            raise fail(exc) from None
+        return {"removed": pid}
