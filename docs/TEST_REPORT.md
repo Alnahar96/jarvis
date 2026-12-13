@@ -1,4 +1,54 @@
-# Test report - release 0.6.1 (2026-12-12)
+# Test report - release 0.7.0 (2026-12-13)
+
+## 0.7.0 (integrations, extensions, workflows, desktop, documents) - executed 2026-12-13
+Environment: Linux build container (Python 3.12.3, 2 vCPU, no GPU, no Windows, no microphone). GitHub and PyPI
+reachable; outgoing HTTPS goes through the workspace's proxy, which answers for api.github.com itself.
+
+| Check | Result |
+|---|---|
+| `python -m pytest -q -p no:cacheprovider` with `JARVIS_TEST_MCP_PYTHON` (official MCP SDK 2.3.0 in a separate venv) | **797 passed, 0 failed, 3 skipped** (opt-in live tests) - 256 s |
+| same without `JARVIS_TEST_MCP_PYTHON` | the 2 SDK interop tests skip (795 passed, 5 skipped incl. the 2 `fastembed` tests where that optional extra is absent) |
+| `python scripts/acceptance.py` | **AUTOMATED CRITERIA MET** - AC-01 ... AC-67 + AC-13 (live process demo); MAN-01 ... MAN-33 pending |
+| `python scripts/ui_check.py` | **52/52** headless-Chrome checks (13 new: Integrations/Extensions/Workflows in Arabic and English, a workflow run waiting for approval, the owner's per-tool "ask" rule applied inside a workflow, approved run finished) |
+| `python scripts/db_check.py` | **4/4** (fresh v8; 0.3 database v4 -> v8 with all rows) |
+| Upgrade from v0.6.0 | `test_v7_upgrade`: the tagged v0.6.0 code (git archive) creates a data folder (task, chat, mode Light); 0.7.0 migrates v7 -> v8, integrity ok, task, messages and mode intact |
+| Clean clone of `dev/0.7.0` (commit a1a35d4) + new venv + `pip install -e ".[dev,browser]" -c constraints.txt` + acceptance + UI + DB + doctor | **795 passed, 0 failed, 5 skipped** (3 opt-in live, 2 need the optional `fastembed`), AUTOMATED CRITERIA MET, UI 52/52, DB 4/4, doctor: 0 failed, 21 ok, 2 warnings, 3 skipped |
+| `python scripts/measure.py --profile light` (real process) | startup 0.63 s (0.6: 0.63), idle **67.4 MB** (0.6: 61.6), parsing worker 97.9 MB, search median 93 ms, chat 107 ms |
+| Heavy libraries after `create_app` | none of onnxruntime, numpy, Pillow, pystray, websockets, faster-whisper, torch, Playwright, python-docx, openpyxl, keyring, mcp |
+| `ruff check --select F,E9,B006,B008 app tests scripts` | clean |
+| Live GitHub public read (`JARVIS_LIVE_TESTS=1 pytest tests/test_live_integrations.py`) | **not possible here**: the workspace proxy refused the unauthenticated request itself (JARVIS reported it as `forbidden`). Not a GitHub result |
+
+### New tests in 0.7.0 (114 automated + 1 opt-in live)
+| File | Tests | What is real / simulated |
+|---|---|---|
+| `test_v7_integrations.py` | 23 | HTTP client rules, OAuth/PKCE, credentials, manager, inbound webhooks - against `tests/fake_services.py` (imitations) |
+| `test_v7_connectors.py` | 14 | every connector's requests and answers against imitations of the APIs (**mocked**) |
+| `test_v7_integration_tools.py` | 13 | policy decisions, previews, untrusted results, STOP, real HTTP API incl. OAuth callback and webhook endpoint |
+| `test_v7_mcp.py` | 25 | real child processes (stub server written from the MCP specification); 2 tests against a server built with the official SDK 2.3.0 (stdio and Streamable HTTP); Linux network sandbox; plugins |
+| `test_v7_workflows.py` | 21 | engine with real tools and DB; one agent task through the real orchestrator and server lifespan (offline test model) |
+| `test_v7_desktop_documents.py` | 11 | simulated desktop; shortcut files built to the specification; real text and Word documents |
+| `test_v7_security.py` | 6 | Private mode across features, injected webhook instructions, secrets in exports, API session, capacity under load |
+| `test_v7_upgrade.py` | 1 | the released v0.6.0 code from its git tag |
+| `test_live_integrations.py` | 1 (opt-in) | real api.github.com, public reads only |
+
+### Existing tests changed in 0.7.0 (none removed, none weakened)
+- `test_v51_operations::test_upgrade_*`: `user_version == SCHEMA_VERSION == 7` -> `== SCHEMA_VERSION >= 7` (v8 is the
+  new migration; the v6 -> v7 step is still checked).
+- `test_tools::test_registry_contains_exactly_the_expected_tools`: the exact list now includes the 13 new tools.
+
+### Found and fixed while testing 0.7.0
+- A POST with an `Idempotency-Key` was retried after a 5xx; most services ignore that header, so an e-mail or issue
+  could have been created twice. Now writes are never retried unless a service is known to honour the key, and an
+  unknown outcome is reported as such.
+- MCP server processes died when the request thread that started them ended (`PR_SET_PDEATHSIG` is per thread on
+  Linux). Removed for MCP servers (they exit when their input closes; tested by killing a JARVIS process). The same
+  mechanism in the 0.5 isolated worker only causes extra restarts; documented, unchanged.
+- A tool-list change announced by a server between two calls was not seen until a later call; pending server
+  messages are now read before each call.
+- Windows paths in app discovery were parsed with the host's path rules (wrong on Linux tests); now `ntpath`.
+- Workflow tasks in Private mode first asked for approval and only then failed; integration and extension tools now
+  refuse before asking.
+
 
 ## 0.6.1 (Windows diagnostics hotfix) - executed 2026-12-12
 | Check | Result |

@@ -1,10 +1,34 @@
-# Project status - release 0.6.0 (2026-12-11)
+# Project status - release 0.7.0 (2026-12-13)
 
-**Classification: not production-ready.** 0.6.0 is the first checkpoint of the Master Development Specification:
-operating modes, hardware detection, voice pipeline, screen awareness, desktop experience and resource management
-foundation (owner decision: this one checkpoint, then stop for review). Every feature's status:
-[FEATURE_MATRIX.md](FEATURE_MATRIX.md). **Still nothing has run on Windows**, no live AI model, no real
-microphone, no real embedding model, no GPU.
+**Classification: not production-ready.** Real Windows acceptance testing has not happened yet: nothing in 0.6 or
+0.7 has run on Windows, no connector has been used with a real account, no live AI model, no real microphone,
+no GPU. 0.7.0 was developed on `dev/0.7.0`; tags `v0.6.0` (8598de3) and `v0.6.1` are unchanged. Development stops
+at this checkpoint (no v0.8.0).
+
+## Verified results 0.7.0 (executed 2026-12-13, real output; details in TEST_REPORT.md)
+| Check | Result |
+|---|---|
+| Automated tests (with official MCP SDK interop) | **797 passed, 0 failed, 3 skipped** (opt-in live tests) |
+| Acceptance | AC-01 ... AC-67 VERIFIED; MAN-01 ... MAN-33 pending |
+| Browser UI | 52/52 |
+| Database | 4/4 (schema v8) |
+| Clean clone + fresh install + all checks | 795 passed / 5 skipped, criteria met, UI 52/52, DB 4/4 |
+| Upgrade from v0.6.0 data | real v0.6.0 code from the tag -> 0.7.0: no data lost |
+| Light mode, real process | 0.63 s start, 67.4 MB idle (0.6: 61.6 MB) |
+
+## 0.7.0 capability status
+| Area | Implemented | Tested how | Live / Windows |
+|---|---|---|---|
+| Integration layer (HTTP client, OAuth, credentials, webhooks, health) | yes | automated against imitations; real HTTP for inbound webhooks | Credential Manager untested (MAN-31) |
+| 13 connectors | yes | **mocked** (imitations of each API) | **none live-verified** (MAN-30) |
+| MCP client, servers, plugins | yes | real processes; official SDK 2.3.0 interop (stdio + HTTP); Linux sandbox | Windows untested (MAN-32) |
+| Workflow engine | yes | automated incl. restart recovery and an agent task through the real orchestrator | real model and multi-day schedules not observed |
+| Desktop: discovery, close, sequences | yes | simulated desktop, built shortcut files | Windows untested (MAN-33) |
+| Documents: edit with preview, originals kept | yes | real text and Word files | - |
+| Windows diagnostics (0.6.1) | yes | Linux real, Windows probes canned | MAN-29 |
+| Private mode across all new parts | yes | automated (integrations + MCP + workflows at once) | MAN-26 on Windows |
+
+Remaining limitations: [LIMITATIONS.md](LIMITATIONS.md) (section 0.7.0).
 
 ## Verified results 0.6.0 (executed 2026-12-11, real output)
 | Check | Command | Result |
@@ -83,6 +107,9 @@ execution · **Sim** = automated with mocked AI or simulated parts · **Untested
 3. **Real embeddings**: CI job `embeddings`, or allow `huggingface.co` for this workspace, or
    `embedding_model.py fetch` on any PC with internet + `install` on the laptop (MAN-19).
 4. **Real voice**: MAN-21 ... MAN-24 with your microphone and speakers (wake word, hands-free, barge-in).
+5. **Real accounts (0.7.0)**: set up the services you want (Google OAuth client, Entra ID app, GitHub token, local
+   n8n) and run MAN-30/MAN-31; an MCP server and a plugin on Windows (MAN-32); desktop discovery/close/sequence
+   (MAN-33). Until then every connector stays labelled "mocked".
 
 ## Exact commands (Windows)
 ```powershell
@@ -91,9 +118,11 @@ powershell -ExecutionPolicy Bypass -File .\start.ps1          # setup page opens
 .venv\Scripts\python scripts\windows_acceptance.py
 .venv\Scripts\python scripts\acceptance.py
 powershell -ExecutionPolicy Bypass -File .\diagnose.ps1       # sanitized zip in data\
+powershell -ExecutionPolicy Bypass -File .\doctor.ps1 -Export  # 0.6.1+: checks + debug package for VS Code
 ```
 
 ## Next three tasks (after the owner's Windows results)
-1. Fix what the Windows CI run, W-01 ... W-22 and MAN-21 ... MAN-28 reveal.
+1. Fix what the Windows CI run, W-01 ... W-22 and MAN-21 ... MAN-33 reveal (Windows fixes on `hotfix/0.6.x`
+   first, then merged).
 2. Measure real multilingual retrieval; keep or drop the dense model based on the numbers.
 3. Tune outcomes and limits with a real model (how often plans/criteria are declared; nudge wording).
