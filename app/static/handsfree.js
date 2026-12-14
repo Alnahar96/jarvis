@@ -222,14 +222,76 @@ export class Speaker {
   }
 }
 
+export class LiveAudioPlayer {
+  constructor({ onStart, onEnd }) {
+    Object.assign(this, { onStart, onEnd });
+    this.sources = new Set();
+    this.speaking = false;
+    this.generation = 0;
+  }
+
+  async start() {
+    if (!this.ctx) this.ctx = new AudioContext();
+    await this.ctx.resume();
+    this.nextTime = this.ctx.currentTime;
+  }
+
+  push(base64) {
+    if (!this.ctx || !base64) return;
+    const binary = atob(base64);
+    if (binary.length % 2 !== 0) throw new Error("Gemini returned malformed PCM audio.");
+    const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+    const pcm = new Int16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 2);
+    if (!pcm.length) return;
+    const buffer = this.ctx.createBuffer(1, pcm.length, 24000);
+    const channel = buffer.getChannelData(0);
+    for (let i = 0; i < pcm.length; i++) channel[i] = pcm[i] / 32768;
+    const source = this.ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(this.ctx.destination);
+    const generation = this.generation;
+    const startAt = Math.max(this.ctx.currentTime + 0.02, this.nextTime);
+    this.nextTime = startAt + buffer.duration;
+    this.sources.add(source);
+    source.onended = () => {
+      this.sources.delete(source);
+      if (generation === this.generation && this.speaking && this.sources.size === 0) {
+        this.speaking = false;
+        this.onEnd && this.onEnd();
+      }
+    };
+    if (!this.speaking) {
+      this.speaking = true;
+      this.onStart && this.onStart();
+    }
+    source.start(startAt);
+  }
+
+  stop(notify = true) {
+    this.generation++;
+    for (const source of this.sources) source.stop();
+    this.sources.clear();
+    this.nextTime = this.ctx ? this.ctx.currentTime : 0;
+    const wasSpeaking = this.speaking;
+    this.speaking = false;
+    if (notify && wasSpeaking && this.onEnd) this.onEnd();
+  }
+
+  async close() {
+    this.stop(false);
+    if (this.ctx && this.ctx.state !== "closed") await this.ctx.close();
+    this.ctx = null;
+  }
+}
+
 // ------------------------------------------------------------------ hands-free controller
-// kinds: "conversation" (listen now), "wake" (Hey JARVIS, local wake-word model), "phrase" (activation phrases in
-// AR/DE/EN via local speech recognition)
+// kinds: "conversation" (listen now), "wake" (Hey JARVIS), "phrase" (activation phrase), "any_speech" (greet on speech)
 export class HandsFree {
   constructor(opts) {
-    // opts: speaker, language(), deviceId(), prefs(), onCommand(text, meta), onState(state, detail), onError(code, detail)
+    // opts: speaker, language(), deviceId(), prefs(), onCommand/onLiveCommand, onState(state, detail), onError(code, detail)
     Object.assign(this, opts);
     this.kind = null; this.phase = "off"; this.ws = null; this.followUpTimer = null;
+    this.liveMode = false; this.liveReady = false; this.liveToolPending = false;
   }
 
   get active() { return this.phase !== "off"; }
@@ -239,13 +301,21 @@ export class HandsFree {
     const config = await api("GET", "/api/voice/config");
     if (config.muted) { this.onError("microphone_muted"); return false; }
     if (!config.policy.hands_free) { this.onError("hands_free_not_allowed"); return false; }
+    const prefs = this.prefs();
+    if (prefs.speech_mode === "gemini_live") {
+      const live = config.live_speech;
+      if (!live || !live.available) {
+        this.onError("gemini_live_unavailable", live && live.reason);
+        return false;
+      }
+      return this._startLive();
+    }
     if (kind === "wake" && !config.policy.wake_word) { this.onError("wake_word_not_allowed"); return false; }
     if (kind === "wake" && !config.wake_word.available) { this.onError("wake_word_unavailable", config.wake_word.reason); return false; }
     const whisper = (config.engines || []).find((e) => e.name === "local_whisper");
     this.localEngine = () => Boolean(whisper && whisper.available);
     if (!this.localEngine()) { this.onError("hands_free_needs_local_engine", whisper && whisper.reason); return false; }
     this.kind = kind;
-    const prefs = this.prefs();
     this.vad = new Vad({
       sensitivity: prefs.vad_sensitivity || 2.5, silenceMs: prefs.vad_silence_ms || 900,
       onStart: (at) => this._speechStart(at), onEnd: (pcm, info) => this._speechEnd(pcm, info),
@@ -262,11 +332,216 @@ export class HandsFree {
     return true;
   }
 
+  async _startLive() {
+    this.kind = "conversation";
+    this.liveMode = true;
+    this.liveReady = false;
+    this.liveToolPending = false;
+    this.liveInput = "";
+    this.liveOutput = "";
+    this.livePlayer = new LiveAudioPlayer({
+      onStart: () => { if (this.active) this._setPhase("speaking"); },
+      onEnd: () => { if (this.active) this._setPhase("listening"); },
+    });
+    this.capture = new Capture({
+      deviceId: this.deviceId(),
+      onFrame: (pcm) => this._sendLiveAudio(pcm),
+      onLost: () => this._lost(),
+    });
+    try {
+      await this.livePlayer.start();
+      await this.capture.start();
+      if (this.capture.fellBack) this.onState("device_fallback", this.capture.label);
+      this._setPhase("live_connecting");
+      await this._openLive();
+    } catch (err) {
+      const code = err.code || "gemini_live_failed";
+      const detail = err.detail || err.message;
+      this.stop();
+      this.onError(code, detail);
+      return false;
+    }
+    this.liveDeadline = setTimeout(() => {
+      if (this.active) { this.stop(); this.onError("gemini_live_timeout"); }
+    }, 9 * 60 * 1000);
+    this.muteTimer = setInterval(async () => {
+      try { if ((await api("GET", "/api/voice/config")).muted) { this.stop(); this.onError("microphone_muted"); } }
+      catch (_) { /* offline */ }
+    }, 5000);
+    return true;
+  }
+
+  async _openLive() {
+    const issued = await api("POST", "/api/voice/live-token", {});
+    const ws = new WebSocket(`${issued.endpoint}?access_token=${encodeURIComponent(issued.token)}`);
+    this.ws = ws;
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const timeout = setTimeout(() => fail(new Error("Timed out connecting to Gemini Live.")), 15000);
+      const fail = (error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        reject(error);
+      };
+      ws.onopen = () => ws.send(JSON.stringify({ setup: issued.setup }));
+      ws.onmessage = async (event) => {
+        try {
+          const raw = typeof event.data === "string" ? event.data : await event.data.text();
+          const message = JSON.parse(raw);
+          if (message.error) {
+            const error = new Error(message.error.message || "Gemini Live rejected the session.");
+            error.code = "gemini_live_failed";
+            fail(error);
+            return;
+          }
+          if (message.setupComplete) {
+            settled = true;
+            clearTimeout(timeout);
+            this.liveReady = true;
+            this._setPhase("listening");
+            resolve();
+            return;
+          }
+          await this._liveMessage(message);
+        } catch (error) {
+          if (!settled) fail(error);
+          else {
+            this.stop();
+            this.onError("gemini_live_failed", error.message);
+          }
+        }
+      };
+      ws.onerror = () => {
+        const error = new Error("The Gemini Live WebSocket could not connect.");
+        if (!settled) fail(error);
+        else { this.stop(); this.onError("gemini_live_disconnected"); }
+      };
+      ws.onclose = (event) => {
+        if (this.ws !== ws) return;
+        this.ws = null;
+        this.liveReady = false;
+        if (!settled) fail(new Error(event.reason || "Gemini Live closed before setup completed."));
+        else if (this.active) {
+          this.stop();
+          this.onError("gemini_live_disconnected", event.reason);
+        }
+      };
+    });
+  }
+
+  _sendLiveAudio(pcm) {
+    if (this.liveToolPending || !this.liveReady || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    const bytes = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+    const binary = String.fromCharCode(...bytes);
+    this.ws.send(JSON.stringify({
+      realtimeInput: { audio: { data: btoa(binary), mimeType: "audio/pcm;rate=16000" } },
+    }));
+  }
+
+  async _liveMessage(message) {
+    if (message.goAway) {
+      this.stop();
+      this.onError("gemini_live_timeout");
+      return;
+    }
+    const server = message.serverContent;
+    if (server) {
+      if (server.interrupted) this.livePlayer.stop();
+      if (server.inputTranscription && server.inputTranscription.text) {
+        this.liveInput += server.inputTranscription.text;
+        if (server.inputTranscription.finished) this._publishLive("user");
+      }
+      if (server.outputTranscription && server.outputTranscription.text) {
+        this.liveOutput += server.outputTranscription.text;
+      }
+      for (const part of (server.modelTurn && server.modelTurn.parts) || []) {
+        const audio = part.inlineData;
+        if (audio && audio.data && (!audio.mimeType || audio.mimeType.startsWith("audio/pcm"))) {
+          this.livePlayer.push(audio.data);
+        }
+      }
+      if (server.turnComplete) {
+        this._publishLive("user");
+        this._publishLive("assistant");
+        if (!this.livePlayer.speaking && this.active) this._setPhase("listening");
+      }
+    }
+    if (message.toolCall) await this._handleLiveToolCall(message.toolCall);
+  }
+
+  async _handleLiveToolCall(toolCall) {
+    const calls = Array.isArray(toolCall.functionCalls) ? toolCall.functionCalls : [];
+    if (!calls.length) {
+      this.onError("gemini_live_tool_failed", "Gemini Live returned an empty tool call.");
+      this.stop();
+      return;
+    }
+    this._publishLive("user");
+    this.liveToolPending = true;
+    if (this.active) this._setPhase("thinking");
+    const functionResponses = [];
+    for (const call of calls) {
+      let result;
+      const request = call && call.args && call.args.request;
+      if (!call || call.name !== "jarvis_request" || typeof request !== "string" || !request.trim()) {
+        result = { status: "error", result: "JARVIS rejected an invalid or unsupported tool request." };
+      } else if (typeof this.onLiveCommand !== "function") {
+        result = { status: "error", result: "JARVIS tool execution is not available in this page." };
+      } else {
+        try {
+          const outcome = await this.onLiveCommand(request.trim());
+          if (!outcome || typeof outcome.reply !== "string") {
+            throw new Error("JARVIS did not return a tool result.");
+          }
+          const awaiting = Boolean(outcome.awaiting_approval);
+          result = {
+            status: awaiting ? "awaiting_approval" : (outcome.error ? "error" : "ok"),
+            awaiting_approval: awaiting,
+            result: outcome.error
+              ? `JARVIS request failed (${outcome.error.code || "error"}).`
+              : outcome.reply.slice(0, 4000),
+          };
+        } catch (error) {
+          const detail = error && error.message ? error.message : "unknown error";
+          this.onError("gemini_live_tool_failed", detail);
+          result = { status: "error", result: `JARVIS could not complete the request: ${detail}` };
+        }
+      }
+      functionResponses.push({
+        id: call && call.id,
+        name: call && call.name,
+        response: result,
+      });
+    }
+    const ws = this.ws;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ toolResponse: { functionResponses } }));
+      this.liveToolPending = false;
+      if (this.active && this.liveReady) this._setPhase("listening");
+    }
+  }
+
+  _publishLive(role) {
+    const key = role === "user" ? "liveInput" : "liveOutput";
+    const text = this[key].trim();
+    this[key] = "";
+    if (text && this.onLiveTranscript) this.onLiveTranscript(role, text);
+  }
+
   stop() {
-    clearInterval(this.muteTimer); clearTimeout(this.followUpTimer);
+    clearInterval(this.muteTimer); clearTimeout(this.followUpTimer); clearTimeout(this.liveDeadline);
     if (this.ws) { try { this.ws.close(); } catch (_) { /* closed */ } this.ws = null; }
     if (this.capture) this.capture.stop();
     this.capture = null;
+    this.liveReady = false;
+    this.liveMode = false;
+    this.liveToolPending = false;
+    if (this.livePlayer) {
+      const player = this.livePlayer;
+      this.livePlayer = null;
+      player.close().catch((err) => this.onError("gemini_live_audio_failed", err.message));
+    }
     if (this.phase !== "off") this._setPhase("off");
   }
 
@@ -300,13 +575,14 @@ export class HandsFree {
         this.stop();
         this.onError("silence_timeout");
       } else {
-        this._setPhase("waiting");   // back to waiting for "Hey JARVIS" / the activation phrase
+        this._setPhase("waiting");   // back to waiting for speech or an activation phrase
       }
     }, ms);
   }
 
   _frame(pcm, rms) {
     if (this.phase === "off") return;
+    if (this.liveMode) { this._sendLiveAudio(pcm); return; }
     if (this.phase === "waiting" && this.kind === "wake") {
       if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(pcm.buffer);
       this.vad.observe(rms);   // keep the background level current for the command after "Hey JARVIS"
@@ -327,7 +603,7 @@ export class HandsFree {
   }
 
   async _speechEnd(pcm, info) {
-    if (this.phase !== "listening" && !(this.phase === "waiting" && this.kind === "phrase")) return;
+    if (this.phase !== "listening" && !(this.phase === "waiting" && ["phrase", "any_speech"].includes(this.kind))) return;
     if (info.durationMs < 300) return; // a click or a cough
     metric("end_of_speech_ms", info.endDetectMs, "vad");
     const purpose = this.phase === "waiting" ? "wake" : "command";
@@ -341,6 +617,17 @@ export class HandsFree {
       const res = await api("POST", `/api/voice/transcribe?engine=${engine}&language=${lang}&purpose=${purpose}&handsfree=true`,
         undefined, { raw: pcmToWav(pcm), contentType: "audio/wav" });
       if (purpose === "wake") {
+        if (this.kind === "any_speech") {
+          if (!res.text || !res.text.trim()) { this._setPhase("waiting"); return; }
+          this._activate();
+          clearTimeout(this.followUpTimer);
+          const prefs = this.prefs();
+          await this.speaker.say("كيف أقدر أساعدك؟", {
+            lang: "ar", engine: prefs.tts_engine || "espeak", rate: prefs.tts_rate || 1,
+          });
+          if (this.active && this.phase === "listening") this._followUp(30000);
+          return;
+        }
         if (!res.wake) { this._setPhase("waiting"); return; }
         if (!res.command) { this._activate(); return; }
         res.text = res.command;
@@ -358,6 +645,12 @@ export class HandsFree {
 
   async _lost() {
     // the microphone was unplugged or disabled: reconnect (falls back to the default device)
+    if (this.liveMode) {
+      this.stop();
+      this.onState("device_lost");
+      this.onError("gemini_live_disconnected");
+      return;
+    }
     const kind = this.kind;
     this.stop();
     this.onState("device_lost");

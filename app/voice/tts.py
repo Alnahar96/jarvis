@@ -3,8 +3,8 @@
 - browser: the browser's speechSynthesis (default; Windows voices are local, Edge "Online (Natural)" voices are
   cloud - the dashboard marks them and hides them in private mode).
 - espeak: eSpeak NG on this computer (optional extra "tts"); offline, AR/DE/EN, robotic.
-- windows_sapi: Windows' built-in System.Speech voices through PowerShell (no extra install; Windows only). Written
-  against the documented .NET API; NOT run in the build environment.
+- windows_sapi: Windows voices through PowerShell. Uses OneCore for installed Arabic voices and System.Speech
+  for German and English.
 Server engines return WAV, so the dashboard can play it on the selected speaker and stop it instantly (barge-in).
 """
 
@@ -44,16 +44,65 @@ class EspeakTTS:
             raise TTSUnavailable(str(exc)) from None
 
 
-_SAPI_SCRIPT = r"""
-Add-Type -AssemblyName System.Speech
-$s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+_WINDOWS_SPEECH_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
 $lang = $env:JARVIS_TTS_LANG
-$v = $s.GetInstalledVoices() | Where-Object { $_.Enabled -and $_.VoiceInfo.Culture.TwoLetterISOLanguageName -eq $lang } | Select-Object -First 1
-if ($v) { $s.SelectVoice($v.VoiceInfo.Name) }
-$s.Rate = [int]$env:JARVIS_TTS_RATE
-$s.SetOutputToWaveFile($env:JARVIS_TTS_OUT)
-$s.Speak($env:JARVIS_TTS_TEXT)
-$s.Dispose()
+$rate = [double]$env:JARVIS_TTS_RATE
+
+function Get-WinRTResult {
+    param([object]$Operation, [type]$ResultType)
+    $method = [System.WindowsRuntimeSystemExtensions].GetMethods() |
+        Where-Object { $_.Name -eq 'AsTask' -and $_.IsGenericMethod -and $_.GetParameters().Count -eq 1 -and
+            $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' } |
+        Select-Object -First 1
+    if (-not $method) { throw 'Windows speech async bridge is unavailable' }
+    $task = $method.MakeGenericMethod($ResultType).Invoke($null, [object[]]@($Operation))
+    return $task.GetAwaiter().GetResult()
+}
+
+if ($lang -eq 'ar') {
+    Add-Type -AssemblyName System.Runtime.WindowsRuntime
+    [Windows.Media.SpeechSynthesis.SpeechSynthesizer, Windows, ContentType=WindowsRuntime] | Out-Null
+    [Windows.Storage.Streams.DataReader, Windows, ContentType=WindowsRuntime] | Out-Null
+    $voice = [Windows.Media.SpeechSynthesis.SpeechSynthesizer]::AllVoices |
+        Where-Object { $_.Language -like "$lang-*" } | Select-Object -First 1
+    if ($voice) {
+        $synth = [Windows.Media.SpeechSynthesis.SpeechSynthesizer]::new()
+        try {
+            $synth.Voice = $voice
+            $synth.Options.SpeakingRate = $rate
+            $stream = Get-WinRTResult ($synth.SynthesizeTextToStreamAsync($env:JARVIS_TTS_TEXT)) `
+                ([Windows.Media.SpeechSynthesis.SpeechSynthesisStream])
+            try {
+                $reader = [Windows.Storage.Streams.DataReader]::new($stream.GetInputStreamAt(0))
+                try {
+                    $null = Get-WinRTResult ($reader.LoadAsync([uint32]$stream.Size)) ([uint32])
+                    $bytes = New-Object byte[] ([int]$stream.Size)
+                    $reader.ReadBytes($bytes)
+                    [System.IO.File]::WriteAllBytes($env:JARVIS_TTS_OUT, $bytes)
+                }
+                finally { $reader.Dispose() }
+            }
+            finally { $stream.Dispose() }
+        }
+        finally { $synth.Dispose() }
+        exit 0
+    }
+}
+
+Add-Type -AssemblyName System.Speech
+$synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
+try {
+    $voice = $synth.GetInstalledVoices() |
+        Where-Object { $_.Enabled -and $_.VoiceInfo.Culture.TwoLetterISOLanguageName -eq $lang } |
+        Select-Object -First 1
+    if (-not $voice) { throw "No installed Windows speech voice for language '$lang'." }
+    $synth.SelectVoice($voice.VoiceInfo.Name)
+    $synth.Rate = [int][Math]::Round(($rate - 1.0) * 10)
+    $synth.SetOutputToWaveFile($env:JARVIS_TTS_OUT)
+    $synth.Speak($env:JARVIS_TTS_TEXT)
+}
+finally { $synth.Dispose() }
 """
 
 
@@ -80,10 +129,10 @@ class WindowsSapiTTS:
         with tempfile.TemporaryDirectory(prefix="jarvis-tts-") as folder:
             out = os.path.join(folder, "speech.wav")
             env = {**os.environ, "JARVIS_TTS_TEXT": text, "JARVIS_TTS_LANG": lang if lang in ("ar", "de", "en") else "en",
-                   "JARVIS_TTS_RATE": str(max(-10, min(10, round((rate - 1.0) * 10)))), "JARVIS_TTS_OUT": out}
+                   "JARVIS_TTS_RATE": str(rate), "JARVIS_TTS_OUT": out}
             exe = shutil.which("powershell.exe") or shutil.which("powershell") or "powershell.exe"
             done = self._run([exe, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
-                              _SAPI_SCRIPT], env=env, capture_output=True, timeout=30, check=False,
+                              _WINDOWS_SPEECH_SCRIPT], env=env, capture_output=True, timeout=30, check=False,
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             if done.returncode != 0 or not os.path.exists(out):
                 raise TTSUnavailable("Windows speech synthesis failed")

@@ -86,6 +86,7 @@ def test_every_agent_has_explicit_bounded_permissions() -> None:
         assert 0 < spec.timeout_s <= 300 and spec.max_invocations == 1  # 0.3: multi-step agents (cap 300 s)
     assert "forget_memory" in AGENTS["memory"].allowed_tools
     assert "forget_memory" not in AGENTS["personal_assistant"].allowed_tools
+    assert {"list_external_tools", "external_tool"} <= AGENTS["personal_assistant"].allowed_tools
     assert not {"create_task", "delete_note"} & AGENTS["developer"].allowed_tools
 
 
@@ -142,6 +143,23 @@ def test_destructive_actions_still_need_confirmation_inside_agents(tmp_path: Pat
     assert reply["agents"][0]["agent"] == "memory"
     pending_approval(reply)
     assert b.get("/api/notes").json()["count"] == 1
+
+
+def test_untrusted_chat_request_requires_confirmation_for_intent_tools(tmp_path: Path) -> None:
+    provider = Scripted(
+        route(("personal_assistant", "Add a task: buy milk")),
+        call("create_task", title="buy milk"),
+        ProviderResponse(text="Please approve this task."),
+    )
+    b = agent_browser(tmp_path, provider, router="llm")
+    response = b.client.post("/api/chat", json={
+        "message": "Add a task: buy milk",
+        "untrusted_input": True,
+    }, headers=b.headers())
+    assert response.status_code == 200, response.text
+    reply = response.json()
+    pending_approval(reply)
+    assert b.get("/api/tasks").json()["count"] == 0
 
 
 # ------------------------------------------------------------------ prompt injection resistance

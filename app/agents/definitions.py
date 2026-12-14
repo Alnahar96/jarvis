@@ -61,12 +61,15 @@ AGENTS: dict[str, AgentSpec] = {
     "personal_assistant": AgentSpec(
         name="personal_assistant",
         titles={"en": "Personal assistant", "de": "Persönlicher Assistent", "ar": "المساعد الشخصي"},
-        responsibilities="Time, tasks and reminders (tasks with due dates), notes, general conversation.",
+        responsibilities=("Time, tasks and reminders (tasks with due dates), notes, general conversation, "
+                          "connected services and owner-approved MCP/plugin tools."),
         allowed_tools=frozenset({"get_time", "create_task", "list_tasks", "complete_task", "save_note",
                                  "list_notes", "delete_note", "clear_history", "search_memory", "save_memory"}),
         instructions=("You are the Personal Assistant agent. Handle tasks, reminders (tasks with a due_at), time "
-                      "questions, notes and everyday conversation. A reminder is a task with a due date; JARVIS "
-                      "cannot send notifications while closed - say so if asked."),
+                      "questions, notes, connected services and owner-approved MCP/plugin tools. For an external "
+                      "tool request, inspect the approved tools with list_external_tools and use only a matching "
+                      "tool. JARVIS cannot install or approve tools for the owner. A reminder is a task with a due "
+                      "date; JARVIS cannot send notifications while closed - say so if asked."),
         timeout_s=45.0,
     ),
     "memory": AgentSpec(

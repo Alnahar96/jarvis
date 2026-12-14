@@ -74,6 +74,7 @@ for (const btn of document.querySelectorAll("[data-close]")) btn.addEventListene
 // ------------------------------------------------------------------ messages
 function sourceTag(source, provider) {
   if (source === "system") return el("span", { className: "tag tag-system", text: "system" });
+  if (source === "live") return el("span", { className: "tag", text: t("gemini_live_tag") });
   if (source === "user" || source === "voice") return null;
   const real = provider && provider.kind === "real";
   return el("span", { className: `tag tag-${real ? "real" : "fake"}`, text: real ? `${provider.name} · ${provider.model}` : "fake provider" });
@@ -172,11 +173,13 @@ function renderAgentActivity(res, seconds) {
 }
 
 // ------------------------------------------------------------------ chat
-async function sendMessage(text, voice = null) {
-  if (state.busy || !text.trim()) return;
+async function sendMessage(text, voice = null, options = {}) {
+  if (state.busy || !text.trim()) return { error: { code: "busy" }, reply: "" };
   state.busy = true; $("send").disabled = true;
   state.lastInputVoice = Boolean(voice);
-  addMessage({ role: "user", content: text, source: voice ? "voice" : "user", voice: Boolean(voice) });
+  if (!options.hideUser) {
+    addMessage({ role: "user", content: text, source: voice ? "voice" : "user", voice: Boolean(voice) });
+  }
   setState("thinking");
   const started = performance.now();
   state.timer = setInterval(() => { $("exec-status").textContent = `${t("thinking")} ${((performance.now() - started) / 1000).toFixed(1)} s`; }, 200);
@@ -186,6 +189,7 @@ async function sendMessage(text, voice = null) {
     body.input_mode = "voice";
     body.stt_engine = voice.engine;
   }
+  if (options.untrustedInput) body.untrusted_input = true;
   const prefLang = state.voicePrefs && state.voicePrefs.language;
   if (prefLang && prefLang !== "auto") body.language = prefLang;
   watchActiveRun(state.sessionId);
@@ -196,19 +200,23 @@ async function sendMessage(text, voice = null) {
     setSessionForRuns(res.session_id);
     state.lastRunId = res.run_id;
     refreshRun(res.run_id);
-    addMessage({ role: "assistant", content: res.reply, source: res.reply_source === "system" ? "system" : "provider",
-      provider: res.provider, requestId: res.request_id, actions: res.actions, agents: res.agents });
+    if (!options.hideAssistant) {
+      addMessage({ role: "assistant", content: res.reply, source: res.reply_source === "system" ? "system" : "provider",
+        provider: res.provider, requestId: res.request_id, actions: res.actions, agents: res.agents });
+    }
     logActivity(res.request_id, res.actions);
     const seconds = ((performance.now() - started) / 1000).toFixed(1);
     renderAgentActivity(res, seconds);
     $("exec-status").textContent = t("duration", { s: seconds });
     setState(res.partial ? "error" : "idle", res.partial ? `${t("error")} · partial` : undefined);
-    maybeSpeak(res.reply);
+    if (!options.suppressSpeak) maybeSpeak(res.reply);
+    return res;
   } catch (err) {
     if (err.code === "session_not_found") setSession(null);
     addMessage({ role: "assistant", content: `${err.message} (${err.code})`, requestId: err.requestId, error: true });
     $("exec-status").textContent = "";
     setState("error");
+    return { error: { code: err.code || "request_failed", message: err.message }, reply: "" };
   } finally {
     stopWatching();
     clearInterval(state.timer);
@@ -288,6 +296,15 @@ const handsFree = new HandsFree({
   deviceId: () => localStorage.getItem("jarvis.microphone") || null,
   prefs: () => state.voicePrefs || {},
   onCommand: async (text, meta) => { $("message").value = ""; await sendMessage(text, { engine: meta.engine }); },
+  onLiveCommand: async (text) => {
+    $("message").value = "";
+    return sendMessage(text, { engine: "gemini" }, {
+      hideUser: true, hideAssistant: true, suppressSpeak: true, untrustedInput: true,
+    });
+  },
+  onLiveTranscript: (role, content) => addMessage({
+    role, content, source: role === "assistant" ? "live" : "voice", voice: role === "user",
+  }),
   onState: (phase, detail) => renderHandsFree(phase, detail),
   onError: (code, detail) => {
     renderHandsFree("off");
@@ -306,7 +323,9 @@ function renderHandsFree(phase, detail) {
     indicator.hidden = false;
     $("rec-text").textContent = t(`hf_phase_${phase}`) !== `hf_phase_${phase}` ? t(`hf_phase_${phase}`) : phase;
     $("rec-engine").textContent = detail ? String(detail) : "";
-    if (phase === "listening" || phase === "waiting") setState("listening");
+    if (phase === "speaking") setState("speaking");
+    else if (phase === "live_connecting") setState("thinking");
+    else if (phase === "listening" || phase === "waiting") setState("listening");
   } else if (!state.voice?.active) {
     indicator.hidden = true;
   }
@@ -619,10 +638,36 @@ async function renderSettings() {
   });
   // 0.6: speech output engine, hands-free style, activation phrases, voice detection, devices
   const ttsEngineSel = select((state.voiceConfig.tts_engines || []).map((e) => [e.name, `${t(`tts_engine_${e.name}`)}${e.available ? "" : ` (${t("not_selectable")})`}`, !e.available]), prefs.tts_engine || "browser");
-  const wakeSel = select([["conversation", t("wake_conversation")], ["wake", t("wake_hey_jarvis")], ["phrase", t("wake_phrase")]], prefs.wake_mode || "conversation");
-  const wakeInfo = el("p", { className: "muted", dir: "auto", text: state.voiceConfig.wake_word && !state.voiceConfig.wake_word.available ? `${t("wake_hey_jarvis")}: ${state.voiceConfig.wake_word.reason}` : "" });
+  const liveStatus = state.voiceConfig.live_speech || { available: false, reason_code: "key_required" };
+  const speechSel = select([
+    ["standard", t("speech_mode_standard")],
+    ["gemini_live", `${t("speech_mode_live")}${liveStatus.available ? "" : ` (${t("not_selectable")})`}`, !liveStatus.available],
+  ], prefs.speech_mode || "standard");
+  const speechInfo = el("p", { className: "muted", dir: "auto" });
+  const showSpeechInfo = () => {
+    if (speechSel.value === "gemini_live") {
+      const reason = liveStatus.reason_code ? t(`speech_live_reason_${liveStatus.reason_code}`) : "";
+      speechInfo.textContent = `${t("speech_mode_live_disclosure")} ${t("speech_mode_live_session")}${reason ? ` ${reason}` : ""}`;
+    } else {
+      const reason = liveStatus.reason_code ? t(`speech_live_reason_${liveStatus.reason_code}`) : "";
+      speechInfo.textContent = `${t("speech_mode_standard_info")}${reason ? ` ${reason}` : ""}`;
+    }
+  };
+  speechSel.addEventListener("change", showSpeechInfo); showSpeechInfo();
+  const wakeSel = select([["conversation", t("wake_conversation")], ["wake", t("wake_hey_jarvis")],
+    ["phrase", t("wake_phrase")], ["any_speech", t("wake_any_speech")]], prefs.wake_mode || "conversation");
+  const wakeInfo = el("p", { className: "muted", dir: "auto" });
   const phrases = el("input", { attrs: { type: "text", dir: "auto", placeholder: "Hey JARVIS, Hallo JARVIS, يا جارفس" } });
   phrases.value = (prefs.wake_phrases || []).join(", ");
+  const wakePhraseField = field(t("wake_phrases"), phrases);
+  const updateWakeModeInfo = () => {
+    const wakeWord = state.voiceConfig.wake_word;
+    wakeInfo.textContent = wakeSel.value === "wake" && wakeWord && !wakeWord.available
+      ? `${t("wake_hey_jarvis")}: ${wakeWord.reason}` : "";
+    wakePhraseField.hidden = wakeSel.value !== "phrase";
+  };
+  wakeSel.addEventListener("change", updateWakeModeInfo);
+  updateWakeModeInfo();
   const silence = el("input", { attrs: { type: "number", min: "300", max: "4000", step: "100", value: String(prefs.vad_silence_ms || 900) } });
   const sensitivity = el("input", { attrs: { type: "range", min: "1", max: "6", step: "0.5", value: String(prefs.vad_sensitivity || 2.5) } });
   const devices = await listDevices().catch(() => ({ inputs: [], outputs: [] }));
@@ -639,7 +684,8 @@ async function renderSettings() {
   vsave.addEventListener("click", async () => {
     try {
       const res = await api("PATCH", "/api/voice/settings", {
-        stt_engine: engineSel.value, language: langSel.value, tts_mode: ttsSel.value, tts_rate: Number(rate.value),
+        stt_engine: engineSel.value, language: langSel.value, tts_mode: ttsSel.value, speech_mode: speechSel.value,
+        tts_rate: Number(rate.value),
         browser_on_device: onDeviceBox.checked,
         voices: { ar: voiceSels.ar.value, de: voiceSels.de.value, en: voiceSels.en.value },
         tts_engine: ttsEngineSel.value, wake_mode: wakeSel.value,
@@ -653,9 +699,9 @@ async function renderSettings() {
   });
   vsec.append(field(t("stt_engine"), engineSel), engineInfo,
     el("label", { className: "check" }, onDeviceBox, t("ondevice_option")),
-    field(t("voice_lang"), langSel), field(t("tts_mode"), ttsSel),
+    field(t("voice_lang"), langSel), field(t("speech_mode"), speechSel), speechInfo, field(t("tts_mode"), ttsSel),
     field(t("tts_rate"), rate), ...voiceFields,
-    field(t("tts_engine"), ttsEngineSel), field(t("wake_mode"), wakeSel), wakeInfo, field(t("wake_phrases"), phrases),
+    field(t("tts_engine"), ttsEngineSel), field(t("wake_mode"), wakeSel), wakeInfo, wakePhraseField,
     field(t("vad_silence"), silence), field(t("vad_sensitivity"), sensitivity),
     field(t("microphone"), micSel), field(t("speaker"), spkSel), devInfo,
     el("div", { className: "actions" }, vsave), vmsg, metricsLine);

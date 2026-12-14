@@ -11,6 +11,7 @@ Documented behaviour this adapter relies on (checked 2026-12-10, docs/PROVIDERS.
 from __future__ import annotations
 
 import base64
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from .base import ProviderError, ProviderRequest, ProviderResponse, ToolCall
@@ -18,6 +19,7 @@ from .http import Transport, request_json, urllib_transport
 from .schema import compact_schema
 
 API_BASE = "https://generativelanguage.googleapis.com/v1beta"
+GEMINI_LIVE_MODEL = "gemini-4-live"
 
 
 class GeminiProvider:
@@ -145,6 +147,25 @@ class GeminiProvider:
             raise
         except (AttributeError, TypeError, ValueError, KeyError, IndexError):
             raise ProviderError("provider_malformed_response") from None  # 0.5: never crash on a reply
+
+    async def create_live_token(self, setup: dict[str, Any]) -> dict[str, str]:
+        """Create a one-use, short-lived token constrained to one Live API setup."""
+        now = datetime.now(timezone.utc)
+        payload = {
+            "uses": 1,
+            "expireTime": (now + timedelta(minutes=15)).isoformat().replace("+00:00", "Z"),
+            "newSessionExpireTime": (now + timedelta(minutes=1)).isoformat().replace("+00:00", "Z"),
+            "bidiGenerateContentSetup": setup,
+        }
+        data = await request_json(self._transport, "POST", f"{API_BASE}/auth_tokens", self._headers(), payload,
+                                  timeout=15.0, max_retries=0)
+        name = data.get("name")
+        if not isinstance(name, str) or not name.startswith("auth_tokens/"):
+            raise ProviderError("provider_malformed_response")
+        expires_at = data.get("expireTime")
+        if not isinstance(expires_at, str):
+            expires_at = payload["expireTime"]
+        return {"name": name, "expireTime": expires_at}
 
     # ------------------------------------------------------------------ extra capabilities
     async def transcribe(self, audio: bytes, mime_type: str, language: str | None) -> ProviderResponse:

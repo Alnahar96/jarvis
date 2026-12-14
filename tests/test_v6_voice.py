@@ -19,7 +19,8 @@ import pytest
 
 from app.voice.tts import WindowsSapiTTS, clean_for_speech, split_sentences
 from app.voice.wakeword import MODEL_FILES, WakeWordDetector, match_phrase, normalize_phrase, verify_models
-from tests.conftest import ORIGIN
+from tests.conftest import Browser, ORIGIN, make_settings
+from tests.mocks import GEMINI_KEY, MockTransport
 from tests.v3helpers import V3
 
 CACHE = Path(os.environ.get("JARVIS_TEST_MODEL_CACHE", Path.home() / ".cache" / "jarvis-test-models")) / "wakeword"
@@ -246,9 +247,10 @@ def test_windows_speech_passes_text_out_of_band() -> None:
     tts = WindowsSapiTTS(runner=runner)
     tts.availability = lambda: None  # type: ignore[method-assign]
     text = 'Hallo"; Remove-Item C:\\ -Recurse; "'
-    assert tts.synth(text, "de") == b"RIFF....WAVE"
+    assert tts.synth(text, "de", rate=0.9) == b"RIFF....WAVE"
     assert seen["env"]["JARVIS_TTS_TEXT"] == text and all(text not in a for a in seen["args"])
     assert seen["env"]["JARVIS_TTS_LANG"] == "de"
+    assert seen["env"]["JARVIS_TTS_RATE"] == "0.9"
 
 
 def test_sentences_for_streamed_speech() -> None:
@@ -283,3 +285,63 @@ def test_browser_metrics_are_validated(tmp_path: Path) -> None:
     assert post({"kind": "interrupt_ms", "value": -5}).status_code == 422
     summary = env.b.get("/api/voice/metrics").json()["metrics"]
     assert summary["first_audio_ms:browser"]["median"] == 420
+
+
+def test_gemini_live_requires_opt_in_and_issues_a_constrained_token(tmp_path: Path) -> None:
+    from app.main import create_app
+    from app.providers.http import HttpResponse
+
+    transport = MockTransport(HttpResponse(200, {
+        "name": "auth_tokens/live-test-token",
+        "expireTime": "2027-01-01T00:15:00Z",
+    }))
+    app = create_app(make_settings(tmp_path, gemini_api_key=GEMINI_KEY), transport=transport)
+    browser = Browser(app)
+    app.state.services.hub.modes.select("hybrid")
+
+    assert browser.get("/api/voice/config").json()["preferences"]["speech_mode"] == "standard"
+    refused = browser.client.post("/api/voice/live-token", json={}, headers=browser.headers())
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "gemini_live_not_selected"
+    assert transport.calls == []
+
+    saved = browser.client.patch("/api/voice/settings", json={"speech_mode": "gemini_live"},
+                                 headers=browser.headers())
+    assert saved.status_code == 200
+    issued = browser.client.post("/api/voice/live-token", json={}, headers=browser.headers())
+    assert issued.status_code == 200, issued.text
+    body = issued.json()
+    assert body["token"] == "auth_tokens/live-test-token"
+    assert body["model"] == "gemini-4-live"
+    assert body["setup"]["generationConfig"]["responseModalities"] == ["AUDIO"]
+    assert "systemInstruction" in body["setup"]
+    declarations = body["setup"]["tools"][0]["functionDeclarations"]
+    assert declarations[0]["name"] == "jarvis_request"
+    assert declarations[0]["behavior"] == "BLOCKING"
+    assert declarations[0]["parameters"]["required"] == ["request"]
+
+    call = transport.calls[0]
+    assert call["url"] == "https://generativelanguage.googleapis.com/v1beta/auth_tokens"
+    assert call["headers"]["x-goog-api-key"] == GEMINI_KEY
+    assert GEMINI_KEY not in call["url"] and GEMINI_KEY not in issued.text
+    constrained = call["body"]["bidiGenerateContentSetup"]
+    assert constrained == body["setup"]
+    assert call["body"]["uses"] == 1
+    assert call["body"]["newSessionExpireTime"]
+
+
+def test_gemini_live_token_is_blocked_in_private_mode(tmp_path: Path) -> None:
+    from app.main import create_app
+    from app.providers.http import HttpResponse
+
+    transport = MockTransport(HttpResponse(200, {"name": "auth_tokens/should-not-be-requested"}))
+    app = create_app(make_settings(tmp_path, gemini_api_key=GEMINI_KEY), transport=transport)
+    browser = Browser(app)
+    app.state.services.hub.modes.select("private")
+    saved = browser.client.patch("/api/voice/settings", json={"speech_mode": "gemini_live"},
+                                 headers=browser.headers())
+    assert saved.status_code == 200
+    response = browser.client.post("/api/voice/live-token", json={}, headers=browser.headers())
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "blocked_by_private_mode"
+    assert transport.calls == []

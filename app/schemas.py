@@ -17,6 +17,7 @@ class ChatRequest(BaseModel):
     input_mode: Literal["text", "voice"] = "text"
     stt_engine: Literal["browser", "local_whisper", "gemini"] | None = None
     language: Literal["auto", "ar", "de", "en"] | None = None  # manual reply-language override
+    untrusted_input: bool = False
 
     @field_validator("message")
     @classmethod
@@ -49,13 +50,14 @@ class VoiceSettingsPatch(BaseModel):
     stt_engine: Literal["browser", "local_whisper", "gemini", "off"] | None = None
     language: Literal["auto", "ar", "de", "en"] | None = None
     tts_mode: Literal["off", "voice_only", "always"] | None = None
+    speech_mode: Literal["standard", "gemini_live"] | None = None
     tts_rate: float | None = Field(default=None, ge=0.5, le=2.0)
     voices: VoiceVoices | None = None
     auto_send: bool | None = None
     browser_on_device: bool | None = None
     # 0.6
     tts_engine: Literal["browser", "espeak", "windows_sapi"] | None = None
-    wake_mode: Literal["conversation", "wake", "phrase"] | None = None
+    wake_mode: Literal["conversation", "wake", "phrase", "any_speech"] | None = None
     wake_phrases: list[str] | None = Field(default=None, max_length=12)
     vad_silence_ms: int | None = Field(default=None, ge=300, le=4000)
     vad_sensitivity: float | None = Field(default=None, ge=0.5, le=8.0)

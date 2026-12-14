@@ -5,13 +5,15 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from ..audit import AuditLog
+from ..audit import AuditLog, register_secret
 from ..budget import BudgetExceeded, DailyBudget, UsageTracker
 from ..config import Settings
 from ..errors import AppError
 from ..providers.base import ProviderError
+from ..providers.gemini import GEMINI_LIVE_MODEL
 from ..providers.manager import ProviderManager
 from ..providers.policy import is_billable
+from ..privacy import EgressBlocked
 from ..settings_store import SettingsStore
 from .audio import AudioError, inspect_wav
 from .stt import GeminiSTT, LocalWhisperSTT, STTUnavailable, SpeechToText, Transcript
@@ -21,6 +23,7 @@ DEFAULT_VOICE = {
     "stt_engine": "browser",
     "language": "auto",  # auto | ar | de | en (manual override)
     "tts_mode": "voice_only",  # off | voice_only | always
+    "speech_mode": "standard",  # standard (local STT + configured TTS) | gemini_live
     "tts_rate": 1.0,
     "voices": {"ar": "", "de": "", "en": ""},
     "auto_send": True,
@@ -28,7 +31,7 @@ DEFAULT_VOICE = {
     "browser_on_device": True,
     # 0.6
     "tts_engine": "browser",        # browser | espeak | windows_sapi
-    "wake_mode": "conversation",    # hands-free button: conversation | wake ("Hey JARVIS") | phrase (AR/DE/EN)
+    "wake_mode": "conversation",    # conversation | wake | phrase | any_speech (greet, then listen)
     "wake_phrases": [],             # empty = defaults (Hey JARVIS, Hallo JARVIS, يا جارفس, ...)
     "vad_silence_ms": 900,          # end of speech after this much silence (hands-free)
     "vad_sensitivity": 2.5,         # voice = this many times louder than the measured background noise
@@ -123,6 +126,8 @@ class VoiceService:
         merged["voices"] = {**DEFAULT_VOICE["voices"], **(stored.get("voices") or {})}
         if merged["stt_engine"] not in ENGINES:
             merged["stt_engine"] = "browser"
+        if merged["speech_mode"] not in ("standard", "gemini_live"):
+            merged["speech_mode"] = "standard"
         return merged
 
     def engine_status(self) -> list[dict[str, Any]]:
@@ -155,11 +160,127 @@ class VoiceService:
             "enabled": self.settings.feature_voice,  # 0.5: JARVIS_FEATURE_VOICE=false switches voice off
             "muted": self.muted,
             "policy": self.policy,   # 0.6: from the operating mode (hands-free / wake word allowed, private)
+            "live_speech": self.live_speech_status(),
             "tts_engines": [{"name": "browser", "available": True, "runs": "browser",
                              "note": "voices marked 'online' send text to the browser vendor (hidden in private mode)"}]
             + [{"name": n, "available": e.availability() is None, "reason": e.availability(), "runs": "this computer"}
                for n, e in self.tts.items()],
             "wake_word": self.wake.status(),
+        }
+
+    def live_speech_status(self) -> dict[str, Any]:
+        reason = None
+        reason_code = None
+        if not self.settings.feature_voice:
+            reason = "Voice is disabled."
+            reason_code = "voice_disabled"
+        elif not self.settings.api_key("gemini"):
+            reason = "A Gemini API key is required."
+            reason_code = "key_required"
+        elif self._privacy is not None and not self._privacy.allows("cloud_ai"):
+            reason = "Blocked by the current privacy mode."
+            reason_code = "cloud_blocked"
+        elif self._privacy is not None and not self._privacy.allows("external_audio"):
+            reason = "External audio is blocked by the current privacy mode."
+            reason_code = "external_audio_blocked"
+        return {
+            "available": reason is None,
+            "reason": reason,
+            "reason_code": reason_code,
+            "model": GEMINI_LIVE_MODEL,
+            "external": True,
+            "disclosure": (
+                "When started, microphone audio is streamed directly to Google's Gemini Live API. "
+                "Requests to use JARVIS tools are forwarded to its normal tool runner and use the existing "
+                "permissions and approval prompts. Tool requests and replies are saved in JARVIS chat history; "
+                "raw audio is not saved."
+            ),
+        }
+
+    async def create_live_token(self, request_id: str) -> dict[str, Any]:
+        if not self.settings.feature_voice:
+            raise AppError(409, "feature_disabled")
+        if self.muted:
+            raise AppError(409, "microphone_muted")
+        if self.preferences()["speech_mode"] != "gemini_live":
+            raise AppError(409, "gemini_live_not_selected")
+        target = "https://generativelanguage.googleapis.com"
+        if self._privacy is not None:
+            try:
+                self._privacy.check("cloud_ai", target, request_id=request_id)
+                self._privacy.check("external_audio", target, request_id=request_id)
+            except EgressBlocked:
+                raise AppError(409, "blocked_by_private_mode") from None
+        status = self.live_speech_status()
+        if not status["available"]:
+            raise AppError(409, "gemini_live_unavailable", detail=status["reason"])
+        client = self._providers.gemini_client(GEMINI_LIVE_MODEL)
+        if client is None:
+            raise AppError(409, "gemini_live_unavailable", detail="Gemini is not available in this privacy mode.")
+        setup = self._live_setup()
+        try:
+            token = await client.create_live_token(setup)
+        except ProviderError as exc:
+            self._audit.record(event_type="voice_live_token", status="error", request_id=request_id,
+                               provider="gemini", external=True, error_code=exc.code)
+            raise AppError(429 if exc.code == "provider_rate_limited" else 503, "gemini_live_failed",
+                           detail=exc.code) from None
+        register_secret(token["name"])
+        self._audit.record(event_type="voice_live_token", status="issued", request_id=request_id,
+                           provider="gemini", external=True)
+        return {
+            "token": token["name"],
+            "expires_at": token["expireTime"],
+            "model": GEMINI_LIVE_MODEL,
+            "endpoint": (
+                "wss://generativelanguage.googleapis.com/ws/"
+                "google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained"
+            ),
+            "setup": setup,
+        }
+
+    def _live_setup(self) -> dict[str, Any]:
+        language = self.preferences()["language"]
+        instruction = (
+            "You are JARVIS's real-time voice conversation mode. Speak naturally and concisely. "
+            "When the user speaks Arabic, answer in clear Arabic; otherwise match the user's language. "
+            "For a request that needs JARVIS tools, computer control, files, connected services or plugins, "
+            "call jarvis_request with the user's precise request and wait for its result. JARVIS will route the "
+            "request through its normal tool permissions and owner approvals. A pending approval is not completion. "
+            "Never claim to have performed an action unless JARVIS reports it succeeded. "
+            "Do not invent tool results or try to perform actions yourself."
+        )
+        generation_config: dict[str, Any] = {"responseModalities": ["AUDIO"]}
+        if language == "ar":
+            generation_config["speechConfig"] = {"languageCode": "ar-XA"}
+        return {
+            "model": f"models/{GEMINI_LIVE_MODEL}",
+            "generationConfig": generation_config,
+            "tools": [{
+                "functionDeclarations": [{
+                    "name": "jarvis_request",
+                    "description": (
+                        "Ask JARVIS to handle a user request using tools enabled for the current JARVIS mode. "
+                        "Use for actions or information requiring JARVIS, including computer actions, files, "
+                        "integrations, MCP servers, and plugins. The request will be checked by JARVIS."
+                    ),
+                    "behavior": "BLOCKING",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "request": {
+                                "type": "STRING",
+                                "description": "The user's specific request, in the user's language.",
+                            },
+                        },
+                        "required": ["request"],
+                    },
+                }],
+            }],
+            "inputAudioTranscription": {},
+            "outputAudioTranscription": {},
+            "sessionResumption": {},
+            "systemInstruction": {"parts": [{"text": instruction}]},
         }
 
     # ------------------------------------------------------------------ 0.6: server speech output

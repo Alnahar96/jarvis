@@ -10,7 +10,7 @@ globalThis.fetch = async (url, init) => { posted.push([url, init && init.body]);
 globalThis.Audio = class { pause() {} play() { return Promise.resolve(); } };
 globalThis.window = {};
 
-const { Vad, splitSentences, pcmToWav, HandsFree } = await import("../../app/static/handsfree.js");
+const { Vad, splitSentences, pcmToWav, HandsFree, LiveAudioPlayer } = await import("../../app/static/handsfree.js");
 
 const frame = (n = 320) => new Int16Array(n); // 20 ms at 16 kHz
 
@@ -127,6 +127,15 @@ test("hands-free: no speech is processed while waiting for the wake word (audio 
   assert.equal(sent.length, 1, "nothing is sent once hands-free is off");
 });
 
+test("hands-free: speech while waiting in any-speech mode reaches local VAD", () => {
+  const frames = [];
+  const hf = new HandsFree({ speaker: { speaking: false }, onState: () => {}, onError: () => {} });
+  hf.phase = "waiting"; hf.kind = "any_speech";
+  hf.vad = { push: (...args) => frames.push(args) };
+  hf._frame(frame(), 0.2);
+  assert.equal(frames.length, 1);
+});
+
 test("VAD on real speech levels (eSpeak, long sentences): one utterance each, not cut, ends after the pause",
   { skip: !process.env.JARVIS_SPEECH_RMS && "no speech fixture (run through pytest)" }, async () => {
     const { readFile } = await import("node:fs/promises");
@@ -164,3 +173,156 @@ test("hands-free: 'listen right away' closes the microphone after 30 s without s
     assert.equal(hw.phase, "waiting");
     assert.equal(errors.length, 1, "wake mode keeps listening for the name, it does not stop");
   });
+
+test("hands-free: any recognized speech gets an Arabic greeting, then listens for a request", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const previousFetch = globalThis.fetch;
+  const speeches = [];
+  globalThis.fetch = async (url) => ({
+    ok: true, status: 200,
+    json: async () => url.startsWith("/api/voice/transcribe") ? { text: "مرحبا", wake: false } : {},
+    headers: new Map(),
+  });
+  t.after(() => { globalThis.fetch = previousFetch; });
+  const hf = new HandsFree({
+    speaker: { speaking: false, say: async (...args) => speeches.push(args) },
+    language: () => "ar",
+    prefs: () => ({ tts_engine: "espeak", tts_rate: 1 }),
+    onState: () => {},
+    onError: (code) => assert.fail(code),
+  });
+  hf.localEngine = () => true;
+  hf.vad = { reset() {} };
+  hf.kind = "any_speech"; hf.phase = "waiting";
+
+  await hf._speechEnd(new Int16Array(4800), { durationMs: 500, endDetectMs: 900 });
+
+  assert.equal(speeches.length, 1);
+  assert.equal(speeches[0][0], "كيف أقدر أساعدك؟");
+  assert.deepEqual(speeches[0][1], { lang: "ar", engine: "espeak", rate: 1 });
+  assert.equal(hf.phase, "listening");
+  t.mock.timers.tick(29999);
+  assert.equal(hf.phase, "listening");
+  t.mock.timers.tick(1);
+  assert.equal(hf.phase, "waiting");
+  hf.stop();
+});
+
+test("Gemini Live sends PCM16 at 16 kHz and displays completed transcripts without local transcription", () => {
+  const sent = [];
+  const transcripts = [];
+  const hf = new HandsFree({
+    speaker: { speaking: false },
+    onLiveTranscript: (...args) => transcripts.push(args),
+    onState: () => {},
+    onError: () => {},
+  });
+  hf.phase = "listening";
+  hf.liveMode = true;
+  hf.liveReady = true;
+  globalThis.WebSocket = { OPEN: 1 };
+  hf.ws = { readyState: 1, send: (message) => sent.push(JSON.parse(message)) };
+  const pcm = new Int16Array([1, -2, 300]);
+  hf._frame(pcm, 0.1);
+  assert.equal(sent[0].realtimeInput.audio.mimeType, "audio/pcm;rate=16000");
+  assert.deepEqual([...Buffer.from(sent[0].realtimeInput.audio.data, "base64")],
+    [...new Uint8Array(pcm.buffer)]);
+
+  hf.livePlayer = { speaking: false, push: (audio) => assert.equal(audio, "cGNh"), stop() {} };
+  hf._liveMessage({ serverContent: {
+    inputTranscription: { text: "مرحبا" },
+    outputTranscription: { text: "أهلًا بك" },
+    modelTurn: { parts: [{ inlineData: { mimeType: "audio/pcm;rate=24000", data: "cGNh" } }] },
+    turnComplete: true,
+  } });
+  assert.deepEqual(transcripts, [["user", "مرحبا"], ["assistant", "أهلًا بك"]]);
+});
+
+test("Gemini Live forwards only JARVIS requests and returns the normal approval status", async () => {
+  const sent = [];
+  const requests = [];
+  const hf = new HandsFree({
+    speaker: { speaking: false },
+    onLiveCommand: async (request) => {
+      requests.push(request);
+      return { reply: "Please approve this action in JARVIS.", awaiting_approval: true };
+    },
+    onState: () => {},
+    onError: (code) => assert.fail(code),
+  });
+  hf.phase = "listening";
+  hf.liveMode = true;
+  hf.liveReady = true;
+  globalThis.WebSocket = { OPEN: 1 };
+  hf.ws = { readyState: 1, send: (message) => sent.push(JSON.parse(message)) };
+
+  await hf._handleLiveToolCall({ functionCalls: [{
+    id: "call_1", name: "jarvis_request", args: { request: "Open Calculator" },
+  }] });
+
+  assert.deepEqual(requests, ["Open Calculator"]);
+  assert.equal(sent[0].toolResponse.functionResponses[0].id, "call_1");
+  assert.equal(sent[0].toolResponse.functionResponses[0].response.awaiting_approval, true);
+  assert.equal(sent[0].toolResponse.functionResponses[0].response.status, "awaiting_approval");
+  assert.equal(hf.liveToolPending, false);
+});
+
+test("Gemini Live never dispatches an unknown function name", async () => {
+  let dispatched = false;
+  const sent = [];
+  const hf = new HandsFree({
+    speaker: { speaking: false },
+    onLiveCommand: async () => { dispatched = true; return { reply: "unexpected" }; },
+    onState: () => {},
+    onError: (code) => assert.fail(code),
+  });
+  hf.phase = "listening";
+  hf.liveReady = true;
+  globalThis.WebSocket = { OPEN: 1 };
+  hf.ws = { readyState: 1, send: (message) => sent.push(JSON.parse(message)) };
+
+  await hf._handleLiveToolCall({ functionCalls: [{
+    id: "call_2", name: "delete_everything", args: { request: "delete everything" },
+  }] });
+
+  assert.equal(dispatched, false);
+  assert.equal(sent[0].toolResponse.functionResponses[0].response.status, "error");
+});
+
+test("Gemini Live audio playback decodes 24 kHz PCM and can stop queued chunks", async (t) => {
+  const previous = globalThis.AudioContext;
+  const contexts = [];
+  globalThis.AudioContext = class {
+    constructor() {
+      this.currentTime = 0;
+      this.state = "running";
+      this.destination = {};
+      contexts.push(this);
+    }
+    async resume() {}
+    async close() { this.state = "closed"; }
+    createBuffer(channels, length, sampleRate) {
+      const data = new Float32Array(length);
+      return { duration: length / sampleRate, sampleRate, getChannelData: () => data };
+    }
+    createBufferSource() {
+      return { connect() {}, start(at) { this.startedAt = at; }, stop() { if (this.onended) this.onended(); } };
+    }
+  };
+  t.after(() => { globalThis.AudioContext = previous; });
+
+  const events = [];
+  const player = new LiveAudioPlayer({ onStart: () => events.push("start"), onEnd: () => events.push("end") });
+  await player.start();
+  const pcm = new Int16Array([16384, -16384]);
+  player.push(Buffer.from(pcm.buffer).toString("base64"));
+  const context = contexts[0];
+  assert.equal(contexts.length, 1);
+  assert.equal(player.sources.size, 1);
+  assert.equal(player.sources.values().next().value.buffer.sampleRate, 24000);
+  assert.deepEqual([...player.sources.values().next().value.buffer.getChannelData()], [0.5, -0.5]);
+  assert.deepEqual(events, ["start"]);
+  player.stop();
+  assert.deepEqual(events, ["start", "end"]);
+  await player.close();
+});

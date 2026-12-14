@@ -19,6 +19,26 @@ Hands-free never sends audio to a cloud service: it hears whatever is said near 
 people), so recognition stays on this computer. The server enforces this too (`hands_free_needs_local_engine`).
 Use push-to-talk if you want cloud recognition.
 
+## Optional Gemini Live speech-to-speech
+Gemini Live is an optional hands-free mode; **Standard** remains the default and keeps your existing speech
+recognition and Naayf/selected output voice. To use Live:
+1. In Settings -> Voice -> **Speech mode**, choose **Gemini Live**. The option requires a configured Gemini API key
+   and a mode that allows both cloud AI and external audio; Private mode blocks it.
+2. Press 🎧 to start. Audio streams directly from the browser microphone to Google's Gemini Live API only while
+   the visible recording indicator is on. Press 🎧 again or mute to stop.
+
+The backend issues a one-use, short-lived token constrained to the JARVIS Live session setup; the Gemini API key
+is never sent to the browser. Gemini generates the spoken audio directly, so Naayf is not used during a Live
+session. For requests that need actions or information, Gemini Live calls JARVIS's normal tool runner. JARVIS only
+offers tools enabled for the current operating mode and applies the same permissions, owner confirmations, and STOP
+controls as Standard mode; Gemini Live does not get direct computer or plugin access. Requests and replies sent
+through the tool runner are saved in JARVIS chat history, but raw audio and the Live transcript are not. The session
+stops automatically after nine minutes, and Gemini API charges may apply (Live usage is not included in JARVIS's
+token usage estimates).
+
+Selecting Live is a separate, explicit preference; it does not change the default mode or enable cloud audio in
+Private mode. Push-to-talk and the existing local/Naayf workflow remain available by switching back to **Standard**.
+
 ## Install
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install.ps1 -Voice -HandsFree
@@ -40,11 +60,15 @@ Light mode does not load any of these libraries until you use the feature.
    - *Listen right away* - JARVIS starts listening when you press 🎧 and keeps the conversation going; after 30 s
      without speech it closes the microphone by itself;
    - *Wait for "Hey JARVIS" (local)* - only the wake-word detector hears the microphone until you say the name;
-   - *Wait for an activation phrase* - for Arabic/German names; each utterance is checked by local Whisper.
-3. Press 🎧. While the microphone is open a red indicator says so ("Listening", "Waiting for the activation word").
+   - *Wait for an activation phrase* - for Arabic/German names; each utterance is checked by local Whisper;
+   - *Wait for any speech* - any recognized speech makes JARVIS say "كيف أقدر أساعدك؟", then listen for your request.
+     This can react to speech from a TV or other people; recognition stays local.
+3. Press 🎧. While the microphone is open a red indicator says so ("Listening", "Waiting for speech or activation").
    Press 🎧 again, *Cancel* on the indicator, Esc, or 🔈 (mute) to close it.
-4. Speak; after a short pause (Settings -> *End of speech after silence*, default 900 ms) JARVIS sends what you said.
-   Start talking while JARVIS answers and it stops speaking and listens.
+4. With *Wait for any speech*, the first utterance only triggers the greeting; say your request afterward.
+   JARVIS then listens for up to 30 seconds. In the other modes, speak; after a short pause (Settings -> *End of
+   speech after silence*, default 900 ms) JARVIS sends what you said. Start talking while JARVIS answers and it
+   stops speaking and listens.
 
 Tuning: *Voice detection* (higher = you must speak louder; helps in noisy rooms), *End of speech after silence*
 (raise it if JARVIS cuts you off), `JARVIS_WAKE_THRESHOLD` in `.env` (default 0.5; higher = fewer false
@@ -55,7 +79,8 @@ Settings -> Voice -> **Speech output**:
 - *Browser voices* (default): as in 0.5. In Private mode only voices that run on this computer are used (Edge's
   "Online" voices send text to Microsoft).
 - *eSpeak NG*: offline, Arabic/German/English, robotic but fast (~1-3 ms per sentence measured here).
-- *Windows voices*: System.Speech on this computer (Arabic needs an Arabic voice installed in Windows settings).
+- *Windows voices*: Windows speech on this computer. JARVIS uses Windows OneCore for installed Arabic voices such
+  as Microsoft Naayf, and System.Speech for German and English.
 
 Long answers are spoken sentence by sentence, so speech starts after the first sentence instead of after the whole
 reply. The speaker choice applies to eSpeak and Windows voices; browser voices use the system output.

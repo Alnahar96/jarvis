@@ -103,7 +103,8 @@ class CallBudget:
 
 ROUTER_SYSTEM = """You route a user's message to specialist agents of a personal assistant.
 Agents:
-- personal_assistant: time, tasks, reminders (tasks with due dates), notes, everyday conversation.
+- personal_assistant: time, tasks, reminders (tasks with due dates), notes, connected services, approved
+  MCP/plugin tools, everyday conversation.
 - memory: search, save (only on explicit request) or forget the user's memories and notes.
 - research: internet research with cited sources (web search, public pages, research reports).
 - study: university material in the user's folders (summaries with pages), explanations, quizzes, study plans.

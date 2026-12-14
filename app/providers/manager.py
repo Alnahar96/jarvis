@@ -21,7 +21,8 @@ class ProviderSelectionError(Exception):
         self.reason = reason
 
 
-NETWORK_METHODS = frozenset({"complete", "transcribe", "describe_image", "grounded_search", "embed", "check"})
+NETWORK_METHODS = frozenset({"complete", "transcribe", "describe_image", "grounded_search", "embed", "check",
+                              "create_live_token"})
 
 
 class GatedProvider:

@@ -33,6 +33,7 @@ dependencies = [
 [project.optional-dependencies]
 # Optional local speech-to-text on the CPU (downloads a Whisper model on first use).
 voice = [
+    "av>=11,<19",
     "faster-whisper>=1.2",
 ]
 # Controlled browser (Playwright). On Windows it drives the installed Microsoft Edge - no browser download.

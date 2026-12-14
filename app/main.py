@@ -379,7 +379,9 @@ def create_app(
         if idempotency_key is not None and not _IDEMPOTENCY_RE.fullmatch(idempotency_key):
             raise AppError(422, "invalid_input")
 
-        request_hash = sha256_hex(canonical_json({"m": payload.message, "s": payload.session_id}))
+        request_hash = sha256_hex(canonical_json({
+            "m": payload.message, "s": payload.session_id, "u": payload.untrusted_input,
+        }))
         chat_key = f"chat:{idempotency_key}" if idempotency_key else None
         if chat_key is not None:
             with s.db.read() as conn:
@@ -419,7 +421,7 @@ def create_app(
                         session_id=session_id, request_id=rid, user_message=payload.message,
                         history=history, idempotency_key=idempotency_key,
                         reply_language=None if reply_language in (None, "auto") else reply_language,
-                        run_id=run_id, cancel=token,
+                        run_id=run_id, cancel=token, untrusted_input=payload.untrusted_input,
                     )
         except ProviderFailure as failure:
             runs.transition(run_id, "failed", error_code=failure.code, strict=False)
@@ -664,6 +666,13 @@ def create_app(
         if "voices" in patch:
             patch["voices"] = {k: v for k, v in patch["voices"].items() if v is not None}
         return _services(request).voice.update(patch)
+
+    @app.post("/api/voice/live-token")
+    async def voice_live_token(request: Request) -> dict[str, Any]:
+        s = _services(request)
+        rid = _rid(request)
+        _rate_limit(s, rid)
+        return await s.voice.create_live_token(rid)
 
     @app.post("/api/voice/transcribe")
     async def voice_transcribe(

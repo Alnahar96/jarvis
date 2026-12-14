@@ -74,9 +74,14 @@ def test_voice_config_defaults_are_private(browser: Browser) -> None:
     assert engines["local_whisper"]["external"] is False
 
 
-def test_local_whisper_reports_missing_package(browser: Browser) -> None:
+def test_local_whisper_reports_missing_package(browser: Browser, monkeypatch) -> None:
+    from app.voice.stt import LocalWhisperSTT, STTUnavailable
+
+    def missing_factory(self: LocalWhisperSTT) -> Any:
+        raise STTUnavailable('faster-whisper is not installed (pip install -e ".[voice]")')
+
+    monkeypatch.setattr(LocalWhisperSTT, "_load_factory", missing_factory)
     engines = {e["name"]: e for e in browser.get("/api/voice/config").json()["engines"]}
-    # faster-whisper is an optional extra and is not installed in the test environment
     assert engines["local_whisper"]["available"] is False and "pip install" in engines["local_whisper"]["reason"]
     response = upload(browser, make_wav(), engine="local_whisper")
     assert response.status_code == 503 and response.json()["error"]["code"] == "voice_engine_unavailable"
@@ -90,10 +95,12 @@ def test_selecting_external_engine_requires_opt_in(tmp_path: Path) -> None:
 
 def test_voice_settings_validation_and_persistence(browser: Browser) -> None:
     response = browser.client.patch("/api/voice/settings", json={
-        "language": "de", "tts_mode": "always", "tts_rate": 1.2, "voices": {"ar": "Microsoft Hamed Online"},
+        "language": "de", "tts_mode": "always", "tts_rate": 1.2, "wake_mode": "any_speech",
+        "voices": {"ar": "Microsoft Hamed Online"},
     }, headers=browser.headers())
     prefs = response.json()["preferences"]
-    assert prefs["language"] == "de" and prefs["tts_rate"] == 1.2 and prefs["voices"]["ar"] == "Microsoft Hamed Online"
+    assert prefs["language"] == "de" and prefs["tts_rate"] == 1.2 and prefs["wake_mode"] == "any_speech"
+    assert prefs["voices"]["ar"] == "Microsoft Hamed Online"
     bad = browser.client.patch("/api/voice/settings", json={"tts_rate": 9}, headers=browser.headers())
     assert bad.status_code == 422
     unknown = browser.client.patch("/api/voice/settings", json={"listen_continuously": True}, headers=browser.headers())
